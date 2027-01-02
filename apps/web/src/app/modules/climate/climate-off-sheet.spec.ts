@@ -1,9 +1,9 @@
 import { signal, type WritableSignal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
-import { PowerSchedule } from '../../shared/ui/power-schedule';
 import { ClimateStore } from './climate-store';
 import { makeUnit } from './climate-test-kit';
+import { ClimateOffSchedule } from './climate-off-schedule';
 import { ClimateOffSheet } from './climate-off-sheet';
 import type { ClimateUnit } from './climate-types';
 
@@ -73,7 +73,8 @@ describe('ClimateOffSheet', () => {
     expect(el.querySelector('[name="all"]')).not.toBeNull();
 
     const withoutTimer = await render(makeUnit('no-timer', { can: { offTimer: false } }));
-    expect(withoutTimer.el.querySelector('app-power-schedule')).toBeNull();
+    expect(withoutTimer.el.querySelector('.time')).toBeNull();
+    expect(withoutTimer.el.querySelector('.note')?.textContent).toContain('não tem timer próprio');
   });
 
   it('turns off one unit and closes after a successful request', async () => {
@@ -118,27 +119,22 @@ describe('ClimateOffSheet', () => {
     [-5, 1],
     [30, 30],
     [1500, 1440],
-  ])(
-    'clamps a requested timer of %i minutes to %i',
-    async (requestedMinutes, expectedMinutes) => {
-      const { fixture, el } = await render();
-      const schedule = fixture.debugElement.query(By.directive(PowerSchedule))
-        .componentInstance as PowerSchedule;
-      schedule.chosen.set(new Date(Date.now() + requestedMinutes * 60_000));
-      fixture.detectChanges();
-      el.querySelector<HTMLButtonElement>('.schedule-confirm')!.click();
+  ])('clamps a requested timer of %i minutes to %i', async (requestedMinutes, expectedMinutes) => {
+    const { fixture } = await render();
+    const schedule = fixture.debugElement.query(By.directive(ClimateOffSchedule))
+      .componentInstance as ClimateOffSchedule;
+    schedule.requested.emit(new Date(Date.now() + requestedMinutes * 60_000));
 
-      await Promise.resolve();
-      await Promise.resolve();
-      expect(store.schedule).toHaveBeenCalledExactlyOnceWith('living-room', expectedMinutes);
-    },
-  );
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(store.schedule).toHaveBeenCalledExactlyOnceWith('living-room', expectedMinutes);
+  });
 
   it('cancels the active timer', async () => {
     const unit = makeUnit('living-room', { state: { offInMinutes: 30 } });
     const { fixture, el } = await render(unit);
-    const schedule = fixture.debugElement.query(By.directive(PowerSchedule))
-      .componentInstance as PowerSchedule;
+    const schedule = fixture.debugElement.query(By.directive(ClimateOffSchedule))
+      .componentInstance as ClimateOffSchedule;
     schedule.cancelled.emit();
 
     await Promise.resolve();

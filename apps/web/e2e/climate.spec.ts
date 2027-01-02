@@ -66,10 +66,8 @@ test('from the card of the home to a changed degree and a schedule', async ({ pa
 
   await page.getByRole('button', { name: 'Desligar Sala' }).click();
   const sheet = page.getByRole('dialog', { name: 'Desligar o ar?' });
-  await sheet.getByRole('button', { name: 'Agendar Desligamento' }).click();
   await sheet.getByRole('button', { name: '30 min' }).click();
-  await sheet.getByRole('button', { name: /^Agendar para/ }).click();
-  await expect(sheet.getByText(/Desliga às \d\d:\d\d/)).toBeVisible();
+  await expect(sheet.getByText(/Desliga hoje às\s15:\d\d/)).toBeVisible();
   expect(commands().at(-1)).toEqual({
     method: 'PUT',
     path: 'units/u-1/off-timer',
@@ -80,6 +78,34 @@ test('from the card of the home to a changed degree and a schedule', async ({ pa
   await expect(page.locator('.power .scheduled')).toBeVisible();
   await expect(page.getByText(/Desliga em (29|30) min/)).toBeVisible();
 });
+
+for (const colorScheme of ['light', 'dark'] as const)
+  for (const width of [360, 768, 1280])
+    test(`a time of one's own fits at ${width} px, ${colorScheme}`, async ({ page }) => {
+      await page.clock.install({ time: new Date(2026, 10, 7, 20, 30, 0) });
+      await page.emulateMedia({ colorScheme });
+      await page.setViewportSize({ width, height: 800 });
+      await open(page);
+      await page.getByRole('button', { name: 'Desligar Sala' }).click();
+      const sheet = page.getByRole('dialog', { name: 'Desligar o ar?' });
+      await sheet.getByRole('button', { name: 'Daqui a X Horas' }).click();
+      await expect(sheet.getByText(/Desliga hoje às\s23:3\d/)).toBeVisible();
+      await expectNoA11yViolations(page);
+      await sheet.getByRole('button', { name: 'Até Data e Hora' }).click();
+      await sheet.getByLabel('Dia', { exact: true }).fill('2026-11-08');
+      await sheet.getByLabel('Hora', { exact: true }).fill('00:00');
+      await expect(sheet.getByText('Desliga à meia-noite de hoje para amanhã')).toBeVisible();
+      await sheet.getByLabel('Dia', { exact: true }).fill('2026-11-07');
+      await expect(sheet.getByText('Essa hora já passou. Escolha outra.')).toBeVisible();
+      await expect(sheet.getByRole('button', { name: 'Agendar', exact: true })).toBeDisabled();
+      await expectNoA11yViolations(page);
+      expect(await sheet.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
+      expect(await toSide(page)).toBe(0);
+    });
+
+/** How far the page scrolls to the side. */
+const toSide = (page: Page) =>
+  page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
 
 /**
  * Stops the time of the page, so that the rest of the degrees and the frames only pass with `runFor`, however slow the

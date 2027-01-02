@@ -8,20 +8,18 @@ import {
   signal,
   viewChild,
 } from '@angular/core';
-import { PowerSchedule, type PendingPowerOff } from '../../shared/ui/power-schedule';
 import { PowerRow, PowerWindow } from '../../shared/ui/power-window';
 import { TvIcon } from '../../shared/ui/tv-icon';
 import { unitNames } from './climate-labels';
+import { ClimateOffSchedule } from './climate-off-schedule';
 import { ClimateStore } from './climate-store';
-import { isOn, offAt, type ClimateUnit } from './climate-types';
-
-/** The longest timer the API takes, in minutes. */
-const LONGEST = 1440;
+import { isOn, timerLimits, type ClimateUnit } from './climate-types';
+import { fitMinutes } from './climate-when';
 
 /** "Desligar o ar?": the power window of the TV, with turning off now, one or all, and the schedule. A failure stays inside it. */
 @Component({
   selector: 'app-climate-off-sheet',
-  imports: [PowerRow, PowerSchedule, PowerWindow, TvIcon],
+  imports: [ClimateOffSchedule, PowerRow, PowerWindow, TvIcon],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <app-power-window [label]="title" [error]="error()" [busy]="busy()" (closed)="closed.emit()">
@@ -47,17 +45,14 @@ const LONGEST = 1440;
           <app-tv-icon name="power" />
         </app-power-row>
       }
-      @if (unit().can.offTimer) {
-        <app-power-schedule
-          [active]="active()"
-          [busy]="busy()"
-          [now]="now()"
-          [(chosen)]="chosen"
-          (chosenChange)="error.set(null)"
-          (requested)="schedule($event)"
-          (cancelled)="schedule(null)"
-        />
-      }
+      <app-climate-off-schedule
+        [unit]="unit()"
+        [now]="now()"
+        [busy]="busy()"
+        (touched)="error.set(null)"
+        (requested)="schedule($event)"
+        (cancelled)="schedule(null)"
+      />
     </app-power-window>
   `,
 })
@@ -68,6 +63,7 @@ export class ClimateOffSheet {
 
   private readonly store = inject(ClimateStore);
   private readonly window = viewChild.required(PowerWindow);
+  private readonly later = viewChild.required(ClimateOffSchedule);
   protected readonly title = $localize`:@@climate.off.title:Desligar o ar?`;
   protected readonly offLabel = $localize`:@@climate.off.now:Desligar`;
   protected readonly allLabel = $localize`:@@climate.off.all:Desligar Tudo`;
@@ -76,11 +72,6 @@ export class ClimateOffSheet {
   protected readonly names = computed(() => unitNames(this.on()));
   protected readonly busy = signal(false);
   protected readonly error = signal<string | null>(null);
-  protected readonly chosen = signal<Date | null>(null);
-  protected readonly active = computed<PendingPowerOff | null>(() => {
-    const at = offAt(this.unit(), this.now());
-    return at && { at: at.toISOString(), cancellable: true };
-  });
 
   protected async turnOff(): Promise<void> {
     if (await this.ask(() => this.store.change(this.unit().id, { power: false })))
@@ -92,9 +83,9 @@ export class ClimateOffSheet {
   }
 
   protected async schedule(at: Date | null): Promise<void> {
-    const left = at && Math.round((at.getTime() - Date.now()) / 60_000);
-    const minutes = left === null ? null : Math.min(LONGEST, Math.max(1, left));
-    if (await this.ask(() => this.store.schedule(this.unit().id, minutes))) this.chosen.set(null);
+    const left = at && (at.getTime() - Date.now()) / 60_000;
+    const minutes = left === null ? null : fitMinutes(left, timerLimits(this.unit()));
+    if (await this.ask(() => this.store.schedule(this.unit().id, minutes))) this.later().settle();
   }
 
   /** One request at a time; `true` when it went through. */
