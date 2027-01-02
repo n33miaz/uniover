@@ -16,6 +16,12 @@ const EXPECTED: Record<PairPhase, Expected> = {
     'Deixe a TV ligada e o celular na mesma rede que ela.',
   ],
   choose: ['search', 'leave', 'Qual É a TV?', 'Toque na TV que você quer parear.'],
+  confirm: [
+    'allow',
+    'confirm',
+    'Foi na Sua TV?',
+    'O pedido apareceu na tela da sua TV e você aceitou?',
+  ],
   allow: ['allow', 'leave', 'Aceite na TV', 'Aperte OK no controle dela.'],
   entry: ['code', 'leave', 'Digite o Código', 'São os 6 caracteres que aparecem na TV.'],
   pairing: ['link', 'leave', 'Pareando…', 'Isso leva alguns segundos.'],
