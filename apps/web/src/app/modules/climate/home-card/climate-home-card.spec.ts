@@ -161,6 +161,20 @@ describe('ClimateHomeCard', () => {
     expect(text('.degrees')).toBe('23°');
   });
 
+  it('offers to try again when a reading fails after a good one', async () => {
+    await open([makeUnit('Sala')]);
+    bring(false);
+    bring(true);
+    http.expectOne(UNITS).error(new ProgressEvent('error'));
+    await tick();
+    expect(text('.title')).toBe('Ar Indisponível');
+    expect(names()).toEqual(['Tentar de Novo']);
+    press('Tentar de Novo');
+    http.expectOne(UNITS).flush({ connection: 'ok', units: [makeUnit('Sala')] });
+    await tick();
+    expect(text('.degrees')).toBe('23°');
+  });
+
   it('tells the home that the module is off', async () => {
     mount();
     http.expectOne(UNITS).flush(null, { status: 404, statusText: 'Not Found' });

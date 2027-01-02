@@ -162,18 +162,19 @@ export class ClimateHomeCard {
 
   protected readonly blank = computed<Blank | null>(() => {
     const unit = this.unit();
+    const note = this.store.note();
+    // The last reading failed: what is here may be old, even with a unit online, and the person can ask again.
+    if (note?.kind === 'failed' && note.unit === null)
+      return {
+        title: $localize`:@@climate.unread.title:Ar Indisponível`,
+        text: note.text,
+        again: true,
+      };
     if (unit?.online) return null;
     if (unit)
       return {
         title: $localize`:@@climate.offline.title:Ar sem Conexão`,
         text: unit.name,
-        again: true,
-      };
-    const failure = this.failure();
-    if (failure)
-      return {
-        title: $localize`:@@climate.unread.title:Ar Indisponível`,
-        text: failure,
         again: true,
       };
     switch (this.store.connection()) {
