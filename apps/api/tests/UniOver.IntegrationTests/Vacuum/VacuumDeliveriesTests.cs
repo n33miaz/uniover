@@ -90,6 +90,45 @@ public sealed class VacuumDeliveriesTests(PostgresFixture postgres)
         (await again).Should().Be(_expired);
     }
 
+    /// <param name="kept">Whether the PC already had a key that works: it has that one or the new one, and loses neither.</param>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_key_whose_answer_the_connection_lost_stays_only_on_a_pc_that_had_one(bool kept)
+    {
+        await using var app = await VacuumPcApp.StartAsync(postgres);
+        var pc = kept ? await app.ReadyPcAsync() : await app.NewPcAsync();
+        var key = new { transferId = await app.BeginAsync(pc), @sealed = VacuumPcApp.Sealed() };
+        pc.Answers[Put] = PcAnswer.Fall;
+
+        using var response = await app.SendWhileTimePassesAsync(HttpMethod.Put, app.KeyUrl(pc.Slug), key);
+        response.StatusCode.Should().NotBe(HttpStatusCode.NoContent);
+        var back = await app.ConnectAsync(pc.Pc);
+
+        Named(back.Received(Keep)[0]).Should().Equal(kept ? [app.Robot] : []);
+        (await app.CarriersAsync()).Should().Equal((pc.Slug, kept ? "ready" : "waiting"));
+        await app.GiveAsync(back);
+        (await app.CarriersAsync()).Should().Equal([(pc.Slug, "ready")], "nothing holds the person back");
+    }
+
+    [Fact]
+    public async Task A_pc_that_stays_up_and_does_not_answer_the_key_hears_at_once_not_to_keep_it()
+    {
+        await using var app = await VacuumPcApp.StartAsync(postgres);
+        var pc = await app.NewPcAsync();
+        var key = new { transferId = await app.BeginAsync(pc), @sealed = VacuumPcApp.Sealed() };
+        var lists = pc.Received(Keep).Count;
+        pc.Answers[Put] = PcAnswer.Silence;
+
+        using var response = await app.SendWhileTimePassesAsync(HttpMethod.Put, app.KeyUrl(pc.Slug), key);
+
+        response.StatusCode.Should().NotBe(HttpStatusCode.NoContent);
+        await TransportApp.WaitUntilAsync(() => pc.Received(Keep).Count == lists + 1, "the list without the robot");
+        Named(pc.Received(Keep)[^1]).Should().BeEmpty();
+    }
+
+    private static List<Guid> Named(PcMessage list) => [.. list.Body.GetProperty("robotIds").EnumerateArray().Select(id => id.GetGuid())];
+
     /// <param name="minutes">How long after the beginning the key arrives: the PC closes a delivery at five minutes.</param>
     [Theory]
     [InlineData(4, HttpStatusCode.NoContent)]

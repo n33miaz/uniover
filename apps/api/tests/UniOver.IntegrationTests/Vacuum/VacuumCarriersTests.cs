@@ -200,7 +200,7 @@ public sealed class VacuumCarriersTests(PostgresFixture postgres)
         (await app.StatusAsync(HttpMethod.Delete, app.CarrierUrl(pc.Slug, third))).Should().Be(HttpStatusCode.NoContent);
 
         pc = await app.ConnectAsync(paired);
-        Kept(pc)[0].Split(',').Should().BeEquivalentTo([app.Robot.ToString(), second.ToString()], "the one that waits is in it and the one that leaves is not");
+        Kept(pc)[0].Should().Be(app.Robot.ToString(), "neither the one that waits nor the one that leaves is in it");
     }
 
     [Fact]
@@ -305,7 +305,7 @@ public sealed class VacuumCarriersTests(PostgresFixture postgres)
         var pc = await app.NewPcAsync();
         foreach (var hash in "bcdef012")
         {
-            await app.BeginAsync(pc, await app.AddRobotAsync(app.Holder, hash));
+            await app.GiveAsync(pc, await app.AddRobotAsync(app.Holder, hash));
         }
 
         (await app.RefusalAsync(HttpMethod.Post, app.CarriersUrl(), new { agentId = pc.Slug })).Should().Be((HttpStatusCode.Conflict, "invalid"));
