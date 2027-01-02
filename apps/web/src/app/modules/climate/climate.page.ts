@@ -43,6 +43,7 @@ import { ClimateSheet } from './climate-sheet';
 import { ClimateSlide } from './climate-slide';
 import { ClimateStore } from './climate-store';
 import { ClimateSwitchSheet } from './climate-switch-sheet';
+import { ClimateUnitsRow } from './climate-units-row';
 import {
   controlOf,
   controlsInMore,
@@ -63,6 +64,9 @@ const MEDIUM_NAME = 12;
 
 /** How long the page says why a blocked function does not work. */
 const TOLD_MS = 4000;
+
+/** The degrees are at rest when nobody changes them for this long: the time of the glide of the ring. */
+const REST_MS = 350;
 
 /** What the page says in the place of the control. */
 interface Blank {
@@ -91,6 +95,7 @@ interface Blank {
     ClimateSheet,
     ClimateSlide,
     ClimateSwitchSheet,
+    ClimateUnitsRow,
     LoadingFrame,
     PressFx,
     ReceivedFrom,
@@ -126,7 +131,7 @@ export class ClimatePage {
     this.store.units();
     return Math.max(this.clock.now().getTime(), Date.now());
   });
-  /** The id of the unit picked in the sheet; until then, and when it is gone, the first one is on the page. */
+  /** The id of the unit picked in the row or in the sheet; until then, and when it is gone, the first one is on the page. */
   protected readonly chosen = signal<string | null>(null);
   protected readonly unit = computed<ClimateUnit | undefined>(() => {
     const units = this.store.units();
@@ -196,6 +201,9 @@ export class ClimatePage {
     const at = winds.findIndex(({ id }) => id === this.wind());
     return at < 0 || winds.length < 2 ? 0.5 : at / (winds.length - 1);
   });
+  /** The degrees are changing, with a finger on the ring or with the keys. */
+  protected readonly changing = signal(false);
+  private rest?: ReturnType<typeof setTimeout>;
   /** The useful functions of the unit have a key each. */
   protected readonly hasQuick = computed(() => {
     const unit = this.reached();
@@ -322,6 +330,7 @@ export class ClimatePage {
     doc.addEventListener('visibilitychange', seen);
     inject(DestroyRef).onDestroy(() => {
       doc.removeEventListener('visibilitychange', seen);
+      clearTimeout(this.rest);
       this.store.flush();
     });
     effect((onCleanup) => {
@@ -344,7 +353,16 @@ export class ClimatePage {
     const limits = unit && limitsOf(unit);
     if (!limits) return;
     const next = nudgedTarget(unit, limits, direction);
-    if (next !== unit.state.target) this.store.setTarget(unit.id, next);
+    if (next !== unit.state.target) this.aim(unit.id, next);
+  }
+
+  /** New degrees: under a finger that still turns they are only shown, and otherwise they are sent. */
+  protected aim(id: string, target: number, turning = false): void {
+    this.changing.set(true);
+    clearTimeout(this.rest);
+    this.rest = setTimeout(() => this.changing.set(false), REST_MS);
+    if (turning) this.store.preview(id, target);
+    else this.store.setTarget(id, target);
   }
 
   protected power(unit: ClimateUnit): void {

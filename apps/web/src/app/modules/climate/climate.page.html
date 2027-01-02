@@ -1,5 +1,9 @@
 <!-- This address opens under the skeleton of Início, which leaves when it finds the mark of Início. -->
-<section class="climate" [class.free]="connecting()" [attr.data-screen-ready]="'home'">
+<section
+  class="climate"
+  [class.free]="connecting()"
+  [class.several]="several()"
+  [attr.data-screen-ready]="'home'">
   <header class="head" [style.--items]="shown() || waiting() || hasMore() ? 2 : 1">
     <div class="lead">
       <a
@@ -101,6 +105,14 @@
     </app-loading-frame>
   } @else {
     <div class="remote" [class.blank]="blank() !== null">
+      @if (several() && unit(); as unit) {
+        <app-climate-units-row
+          [units]="store.units()"
+          [current]="unit.id"
+          [changing]="changing()"
+          (picked)="chosen.set($event)"
+        />
+      }
       @if (unit(); as unit) {
         <!-- The place of the notices, and of the lines that say what the unit does: nothing moves when they come or go. -->
         <div class="strip" [class.received]="unit.sharedBy">
@@ -164,8 +176,8 @@
             [unit]="unit"
             [strength]="strength()"
             [paused]="covered()"
-            (previewed)="store.preview(unit.id, $event)"
-            (changed)="store.setTarget(unit.id, $event)"
+            (previewed)="aim(unit.id, $event, true)"
+            (changed)="aim(unit.id, $event)"
             (nudged)="nudge($event)"
           />
         </div>

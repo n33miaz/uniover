@@ -571,3 +571,66 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await expectNoA11yViolations(page);
   });
 }
+
+/** As many made-up units as asked: on, off, without connection and in every mode. */
+function home(count: number): ClimateUnit[] {
+  const units = [
+    makeUnit('Sala', { state: { target: 22 } }),
+    makeUnit('Quarto', { state: { mode: 'heat', target: 24 } }),
+    makeUnit('Suíte', { state: { power: false } }),
+    makeUnit('Escritório', { state: { mode: 'dry' } }),
+    makeUnit('Cozinha', { state: { mode: 'fan' } }),
+    makeUnit('Varanda', { online: false }),
+    makeUnit('Área de Serviço', { state: { mode: 'auto' } }),
+    makeUnit('Ateliê', { state: { power: false } }),
+  ];
+  return units.slice(0, count);
+}
+
+for (const [width, height] of [
+  [360, 640],
+  [390, 780],
+  [768, 1024],
+  [1300, 800],
+] as const)
+  test(`every unit is in the row under the header, ${width} x ${height}`, async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.setViewportSize({ width, height });
+    const row = page.getByRole('group', { name: 'Ares da casa' });
+    for (const count of [2, 6, 8]) {
+      await open(page, ...home(count));
+      await expect(row.getByRole('button')).toHaveCount(count);
+      await expectNoHorizontalScroll(page);
+      expect(await toScroll(page)).toBe(0);
+      expect(await smallTargets(page)).toEqual([]);
+      const [line, strip, ring, bottom] = [
+        await box(row),
+        await box(page.locator('.strip')),
+        await box(page.locator('.ring')),
+        await box(page.locator('.bottom')),
+      ];
+      expect(line.y + line.height).toBeLessThanOrEqual(strip.y);
+      expect(ring.width).toBeGreaterThanOrEqual(176);
+      expect(bottom.y + bottom.height).toBeLessThanOrEqual(height);
+      // Up to six are whole; the eighth is out of sight until the row goes sideways.
+      const hides = await row.evaluate((all) => all.scrollWidth - all.clientWidth);
+      if (count <= 6) expect(hides).toBe(0);
+      else if (width < 400) expect(hides).toBeGreaterThan(0);
+    }
+    await row.getByRole('button', { name: 'Ateliê' }).click();
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Ateliê');
+    await expect(row.getByRole('button', { name: 'Ateliê' })).toBeInViewport({ ratio: 0.98 });
+  });
+
+for (const colorScheme of ['light', 'dark'] as const)
+  test(`the row of the units is readable, ${colorScheme}`, async ({ page }) => {
+    await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' });
+    await open(page, ...home(7));
+    await expectNoA11yViolations(page);
+    // A unit without connection keeps the row, so the others are one touch away.
+    await page.getByRole('button', { name: 'Varanda, Sem conexão' }).click();
+    await expect(page.getByRole('heading', { name: 'Ar sem Conexão' })).toBeVisible();
+    await expectNoA11yViolations(page);
+    await page.getByRole('button', { name: 'Quarto, Quente, 24 graus' }).click();
+    await expect(page.locator('.number')).toHaveText('24°');
+  });

@@ -34,10 +34,14 @@ describe('ClimateIcon', () => {
       'M19.5 10a7.8 7.8 0 0 0-14.2-2 M5 4v4.2h4.2 M4.5 14a7.8 7.8 0 0 0 14.2 2 M19 20v-4.2h-4.2',
     ],
     [
+      'offline',
+      'M3 3l18 18 M5.5 12.5a10 10 0 0 1 4-2.3 M14.5 10.2a10 10 0 0 1 4 2.3 M9 16a5 5 0 0 1 6 0 M12 19.5h.01',
+    ],
+    [
       null,
       'M5 5h14a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z M7 10h10 M8 16v3 M12 16v3 M16 16v3',
     ],
-  ] as const satisfies readonly (readonly [ClimateMode | null, string])[])(
+  ] as const satisfies readonly (readonly [ClimateMode | 'offline' | null, string])[])(
     'renders the %s path',
     (mode, expectedPath) => {
       const fixture = TestBed.createComponent(ClimateIcon);

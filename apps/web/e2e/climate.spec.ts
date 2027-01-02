@@ -177,6 +177,8 @@ const places = (page: Page, selectors: readonly string[]) =>
 
 test('the header and the pill sit where the TV has them', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 664 });
+  // With one unit: the row of the units is what the TV does not have.
+  climate.units.length = 1;
   const header = ['.head', '.back', 'h1', '.head app-status-dot', '.power', '.power app-tv-icon'];
   const keys = [
     '.pill',
@@ -284,11 +286,12 @@ for (const [width, height] of [
     // No piece is over another one, with a notice on the screen too.
     climate.failNext = { status: 502, kind: 'climate-maker-failed' };
     const before = await places(page, ['.ring', '.pill']);
-    await page.getByRole('button', { name: 'Seco' }).click();
+    await page.locator('.modes').getByRole('button', { name: 'Seco' }).click();
     await expect(page.getByRole('alert')).toBeVisible();
     await settle(page);
     expect(await places(page, ['.ring', '.pill'])).toEqual(before);
-    const boxes = await places(page, ['.head', '.notice', '.ring', '.bottom']);
+    const pieces = ['.head', 'app-climate-units-row', '.notice', '.ring', '.bottom'];
+    const boxes = await places(page, pieces);
     for (let at = 1; at < boxes.length; at++)
       expect(boxes[at][1]).toBeGreaterThanOrEqual(boxes[at - 1][1] + boxes[at - 1][3]);
   });
@@ -314,7 +317,7 @@ test('a screen too low scrolls, and a lying one has two columns', async ({ page 
 test('the keyboard reaches every key in the order of the screen', async ({ page }) => {
   await open(page);
   const names: string[] = [];
-  for (let press = 0; press < 16; press++) {
+  for (let press = 0; press < 18; press++) {
     await page.keyboard.press('Tab');
     names.push(
       await page.evaluate(() => {
@@ -328,6 +331,8 @@ test('the keyboard reaches every key in the order of the screen', async ({ page 
     'Mais opções',
     'Sala, trocar de ar',
     'Desligar Sala',
+    'Sala, Frio, 22 graus',
+    'Quarto, Seco, 26 graus',
     'Temperatura',
     'Mais um grau',
     'Menos um grau',

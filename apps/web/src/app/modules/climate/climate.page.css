@@ -15,6 +15,10 @@
   height: max(var(--ar-min), 100dvh - var(--gutter) - var(--module-top) - var(--safe-bottom));
   margin-inline: auto;
 }
+/* The row of the units has its height on top of the least one, so the ring is never smaller than without it. */
+.climate.several {
+  --ar-min: 570px;
+}
 /* The keys keep their places: the first row below shows only its edge in the margin of the page. */
 .air {
   max-width: var(--col-control);
@@ -251,12 +255,26 @@ app-climate-off-sheet {
     align-content: end;
     padding-bottom: var(--space-2);
   }
+  /* The units take the line above the readings, over the same column. */
+  .several .remote:not(.blank) {
+    grid-template-rows: 1fr auto auto auto 1fr;
+  }
+  .several app-climate-units-row {
+    grid-area: 1 / 2;
+    align-self: end;
+  }
+  .several .remote:not(.blank) .strip {
+    grid-area: 2 / 2;
+  }
   .stage {
-    grid-area: 1 / 1 / 5;
+    grid-area: 1 / 1 / -1;
   }
   .quick {
     grid-area: 2 / 2;
     min-height: 0;
+  }
+  .several .quick {
+    grid-area: 3 / 2;
   }
   .quick:empty {
     margin-bottom: 0;
@@ -264,10 +282,19 @@ app-climate-off-sheet {
   .bottom {
     grid-area: 3 / 2;
   }
+  .several .bottom {
+    grid-area: 4 / 2;
+  }
+  .climate.several {
+    --ar-min: 420px;
+  }
 }
 @media (min-aspect-ratio: 6/5) and (max-height: 500px) {
   :host {
     --ar-min: 300px;
+  }
+  .climate.several {
+    --ar-min: 370px;
   }
 }
 @media (prefers-reduced-motion: no-preference) {

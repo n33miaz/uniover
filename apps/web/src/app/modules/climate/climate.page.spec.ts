@@ -121,6 +121,51 @@ describe('ClimatePage', () => {
     expect(button('Ligar Quarto')).toBeDefined();
   });
 
+  it('shows every unit in a row, and a touch takes one to the page', async () => {
+    await open([
+      makeUnit('Sala'),
+      makeUnit('Quarto', { state: { power: false } }),
+      makeUnit('Varanda', { online: false }),
+    ]);
+    const pressed = () =>
+      [...el.querySelectorAll('.unit')].map((unit) => unit.getAttribute('aria-pressed'));
+    expect(all('.unit')).toEqual(['23° Sala', 'Quarto', 'Varanda']);
+    expect(pressed()).toEqual(['true', 'false', 'false']);
+
+    button('Varanda, Sem conexão')!.click();
+    await tick();
+    expect(text('h1')).toBe('Varanda');
+    expect(text('.empty h2')).toBe('Ar sem Conexão');
+    expect(pressed()).toEqual(['false', 'false', 'true']);
+
+    button('Quarto, Desligado')!.click();
+    await tick();
+    expect(text('h1')).toBe('Quarto');
+    expect(button('Ligar Quarto')).toBeDefined();
+  });
+
+  it('has no row with one unit, nor in the steps to connect', async () => {
+    await open([makeUnit('Sala')]);
+    expect(el.querySelector('app-climate-units-row')).toBeNull();
+    fixture.destroy();
+    await open([makeUnit('Sala'), makeUnit('Quarto')], 'refused');
+    expect(el.querySelector('app-climate-units-row')).toBeNull();
+  });
+
+  it('changes the degrees of the row once, when the ring is at rest', async () => {
+    await open([makeUnit('Sala'), makeUnit('Quarto')]);
+    for (const degrees of ['24°', '25°']) {
+      button('Mais um grau')!.click();
+      await tick(200);
+      expect(text('.number')).toBe(degrees);
+      expect(text('.unit .face')).toBe('23°');
+    }
+    await tick(200);
+    expect(text('.unit .face')).toBe('25°');
+    await tick(TARGET_DELAY_MS);
+    http.expectOne(`${UNITS}/Sala/state`).flush(makeUnit('Sala', { state: { target: 25 } }));
+  });
+
   it('closes the sheet of the units without a choice', async () => {
     await open([makeUnit('Sala'), makeUnit('Quarto')]);
     button('Sala, trocar de ar')!.click();

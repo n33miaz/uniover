@@ -38,6 +38,13 @@ export function stateLabel({ online, state }: ClimateUnit): string {
   return MODES.find(({ id }) => id === state.mode)?.label ?? '';
 }
 
+/** A unit in the row of all of them, for the screen reader: its name, what it does and the degrees the row shows. */
+export function unitLabel(unit: ClimateUnit, target: number | null): string {
+  const told =
+    target === null ? '' : $localize`:@@climate.dial.value:${degrees(target)}:degrees: graus`;
+  return [unit.name, stateLabel(unit), told].filter(Boolean).join(', ');
+}
+
 /** The state dot of a unit. */
 export function phaseOf({ online, state }: ClimateUnit): TvPhase {
   if (!online) return 'offline';
