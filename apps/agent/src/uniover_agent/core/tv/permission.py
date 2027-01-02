@@ -12,6 +12,7 @@ O gerenciador de sessão continua o único dono do canal da TV: o pedido roda co
 """
 
 import asyncio
+import json
 import logging
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
@@ -47,6 +48,38 @@ _NOT_ASKABLE: Final = {
 }
 
 
+@dataclass(frozen=True, slots=True)
+class PermissionMark:
+    """Why a TV waits for an accept, how many times it refused, and when (time of day).
+
+    A mark with no time is rested: one of an earlier version, which was written after one refusal.
+    """
+
+    reason: str = "saved"
+    refusals: int = 1
+    at: float | None = None
+
+    def rested(self, now: float, rest_seconds: float) -> bool:
+        """A clock that went back does not hold the TV for good."""
+        return self.at is None or not 0 <= now - self.at < rest_seconds
+
+    def encode(self) -> str:
+        return json.dumps({"reason": self.reason, "refusals": self.refusals, "at": self.at})
+
+    @classmethod
+    def decode(cls, raw: str | None) -> PermissionMark | None:
+        if raw is None:
+            return None
+        try:
+            entry = json.loads(raw)
+            at = entry["at"]
+            return cls(
+                str(entry["reason"]), int(entry["refusals"]), None if at is None else float(at)
+            )
+        except ValueError, TypeError, KeyError:
+            return cls()
+
+
 @dataclass(slots=True)
 class SamsungAccess:
     """O acesso a uma TV Samsung: o token dela e se ela espera o aceite de alguém."""
@@ -55,8 +88,12 @@ class SamsungAccess:
     # O token já está gravado como desta TV.
     mine: bool = False
     needed: bool = False
-    # Por que ela espera (`PermissionReason` do driver).
-    reason: str = "saved"
+    # Por que ela espera; sem marca, falta o token.
+    mark: PermissionMark | None = None
+
+    @property
+    def reason(self) -> str:
+        return self.mark.reason if self.mark is not None else "saved"
 
 
 class PermissionDriver(Protocol):

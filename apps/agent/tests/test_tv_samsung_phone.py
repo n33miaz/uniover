@@ -14,6 +14,7 @@ import ssl
 import threading
 import time
 from collections.abc import AsyncIterator, Callable
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote, unquote
@@ -41,6 +42,7 @@ from uniover_agent.composition.tv import TvSetup, build_tv
 from uniover_agent.config import Settings
 from uniover_agent.core import Command, CommandResult, EnvelopeFactory, EnvelopeGate
 from uniover_agent.core.tv.access import ACCESS_CAPABILITY, PhonePermission
+from uniover_agent.core.tv.permission import PermissionMark
 from uniover_agent.ports import TvPermissionNeeded
 
 from .support_tv_access import (
@@ -358,7 +360,8 @@ async def test_a_pc_the_tv_does_not_allow_sends_keys_after_the_delivery(
     home.network.at[ADDRESS] = tv
     if own == "refused":
         save_samsung_token(home.store, "tv", (DEVICE,), OWN, tv.certificate)
-        mark_samsung_permission(home.store, "tv", (DEVICE,), needed=True)
+        final = PermissionMark("refused", 2)
+        mark_samsung_permission(home.store, "tv", (DEVICE,), needed=True, mark=final)
     home.start()
     assert home.driver.permission_needed
     assert await home.press("VOLUME_UP") == "tv_permission_needed"
@@ -614,6 +617,30 @@ async def test_a_refusal_in_use_marks_the_phone_permission_and_leaves_it(
     with pytest.raises(Exception, match="permissão"):
         await home.driver.connect()
     assert tv.connections == 1
+
+
+async def test_silence_in_use_rests_the_phone_permission_and_keeps_it(home: Home) -> None:
+    home.keep()
+    home.tv.event = "ms.channel.timeOut"  # nobody answered: the TV did not refuse it
+    home.start()
+    for _ in range(2):
+        assert await home.press("VOLUME_UP") == "tv_permission_needed"
+    assert home.tv.connections == 1
+    await home.close()
+    home.start()
+    assert await home.press("VOLUME_UP") == "tv_permission_needed"
+    assert home.tv.connections == 1  # the rest survives the restart
+    kept = home.kept()
+    assert kept is not None
+    assert kept.mark is not None
+    keep_phone_permission(home.store, (), kept._replace(mark=replace(kept.mark, at=0.0)))
+    await home.close()
+    home.tv.event = "ms.channel.connect"
+    home.start()
+    assert await home.press("VOLUME_UP") == "ok"
+    kept = home.kept()
+    assert kept is not None
+    assert kept.mark is None
 
 
 async def test_asking_the_tv_as_today_uses_the_name_of_the_pc(home: Home) -> None:

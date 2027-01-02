@@ -24,7 +24,7 @@ from uniover_agent.composition.samsung_tokens import (
 from uniover_agent.composition.tv_identity import remember_tv_identity
 from uniover_agent.core import TvKnown, TvPermission, TvSessionManager
 from uniover_agent.core.tv.access import OK, PHONE_PERMISSION_REFUSED, PhonePermission
-from uniover_agent.core.tv.permission import SamsungAccess
+from uniover_agent.core.tv.permission import PermissionMark, SamsungAccess
 from uniover_agent.ports import SecretStore
 
 _log = logging.getLogger(__name__)
@@ -79,7 +79,7 @@ class SamsungPhone:
             return None
         if found is None:
             return None
-        self._used = found
+        self._used, self._access.mark = found, found.mark
         return found.permission
 
     def _own_tv(self) -> tuple[list[str], tuple[str, ...]]:
@@ -91,6 +91,11 @@ class SamsungPhone:
         """The TV gave another token for the same name."""
         if self._used is not None:
             change_phone_permission(self._secrets, self._used, token=token)
+
+    def marked(self, mark: PermissionMark | None) -> None:
+        """It did not open, without a refusal (or opened after that): it stays in use."""
+        if self._used is not None:
+            change_phone_permission(self._secrets, self._used, mark=mark)
 
     def refused(self) -> None:
         """The TV no longer takes it: kept, marked, and not tried again."""

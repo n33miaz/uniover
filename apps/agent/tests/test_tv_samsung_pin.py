@@ -245,7 +245,7 @@ async def test_another_certificate_gets_no_byte_and_asks_for_permission(
     assert await asyncio.to_thread(network.tv.read_after_handshake) == b""
     assert driver.permission_needed
     assert [kind for kind, _, _ in events] == ["tv.permission_marked"]
-    assert store.get("samsung-permission:tv") == "needed"
+    assert store.get("samsung-permission:tv") is not None
     # The token waits for the right TV, and nothing written names it, the address or the value.
     assert store.get("samsung:tv") == TOKEN
     written = caplog.text + "".join(detail for _, _, detail in events)

@@ -138,6 +138,7 @@ Opções que só têm padrão no código (variável `UNIOVER_<NOME EM MAIÚSCULA
 | `tv_command_timeout_seconds` | `45` | teto de um comando da TV; precisa ser pelo menos `2 x tv_session_warm_timeout_seconds + 5`, senão o agente não sobe |
 | `tv_locator_empty_searches`, `tv_locator_slow_search_seconds` | `6`, `1800` | depois de tantas buscas seguidas sem achar a TV, só uma por intervalo |
 | `tv_certificate_refusals_needed`, `tv_certificate_refusal_gap_seconds` | `3`, `30` | recusas do certificado da TV (e o intervalo entre elas) até virar "não pareada" |
+| `tv_permission_rest_seconds`, `tv_permission_refusals_needed` | `1800`, `2` | descanso de uma TV Samsung marcada antes de um comando da pessoa tentar uma vez, e recusas da própria TV até só o pedido do celular valer |
 | `adb_kill_server` | `false` | permite derrubar o servidor do `adb` (compartilhado pelo PC); opt-in |
 | `adb_kill_server_cooldown_seconds` | `600` | espaço mínimo entre dois `kill-server`; `0` desliga o descanso |
 | `tv_access_begins_per_hour` | `10` | entregas da permissão da TV pelo celular que podem começar por hora neste PC |
@@ -753,9 +754,12 @@ sai), a conexão pendente é fechada.
 Se a TV esquecer o UniOver (permissão revogada ou vencida), o agente abre **uma só vez**: a abertura que passou do
 aperto de mão do WebSocket e não terminou (tempo esgotado, a TV desistiu, fechou ou a abertura foi cancelada) marca a
 permissão na hora, com a TV ligada ou sem leitura de energia. A TV em standby fica sem marca e a abertura se repete uma
-vez quando ela volta. A marca `samsung-permission:<nome-da-tv>` fica no cofre (sobrevive a reiniciar); com ela o agente
-nunca mais abre conexão sozinho (nem ao voltar a TV, nem por sondagem), avisa a API (`tv.permission.v1` com `needed`) e
-responde `tv_permission_needed` aos comandos. A mesma conexão segue escutando por até 60 s: uma TV lenta que conclui
+vez quando ela volta. A marca `samsung-permission:<nome-da-tv>` fica no cofre (sobrevive a reiniciar), com o motivo, as
+recusas e a hora; com ela o agente nunca abre conexão sozinho (nem ao voltar a TV, nem por sondagem), avisa a API
+(`tv.permission.v1` com `needed`) e responde `tv_permission_needed` aos comandos. Depois do descanso
+(`tv_permission_rest_seconds`), **um comando da pessoa** (tecla, texto, app, entrada; nunca o aquecimento nem o desligar)
+tenta uma vez. Só recusas da própria TV contam para o fim das tentativas (`tv_permission_refusals_needed`): tempo
+esgotado, rede e certificado trocado só recomeçam o descanso. Uma marca de versão anterior vale uma recusa. A mesma conexão segue escutando por até 60 s: uma TV lenta que conclui
 nela se recupera sozinha, sem nova abertura. O aviso volta a aparecer só pelo pedido feito do celular (**Pedir Agora**)
 com a concessão viva. Aceito o aviso, o token novo vai para o cofre, a marca some e a API é avisada (`granted`).
 
