@@ -69,9 +69,6 @@ function fractionOf({ state }: ClimateUnit, limits: ClimateLimits | null): numbe
     >
       <span class="rim ui-sweep sweep" aria-hidden="true"></span>
       <span class="plate"></span>
-      @for (key of [mood()]; track key) {
-        <span class="tint" [attr.data-mood]="key" [animate.leave]="'gone'"></span>
-      }
       <app-climate-air
         [mode]="unit().state.mode"
         [strength]="strength()"
@@ -87,22 +84,20 @@ function fractionOf({ state }: ClimateUnit, limits: ClimateLimits | null): numbe
       }
       <svg viewBox="0 0 200 200" aria-hidden="true">
         @if (limits() && !fan()) {
-          <circle class="start" [attr.cx]="center + radius" cy="100" r="4" />
-          <circle class="knob" [attr.cx]="center + radius" cy="100" r="8" />
-        }
-        @if (turns()) {
-          <circle
-            class="hit"
-            cx="100"
-            cy="100"
-            [attr.r]="radius"
-            (pointerdown)="grab($event)"
-            (pointermove)="turn($event)"
-            (pointerup)="release()"
-            (pointercancel)="release()"
-          />
+          <circle class="start" [attr.cx]="center + radius" cy="100" r="4.5" />
+          <circle class="knob" [attr.cx]="center + radius" cy="100" r="8.5" />
         }
       </svg>
+      @if (turns()) {
+        <div
+          class="hit"
+          (pointerdown)="grab($event)"
+          (pointermove)="turn($event)"
+          (pointerup)="release()"
+          (pointercancel)="release()"
+        ></div>
+        <div class="middle"></div>
+      }
       <div class="inside">
         @if (fan()) {
           <app-climate-icon class="fan" [class.small]="!limits()" [mode]="'fan'" />
