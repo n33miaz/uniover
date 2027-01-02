@@ -1,8 +1,7 @@
-/* eslint-disable */
 /* GERADO por `npm --prefix contracts run generate` — não editar. */
 
 /**
- * API para agente: liga a TV a pedido de uma pessoa. Só é enviada a agente que declara a capacidade tv.power.on.v1. O agente lê a energia antes e nunca envia a tecla sem ler que a TV está desligada. O resultado é command.result.v1: ok=true significa que a TV confirmou que ligou; ok=false usa em error.code um destes: already_on (já estava ligada), waking (fora da rede: o sinal de ligar saiu, sem esperar a TV) ou uncertain (energia não lida ou não confirmada); outro código é falha.
+ * API para agente: liga a TV a pedido de uma pessoa. Só é enviada a agente que declara a capacidade tv.power.on.v1. O agente lê a energia antes e nunca envia a tecla sem ler que a TV está desligada. O resultado é command.result.v1: ok=true significa que a TV confirmou que ligou; ok=false usa em error.code um destes: already_on (já estava ligada), waking (fora da rede: o sinal de ligar saiu, sem esperar a TV) ou uncertain (energia não lida ou não confirmada); tv_not_selected (o 'tvId' é de uma TV que o computador não conhece) ou outro código é falha. 'tvId' (opcional, só para quem declara tv.power.on.target.v1) é o id opaco de tv.discovery.v1 da TV do pedido: se o computador já controlou essa TV e hoje controla outra, o sinal de ligar vai só para ela (waking) e a que ele controla não recebe nada.
  */
 export interface TvPowerOnV1Message {
   v: 1;
@@ -18,4 +17,6 @@ export interface TvPowerOnV1Message {
   operationId?: string;
   body: TvPowerOnV1Body;
 }
-export interface TvPowerOnV1Body {}
+export interface TvPowerOnV1Body {
+  tvId?: string;
+}
