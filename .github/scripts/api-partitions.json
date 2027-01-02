@@ -29,7 +29,6 @@
   "restPaths": [
     "apps/api/tests/UniOver.IntegrationTests/AgentProtocol/**",
     "apps/api/tests/UniOver.IntegrationTests/Audit/**",
-    "apps/api/tests/UniOver.IntegrationTests/Edge/**",
     "apps/api/tests/UniOver.IntegrationTests/Guards/**",
     "apps/api/tests/UniOver.IntegrationTests/Host/**",
     "apps/api/tests/UniOver.IntegrationTests/Idempotency/**",
@@ -43,7 +42,6 @@
   "restNamespaces": [
     "UniOver.IntegrationTests",
     "UniOver.IntegrationTests.Audit*",
-    "UniOver.IntegrationTests.Edge*",
     "UniOver.IntegrationTests.Host*",
     "UniOver.IntegrationTests.Idempotency*",
     "UniOver.IntegrationTests.Infrastructure*",
@@ -269,6 +267,17 @@
         "apps/api/tests/UniOver.IntegrationTests/Tv/TvPermissionMap.cs"
       ],
       "alsoPaths": ["apps/api/src/**"]
+    },
+    {
+      "name": "edge",
+      "namespaces": ["UniOver.IntegrationTests.Edge*"],
+      "paths": [
+        "apps/api/tests/UniOver.IntegrationTests/Edge/**",
+        "apps/api/tests/UniOver.IntegrationTests/AgentProtocol/**",
+        "apps/api/tests/UniOver.IntegrationTests/Guards/**",
+        "apps/api/tests/UniOver.IntegrationTests/TestModule/**",
+        "contracts/boot-variants.json"
+      ]
     }
   ]
 }
