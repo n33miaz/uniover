@@ -19,7 +19,15 @@ from uniover_agent.core.vacuum_keys import LIST_NAME, VacuumVault
 from uniover_agent.ports.vacuum import VacuumRobot
 
 from .support import AGENT_ID, TOKEN, FakeApi, dump, envelope
-from .support_handover_run import features_of, next_frame, pc_input_patch, wait_until
+from .support_handover_run import (
+    LISTED,
+    accept,
+    features_of,
+    next_frame,
+    pc_input_patch,
+    ready_mark_written,
+    wait_until,
+)
 from .support_pc_composition import FakeInput
 from .support_tv_access import FakeWindow
 from .support_vacuum_keys import CONTENT, FIRST, ROBOT, BrokenStore, FakeVacuum, seal
@@ -92,10 +100,10 @@ class Api:
         return await self.ask("vacuum.key.put.v1", transferId=FIRST, robotId=ROBOT, sealed=sealed)
 
 
-async def run_with(home: Home, script: Any, **settings: Any) -> int:
+async def run_with(home: Home, script: Any, handover: bool = False, **settings: Any) -> int:
     async with FakeApi(script) as server:
         made = Settings(api_url=server.http_url, agent_id=AGENT_ID, allow_insecure=True, **settings)
-        return await asyncio.wait_for(run(made, lambda: home.store), 30)
+        return await asyncio.wait_for(run(made, lambda: home.store, handover=handover), 30)
 
 
 @pytest.mark.usefixtures("debug")
@@ -184,6 +192,31 @@ async def test_a_key_proved_after_the_connection_fell_is_not_kept(home: Home) ->
 
     await run_with(home, script)
     assert kept == [set()]
+
+
+async def test_a_handover_erases_only_after_the_other_process_left(
+    home: Home, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # What the other process wrote so far: the line, and not the key yet.
+    home.store.set(LIST_NAME, json.dumps([ROBOT]))
+    other_left = False
+    kept: list[set[str]] = []
+    monkeypatch.setattr(connection_module, "acquire", lambda base=None: other_left)
+    monkeypatch.setattr(connection_module, "acquire_slug", lambda agent_id: True)
+    monkeypatch.setattr(connection_module, "HANDOVER_POLL_SECONDS", 0.05)
+    monkeypatch.setattr(connection_module, "fetch_api_features", features_of(LISTED | VACUUM))
+
+    async def script(connection: ServerConnection) -> None:
+        nonlocal other_left
+        await accept(connection, await Api(connection).hello())
+        kept.append(home.kept())
+        other_left = True
+        await wait_until(ready_mark_written)
+        kept.append(home.kept())
+        await connection.close(4403, "revoked")
+
+    await run_with(home, script, handover=True, update_handover=True)
+    assert kept == [{LIST_NAME}, set()]
 
 
 @pytest.mark.parametrize(

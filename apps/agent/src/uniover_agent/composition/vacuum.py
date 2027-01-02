@@ -37,6 +37,12 @@ class VacuumSetup:
     connection_fell: Callable[[], None] = lambda: None
     aclose: Callable[[], Awaitable[None]] = _nothing_to_close
 
+    def take_over(self) -> None:
+        """This process owns the vault now. Before, in a handover, the other one may be between the
+        two writes of a key, and the line that it has just written would be erased."""
+        # Its own lines: what goes are the entries of another agent id.
+        _erase_others(self.vault, self.vault.ids)
+
     def known_secrets(self) -> list[str]:
         return self.vault.secrets()
 
@@ -54,8 +60,6 @@ def build_vacuum(  # noqa: PLR0913, PLR0917 - what the robot talks to
     clock: Clock,
 ) -> VacuumSetup:
     vault = VacuumVault(secrets, agent_id)
-    # Its own lines: what goes are the entries of another agent id.
-    _erase_others(vault, vault.ids)
     if not settings.vacuum_control:
         return VacuumSetup(vault)
     window = AccessCodeWindow(build=robot_code_dialog)
