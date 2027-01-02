@@ -166,6 +166,35 @@ describe('boot skeleton', () => {
     }
   });
 
+  it('asks for the files of Início together only at the root of a device that knows an account', () => {
+    const askedAt = (pathname: string, account: string | null): string[] => {
+      const asked: { rel: string; href: string }[] = [];
+      const document = {
+        documentElement: { setAttribute: () => undefined },
+        getElementById: () => null,
+        addEventListener: () => undefined,
+        querySelector: (selector: string) =>
+          selector.includes('uniover:home-files') ? { content: 'chunk-A.js chunk-B.js' } : null,
+        createElement: () => ({ rel: '', href: '' }),
+        head: { appendChild: (link: { rel: string; href: string }) => asked.push(link) },
+      };
+      const storage = {
+        getItem: (key: string) => (key === 'uniover.account-id' ? account : null),
+      };
+      new Function('location', 'document', 'localStorage', 'setTimeout', BOOT_SELECTOR)(
+        { pathname },
+        document,
+        storage,
+        () => 0,
+      );
+      expect(asked.every(({ rel }) => rel === 'modulepreload')).toBe(true);
+      return asked.map(({ href }) => href);
+    };
+    expect(askedAt('/', 'account-1')).toEqual(['/chunk-A.js', '/chunk-B.js']);
+    expect(askedAt('/', null)).toEqual([]);
+    expect(askedAt('/tv', 'account-1')).toEqual([]);
+  });
+
   it('covers in the shared table every drawing the pre-Angular script can choose', () => {
     const chosen = new Set([...BOOT_SELECTOR.matchAll(/\bv = '([\w-]+)'/g)].map((m) => m[1]));
     const listed = new Set(TABLE.cases.map((entry) => entry.variant));

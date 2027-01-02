@@ -18,7 +18,7 @@ const SWITCH_TIMEOUT_MS = 45_000;
 const LOADS_KEY = 'e2e.loads';
 const SWAPS_KEY = 'e2e.swaps';
 /** O prazo padrão da rede na abertura (NAVIGATION_NETWORK_TIMEOUT_MS) mais a folga de uma máquina disputada. */
-const FALLBACK_BUDGET_MS = 1_500 + 2_500;
+const FALLBACK_BUDGET_MS = 1_000 + 2_500;
 const SLOW_SERVER_MS = 10_000;
 const DARK_BAR = '#101512';
 

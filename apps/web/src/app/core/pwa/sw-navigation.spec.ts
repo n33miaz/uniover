@@ -37,8 +37,8 @@ const request = new Request('http://app.test/tv/controle');
 describe('sw-navigation: a abertura pela rede primeiro, com o precache de reserva', () => {
   afterEach(() => vi.useRealTimers());
 
-  it('waits about one and a half seconds for the server by default (it may be waking up)', () => {
-    expect(NAVIGATION_NETWORK_TIMEOUT_MS).toBe(1_500);
+  it('waits one second for the server by default (it may be waking up)', () => {
+    expect(NAVIGATION_NETWORK_TIMEOUT_MS).toBe(1_000);
   });
 
   it('opens the page the server sends when it arrives in time', async () => {

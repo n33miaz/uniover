@@ -112,6 +112,21 @@
   } catch {
     // Sem armazenamento: o desenho comum.
   }
+  // Início of an account this device knows: its scripts are asked for together, before the app discovers them one inside the
+  // other (the list comes from scripts/preload-modules.mjs). A visitor gets the presentation and never downloads the app.
+  try {
+    var homeFiles = document.querySelector('meta[name="uniover:home-files"]');
+    if (homeFiles && p === '/' && localStorage.getItem('uniover.account-id')) {
+      homeFiles.content.split(' ').forEach(function (file) {
+        var link = document.createElement('link');
+        link.rel = 'modulepreload';
+        link.href = '/' + file;
+        document.head.appendChild(link);
+      });
+    }
+  } catch {
+    // Sem armazenamento: o app acha os arquivos sozinho.
+  }
   // O esqueleto não sai da tela quando algo trava: sem o app ou sem a folha de estilos, ele fica e oferece "Tentar de Novo".
   var giveUp = function () {
     var el = document.getElementById('boot-skeleton');
