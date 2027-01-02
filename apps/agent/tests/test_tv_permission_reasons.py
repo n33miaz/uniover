@@ -261,7 +261,9 @@ def reached(tv: Tv, monkeypatch: pytest.MonkeyPatch) -> Reached:
     setup = Pc(marked=True).setup
     setup.handlers.update({kind: note(kind) for kind in (REQUEST, PAIR)})
     tv_search.attach_discovery(
-        setup, Settings(tv_kind="samsung", tv_host=HOST, tv_name="sala", tv_id_hint="duid-1")
+        setup,
+        Settings(tv_kind="samsung", tv_host=HOST, tv_name="sala", tv_id_hint="duid-1"),
+        FakeClock(),
     )
     return setup, seen
 

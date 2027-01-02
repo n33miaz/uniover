@@ -38,8 +38,9 @@ def test_without_the_adb_there_is_nothing_to_restart_with_and_no_watchdog(
     setup = make_tv(Settings(tv_host=TV_HOST))
     assert setup is not None
     assert setup.watchdog is None
-    # o resumo dos tempos das teclas, o relógio do laço e a validade da tela de espera
-    assert len(setup.background) == 3
+    # o resumo dos tempos das teclas, o relógio do laço e a validade da tela de espera,
+    # and the one of the other known TVs
+    assert len(setup.background) == 4
 
 
 def test_the_owner_can_turn_the_watchdog_off(
