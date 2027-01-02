@@ -132,7 +132,20 @@ describe('ClimateDial', () => {
     press('End');
     expect([...changed, ...nudged]).toEqual([]);
     expect(el.querySelector('.hit')).toBeNull();
-    expect(el.querySelector('.ring.off')).not.toBeNull();
+    expect(el.querySelector('.ring.off:not([data-mood])')).not.toBeNull();
+  });
+
+  it('takes the finger in a layer of the page, with the middle over it left to the scroll', () => {
+    render(makeUnit('sala'));
+    const [hit, middle] = [...el.querySelectorAll('.hit, .middle')];
+    // A shape inside an `svg` loses the finger to the scroll of the page.
+    expect(hit).toBeInstanceOf(HTMLElement);
+    expect(hit.nextElementSibling).toBe(middle);
+  });
+
+  it.each(['cool', 'heat', 'dry', 'fan', 'auto'] as const)('wears the colour of %s', (mode) => {
+    render(makeUnit('sala', { state: { mode } }));
+    expect(el.querySelector('.ring')!.getAttribute('data-mood')).toBe(mode);
   });
 
   const turn = () => el.style.getPropertyValue('--turn');

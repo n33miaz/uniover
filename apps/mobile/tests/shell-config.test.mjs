@@ -184,3 +184,42 @@ test('the app serves every file the offline page links to', () => {
     assert.ok(activity.includes(`case "/${link}":`), `${link} is not served`);
   }
 });
+
+const shortcutIcons = () =>
+  [...read(`${main}/res/xml/shortcuts.xml`).matchAll(/android:shortcutId="(\w+)"\s+android:icon="@([^"]+)"/g)].map(
+    ([, id, icon]) => ({ id, icon }),
+  );
+
+test('each shortcut has its own icon, never the one of the app', () => {
+  const icons = shortcutIcons();
+  assert.deepEqual(
+    icons.map(({ id }) => id),
+    ['tv', 'pc', 'treino'],
+  );
+  assert.equal(new Set(icons.map(({ icon }) => icon)).size, icons.length);
+  for (const { icon } of icons) {
+    assert.doesNotMatch(icon, /ic_launcher/);
+    const [type, name] = icon.split('/');
+    assert.equal(type, 'mipmap');
+    const file = `${main}/res/mipmap-anydpi-v26/${name}.xml`;
+    assert.ok(existsSync(join(root, file)), `${file} is missing`);
+    for (const layer of ['background', 'foreground', 'monochrome']) {
+      assert.match(read(file), new RegExp(`<${layer} android:drawable="@(color|drawable)/\\w+"`));
+    }
+  }
+});
+
+test('each shortcut draws the icon that the home draws for its module', () => {
+  const home = read('../web/src/app/modules/home/module-app-icon.ts').replaceAll('\r', '');
+  const modules = { tv: 'tv', pc: 'desktop', treino: 'activity' };
+  for (const [id, module] of Object.entries(modules)) {
+    const block = home.match(new RegExp(`\\n  ${module}: \\{\\n([\\s\\S]*?)\\n  \\},`))?.[1];
+    assert.ok(block, `the home has no ${module} icon`);
+    const paths = [...block.matchAll(/\bd: '([^']+)'/g)].map((match) => match[1]);
+    const vector = read(`${main}/res/drawable/ic_shortcut_${id}_foreground.xml`);
+    assert.deepEqual(
+      [...vector.matchAll(/android:pathData="([^"]+)"/g)].map((match) => match[1]),
+      paths,
+    );
+  }
+});

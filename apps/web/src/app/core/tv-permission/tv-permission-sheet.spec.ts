@@ -285,6 +285,8 @@ describe('TvPermissionSheet', () => {
       'Ligue a TV na mesma rede do computador e tente de novo.',
       'Tentar de Novo',
     ],
+    ['standby', 'A TV Está Desligada', 'Ligue a TV e tente de novo.', 'Tentar de Novo'],
+    ['offline', 'Pedido sem Resposta', 'Espere um instante e tente de novo.', 'Tentar de Novo'],
     ['noanswer', 'Pedido sem Resposta', 'Espere um instante e tente de novo.', 'Tentar de Novo'],
     [
       'unsupported',

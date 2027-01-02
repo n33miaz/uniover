@@ -25194,6 +25194,7 @@ export interface components {
       platform: string;
       shared: boolean;
       slug: string;
+      takesPermission: boolean;
       /** Format: uuid */
       tvId: null | string;
     };

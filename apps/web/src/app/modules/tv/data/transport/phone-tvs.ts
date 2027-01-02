@@ -13,6 +13,7 @@ import {
   type PhoneTvEnds,
   type PhoneTvLinks,
   phoneTvEndsStorageKey,
+  phoneTvLinkedByOthers,
   phoneTvsStorageKey,
   readPhoneTvEnds,
   readPhoneTvLinks,
@@ -641,7 +642,12 @@ export class PhoneTvs {
     for (const [id] of gone) void this.drop(id);
   }
 
+  /**
+   * The app forgets a TV this account left, unless another account of this phone paired it too: the permission the TV gave
+   * is one for all of them.
+   */
   private async drop(nativeId: string): Promise<void> {
+    if (this.pairedByAny(nativeId)) return;
     this.natives.update((all) => all.filter((tv) => tv.id !== nativeId));
     const plugin = this.plugin();
     if (!plugin) return;
@@ -650,6 +656,14 @@ export class PhoneTvs {
     } catch {
       // The link is already gone, so no account of this device uses it.
     }
+  }
+
+  /** The links in use come from memory, which also counts without storage; the ones of the other accounts, from there. */
+  private pairedByAny(nativeId: string): boolean {
+    return (
+      this.links()[nativeId] !== undefined ||
+      phoneTvLinkedByOthers(this.win, nativeId, this.session.accountId())
+    );
   }
 
   private keepEnds(account: readonly TvSummary[]): void {

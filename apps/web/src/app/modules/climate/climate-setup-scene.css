@@ -1,0 +1,224 @@
+/* Everything is coloured by the tokens of the app. The cold is the teal of `climate-mood.css`. */
+:host {
+  position: relative;
+  display: block;
+  pointer-events: none;
+}
+svg {
+  display: block;
+  overflow: hidden;
+}
+:host > svg {
+  width: 100%;
+  height: 100%;
+}
+text {
+  fill: var(--a-ink);
+  font: 500 12px var(--font-sans);
+}
+.strong,
+.go-text {
+  font-weight: 700;
+}
+.go-text {
+  text-anchor: middle;
+}
+path {
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* Paper: windows, phones, fields and buttons. */
+.window,
+.screen {
+  fill: var(--a-surface);
+}
+.window {
+  stroke: var(--a-line);
+  stroke-width: 1.5;
+}
+.device {
+  fill: color-mix(in srgb, var(--a-ink3) 60%, var(--a-line));
+}
+.words {
+  stroke: var(--a-line);
+  stroke-width: 5;
+}
+.blank {
+  fill: var(--a-surface-2);
+}
+.soft {
+  fill: var(--a-accent-soft);
+}
+rect.on {
+  stroke: var(--a-accent);
+  stroke-width: 2;
+}
+.go {
+  fill: var(--a-accent);
+}
+.go-text {
+  fill: var(--a-on-accent);
+}
+.box {
+  fill: var(--a-surface);
+  stroke: var(--a-ink3);
+  stroke-width: 1.5;
+}
+.mark {
+  stroke: var(--a-on-accent);
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  stroke-width: 2.4;
+  opacity: 0;
+}
+:host(.b3) .box {
+  fill: var(--a-accent);
+  stroke: var(--a-accent);
+}
+:host(.b3) .mark {
+  stroke-dashoffset: 0;
+  opacity: 1;
+}
+
+/* What to touch. */
+.press,
+.tip,
+.wave,
+.tick {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+.finger {
+  opacity: 0;
+}
+.finger.on {
+  opacity: 1;
+}
+.tip {
+  fill: color-mix(in srgb, var(--a-warn) 30%, transparent);
+  stroke: var(--a-warn);
+  stroke-width: 2.2;
+}
+.wave {
+  fill: none;
+  stroke: var(--a-warn);
+  stroke-width: 2;
+  opacity: 0;
+}
+
+/* The unit on the wall. */
+.case {
+  fill: var(--a-surface);
+  stroke: var(--a-ink);
+  stroke-width: 2.2;
+}
+.flap {
+  stroke: var(--a-ink);
+  stroke-width: 2.2;
+}
+.flap.cold {
+  stroke: var(--a-ok);
+  stroke-width: 5;
+}
+.maker,
+.degrees {
+  font-size: 17px;
+  font-weight: 750;
+}
+.degrees {
+  text-anchor: end;
+}
+.air {
+  stroke: var(--a-ok);
+  stroke-dasharray: 26 16;
+  stroke-width: 4;
+  opacity: 0.55;
+}
+.tick circle {
+  fill: var(--a-ok);
+}
+.tick path {
+  stroke: var(--a-on-accent);
+  stroke-width: 2.6;
+}
+.soon {
+  fill: none;
+  stroke: var(--a-ink3);
+  stroke-dasharray: 4 4;
+  stroke-width: 1.6;
+}
+
+/* The app: the terms come up, and the unit is ready after them. */
+.terms {
+  transform: translateY(170px);
+}
+:host(.b2:not(.b5)) .terms {
+  transform: none;
+}
+:host(.missing:not(.b3)) .box {
+  stroke: var(--a-bad);
+  stroke-width: 2.6;
+}
+:host([data-scene='app']:not(.b5)) .tick {
+  opacity: 0;
+  transform: scale(0.4);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  :host > svg {
+    animation: come 0.5s var(--ease-out) backwards;
+  }
+  g,
+  path,
+  rect,
+  circle,
+  text {
+    transition:
+      transform 0.5s var(--ease-out),
+      opacity 0.3s,
+      fill 0.25s,
+      stroke 0.25s,
+      stroke-dashoffset 0.35s var(--ease-out);
+  }
+  .on .wave {
+    animation: wave 0.8s 0.42s ease-out;
+  }
+  .on .tip,
+  .press {
+    animation: press 0.45s 0.34s ease-in-out;
+  }
+  .air {
+    animation: blow 1.5s linear infinite;
+  }
+  .air.slow {
+    animation-duration: 1.9s;
+  }
+}
+@keyframes come {
+  from {
+    opacity: 0.2;
+    transform: translateY(12px) scale(0.97);
+  }
+}
+@keyframes wave {
+  from {
+    opacity: 0.9;
+    transform: scale(0.8);
+  }
+  to {
+    opacity: 0;
+    transform: scale(2.3);
+  }
+}
+@keyframes press {
+  50% {
+    transform: scale(0.9);
+  }
+}
+@keyframes blow {
+  to {
+    stroke-dashoffset: -42;
+  }
+}

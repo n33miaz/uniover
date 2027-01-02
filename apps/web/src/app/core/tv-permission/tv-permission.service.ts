@@ -28,8 +28,11 @@ export interface PermissionPending {
  * Como terminou o pedido do aviso:
  * - `asked`: o agente pediu e o aviso está na TV;
  * - `elsewhere`: the PC drives another TV, and nothing was asked;
+ * - `offline`: the PC of the TV is off, and nothing was asked;
+ * - `gone`: the TV is not of this account any more;
  * - `noanswer`: o servidor ou o computador da TV não respondeu;
  * - `unreachable`: a TV não respondeu ao computador;
+ * - `standby`: the TV is off (in standby), and nothing was asked;
  * - `unsupported`: o computador da TV é antigo demais para pedir;
  * - `busy`: o aviso já está na tela da TV;
  * - `noscreen`: o aval do celular ainda não chegou ao computador, e nada foi pedido à TV;
@@ -38,8 +41,11 @@ export interface PermissionPending {
 export type PermissionAsk =
   | 'asked'
   | 'elsewhere'
+  | 'offline'
+  | 'gone'
   | 'noanswer'
   | 'unreachable'
+  | 'standby'
   | 'unsupported'
   | 'busy'
   | 'noscreen'
@@ -98,6 +104,11 @@ export class TvPermissionService {
   readonly tapped = signal<string | null>(null);
   /** Quantas folhas esperam o aceite agora: a lista não muda debaixo delas. */
   private waiting = 0;
+  /** How many requests of the person are on their way, from the tap to the end of the wait. */
+  private readonly requests = signal(0);
+  readonly following = computed(() => this.requests() > 0);
+  /** The last TV that accepted, for who waited for it in another place. */
+  readonly accepted = signal<string | null>(null);
 
   /** A TV de que a folha trata agora: a que a pessoa pediu ou a primeira pendente que ela não adiou. */
   readonly current = computed(() => {
@@ -128,12 +139,60 @@ export class TvPermissionService {
    * `current`, e tirá-la da lista a faria sumir antes de mostrar "Pronto". Quem fecha a folha lê a lista de novo.
    */
   async stillPending(tvId: string): Promise<boolean> {
+    return (await this.listed(tvId)) ?? true;
+  }
+
+  /** `null`: the list did not come. */
+  private async listed(tvId: string): Promise<boolean | null> {
     try {
-      const dto = await firstValueFrom(this.http.get<unknown>(`${BASE}/permission`));
+      const dto = await firstValueFrom(
+        this.http.get<unknown>(`${BASE}/permission`).pipe(timeout(GRANT_READ_MS)),
+      );
       return readPending(dto).some((tv) => tv.tvId === tvId);
     } catch {
-      return true;
+      return null;
     }
+  }
+
+  /**
+   * Reads whether the TV still needs the accept. The list may never show a TV that is new, or of another person: being out of
+   * it only counts after the TV was seen there, or with the PC connected to the TV.
+   */
+  acceptReader(tvId: string): () => Promise<boolean> {
+    let seen = this.pending().some((tv) => tv.tvId === tvId);
+    return async () => {
+      const listed = await this.listed(tvId);
+      if (listed) seen = true;
+      if (listed !== false) return true;
+      return !seen && !(await this.connected(tvId));
+    };
+  }
+
+  private async connected(tvId: string): Promise<boolean> {
+    try {
+      const state = await firstValueFrom(
+        this.http
+          .get<{ connection?: unknown }>(`${BASE}/state`, { params: { tvId } })
+          .pipe(timeout(GRANT_READ_MS)),
+      );
+      return state.connection === 'hot';
+    } catch {
+      return false;
+    }
+  }
+
+  /** Marks a request of the person until `work` ends: no kept request is sent meanwhile. */
+  async follow<T>(work: () => Promise<T>): Promise<T> {
+    this.requests.update((count) => count + 1);
+    try {
+      return await work();
+    } finally {
+      this.requests.update((count) => count - 1);
+    }
+  }
+
+  isDismissed(tvId: string): boolean {
+    return this.dismissed().includes(tvId);
   }
 
   /** "Depois": esconde a folha desta TV até a próxima visita ao app. */
@@ -213,19 +272,16 @@ function askFailure(error: unknown): PermissionAsk {
   if (error instanceof TimeoutError) return 'noanswer';
   const problem = problemOf(error);
   if (problem?.kind === 'permission-unsupported') return 'unsupported';
-  if (
-    problem?.isNetwork ||
-    problem?.kind === 'agent-offline' ||
-    problem?.kind === 'agent-timeout'
-  ) {
-    return 'noanswer';
-  }
+  if (problem?.kind === 'agent-offline') return 'offline';
+  if (problem?.isNetwork || problem?.kind === 'agent-timeout') return 'noanswer';
+  if (problem?.status === 404) return 'gone';
   const agentError =
     error instanceof HttpErrorResponse && error.error && typeof error.error === 'object'
       ? (error.error as { agentError?: unknown }).agentError
       : null;
   if (isTvNotSelected(error)) return 'elsewhere';
   if (agentError === 'tv_unreachable') return 'unreachable';
+  if (agentError === 'tv_standby') return 'standby';
   if (agentError === 'permission_in_progress') return 'busy';
   if (agentError === 'permission_screen_required') return 'noscreen';
   return 'failed';

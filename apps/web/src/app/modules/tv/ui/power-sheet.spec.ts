@@ -482,27 +482,11 @@ describe('PowerSheet', () => {
     opener.remove();
   });
 
-  it('Desligar asks once and closes when it worked', async () => {
+  it('Desligar asks once and closes', async () => {
     named('Desligar').click();
     await fixture.whenStable();
     expect(store.powerOff).toHaveBeenCalledTimes(1);
     expect(closed).toHaveBeenCalledTimes(1);
-  });
-
-  it('keeps the sheet open and shows the reason inside it when the TV does not answer', async () => {
-    store.powerOff.mockResolvedValueOnce({
-      kind: 'timeout',
-      message: 'A TV não respondeu a tempo.',
-      retryAfterSeconds: null,
-      help: 'timeout',
-    });
-    named('Desligar').click();
-    await fixture.whenStable();
-    fixture.detectChanges();
-    expect(closed).not.toHaveBeenCalled();
-    const alert = root.querySelector('[role="alert"]');
-    expect(alert?.textContent).toBe('A TV não respondeu a tempo.');
-    expect(named('Desligar').disabled).toBe(false);
   });
 
   describe('with the TV off or not answering', () => {
@@ -541,18 +525,14 @@ describe('PowerSheet', () => {
     });
   });
 
-  it('blocks both buttons while the request is going', async () => {
-    let release!: () => void;
-    store.powerOff.mockReturnValueOnce(new Promise((resolve) => (release = () => resolve(null))));
+  it('Desligar leaves at once, before the TV answers, and takes no second tap', async () => {
+    store.powerOff.mockReturnValueOnce(new Promise(() => undefined));
     named('Desligar').click();
-    fixture.detectChanges();
-    expect(named('Desligar').disabled).toBe(true);
-    expect(root.querySelector<HTMLButtonElement>('button.sleep')!.disabled).toBe(true);
     named('Desligar').click();
-    expect(store.powerOff).toHaveBeenCalledTimes(1);
-    release();
     await fixture.whenStable();
+    expect(store.powerOff).toHaveBeenCalledTimes(1);
     expect(closed).toHaveBeenCalledTimes(1);
+    expect(root.querySelector('[role="alert"]')).toBeNull();
   });
 
   it('cannot confirm while the remote cannot send', () => {
@@ -626,7 +606,7 @@ describe('PowerSheet leaving smoothly', () => {
     expect(closed).toHaveBeenCalledTimes(1);
   });
 
-  it('after a successful power off, waits for the exit and cannot ask again while it fades', async () => {
+  it('after the tap on Desligar, waits for the exit and cannot ask again while it fades', async () => {
     named('Desligar').click();
     await vi.advanceTimersByTimeAsync(0);
     expect(store.powerOff).toHaveBeenCalledTimes(1);
@@ -640,19 +620,6 @@ describe('PowerSheet leaving smoothly', () => {
 
     await vi.advanceTimersByTimeAsync(300);
     expect(closed).toHaveBeenCalledTimes(1);
-  });
-
-  it('a failed power off does not start the exit: the reason shows inside the open sheet', async () => {
-    store.powerOff.mockResolvedValueOnce({
-      kind: 'timeout',
-      message: 'A TV não respondeu a tempo.',
-      retryAfterSeconds: null,
-      help: 'timeout',
-    });
-    named('Desligar').click();
-    await vi.advanceTimersByTimeAsync(0);
-    expect(dialog().classList.contains('closing')).toBe(false);
-    expect(closed).not.toHaveBeenCalled();
   });
 });
 

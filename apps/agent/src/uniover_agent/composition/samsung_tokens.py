@@ -14,6 +14,7 @@ entry by the opaque id the API knows the TV by; `samsung-phone-of:<name>` leads 
 the TV gives itself. Nothing here moves one kind of permission into the slot of the other.
 """
 
+import contextlib
 import json
 from collections.abc import Iterable
 from dataclasses import asdict, replace
@@ -22,6 +23,7 @@ from typing import NamedTuple
 from uniover_agent.config import Settings
 from uniover_agent.core.tv.access import PhonePermission, phone_token_fits
 from uniover_agent.core.tv.locator import normalize_id
+from uniover_agent.core.tv.permission import PermissionMark
 from uniover_agent.ports import SecretStore
 
 PERMISSION_MARK_NEEDED = "needed"
@@ -42,6 +44,8 @@ class KeptPermission(NamedTuple):
     permission: PhonePermission
     refused: bool
     delivery: str | None
+    # It did not open, without a refusal: it rests, and then a person's command tries it.
+    mark: PermissionMark | None = None
 
 
 def samsung_token_name(tv_name: str) -> str:
@@ -75,9 +79,23 @@ def _read(secrets: SecretStore, key: str) -> SavedToken | None:
 
 def _write(secrets: SecretStore, key: str, saved: SavedToken | None) -> None:
     """The certificate goes last and an old one goes first: stopping halfway leaves a token
-    without a certificate (which is not sent), never one paired with another TV's."""
-    if _read(secrets, key) == saved:
+    without a certificate (which is not sent), never one paired with another TV's. A vault that
+    fails on the way gets back what it had."""
+    before = _read(secrets, key)
+    if before == saved:
         return
+    if before and saved and before.token == saved.token and saved.certificate is not None:
+        secrets.set(_certificate_key(key), saved.certificate)
+        return
+    try:
+        _replace(secrets, key, saved)
+    except Exception:
+        with contextlib.suppress(Exception):
+            _replace(secrets, key, before)
+        raise
+
+
+def _replace(secrets: SecretStore, key: str, saved: SavedToken | None) -> None:
     secrets.delete(_certificate_key(key))
     if saved is None:
         secrets.delete(key)
@@ -131,12 +149,12 @@ def samsung_identity_of(*names: str | None) -> tuple[str, ...]:
 
 
 def _kept_token(secrets: SecretStore, tv_name: str, identity: tuple[str, ...]) -> SavedToken | None:
-    """Earlier versions named the entry with the configuration's own spelling: tried last."""
+    """Earlier versions named the entry with the configuration's own spelling: tried last. One
+    with its certificate comes first: the other may be half of a save that stopped."""
     older = (name for key in identity for name in (f"uuid:{key}", key.replace(":", "-")))
-    for name in (*identity, *older):
-        if saved := _read(secrets, samsung_kept_key(tv_name, name)):
-            return saved
-    return None
+    found = [_read(secrets, samsung_kept_key(tv_name, name)) for name in (*identity, *older)]
+    kept = [saved for saved in found if saved is not None]
+    return next((saved for saved in kept if saved.certificate), kept[0] if kept else None)
 
 
 def adopt_samsung_token(
@@ -161,9 +179,9 @@ def adopt_samsung_token(
         for key in identity:
             _write(secrets, samsung_kept_key(tv_name, key), saved)
         for mark, theirs in zip(_mark_slots(tv_name), _mark_slots(other), strict=True):
-            marked = any(secrets.get(_kept_mark_key(theirs, key)) is not None for key in identity)
+            value = _kept_mark(secrets, theirs, identity)
             for key in identity:
-                _set_mark(secrets, _kept_mark_key(mark, key), marked)
+                _set_mark(secrets, _kept_mark_key(mark, key), value)
         return other
     return None
 
@@ -184,15 +202,22 @@ def select_samsung_token(
         return active, active is not None
     recorded = secrets.get(samsung_owner_key(tv_name))
     owner = next(iter(samsung_identity_of(recorded)), None)
+    half = active is not None and samsung_certificate(secrets, tv_name) is None
     if active is not None and owner in identity:
+        whole = _kept_token(secrets, tv_name, identity) if half else None
+        if whole is not None and whole.certificate is not None:
+            save_samsung_token(secrets, tv_name, identity, *whole)
+            return whole.token, True
         if recorded != identity[0]:
             certificate = samsung_certificate(secrets, tv_name)
             save_samsung_token(secrets, tv_name, identity, active, certificate)
         return active, True
     if active is not None and owner is not None:
-        _write(secrets, samsung_kept_key(tv_name, owner), _read(secrets, slot))
+        former = _kept_token(secrets, tv_name, (owner,)) if half else None
+        if former is None or former.certificate is None:
+            _write(secrets, samsung_kept_key(tv_name, owner), _read(secrets, slot))
         for mark in _mark_slots(tv_name):
-            _set_mark(secrets, _kept_mark_key(mark, owner), secrets.get(mark) is not None)
+            _set_mark(secrets, _kept_mark_key(mark, owner), secrets.get(mark))
     kept = _kept_token(secrets, tv_name, identity)
     if kept is not None:
         save_samsung_token(secrets, tv_name, identity, *kept)
@@ -208,36 +233,50 @@ def select_samsung_token(
 
 
 def mark_samsung_permission(
-    secrets: SecretStore, tv_name: str, identity: tuple[str, ...], needed: bool
+    secrets: SecretStore,
+    tv_name: str,
+    identity: tuple[str, ...],
+    needed: bool,
+    mark: PermissionMark | None = None,
 ) -> None:
-    """Records whether the TV driven now waits for an accept, for the slot and for that TV."""
-    _mark_everywhere(secrets, samsung_permission_slot(tv_name), identity, needed)
+    """Records whether the TV driven now waits for an accept, for the slot and for that TV.
+
+    Without a `mark` the one in the vault stays, with its count."""
+    slot = samsung_permission_slot(tv_name)
+    value = secrets.get(slot) or PERMISSION_MARK_NEEDED
+    if mark is not None and mark != PermissionMark.decode(secrets.get(slot)):
+        value = mark.encode()
+    _mark_everywhere(secrets, slot, identity, value if needed else None)
 
 
 def mark_samsung_inputs_refused(
     secrets: SecretStore, tv_name: str, identity: tuple[str, ...], refused: bool
 ) -> None:
     """Records that the TV refused the channel of the inputs; only a new pairing takes it off."""
-    _mark_everywhere(secrets, samsung_inputs_slot(tv_name), identity, refused)
+    value = PERMISSION_MARK_NEEDED if refused else None
+    _mark_everywhere(secrets, samsung_inputs_slot(tv_name), identity, value)
 
 
 def _mark_everywhere(
-    secrets: SecretStore, slot: str, identity: tuple[str, ...], marked: bool
+    secrets: SecretStore, slot: str, identity: tuple[str, ...], value: str | None
 ) -> None:
     for name in (slot, *(_kept_mark_key(slot, key) for key in identity)):
-        _set_mark(secrets, name, marked)
+        _set_mark(secrets, name, value)
 
 
 def _restore_marks(secrets: SecretStore, tv_name: str, identity: tuple[str, ...]) -> None:
     """Another TV took the slot: its own marks replace the previous TV's."""
     for slot in _mark_slots(tv_name):
-        kept = (secrets.get(_kept_mark_key(slot, key)) for key in identity)
-        _set_mark(secrets, slot, any(value is not None for value in kept))
+        _set_mark(secrets, slot, _kept_mark(secrets, slot, identity))
 
 
-def _set_mark(secrets: SecretStore, name: str, needed: bool) -> None:
-    if needed:
-        secrets.set(name, PERMISSION_MARK_NEEDED)
+def _kept_mark(secrets: SecretStore, slot: str, identity: tuple[str, ...]) -> str | None:
+    return next((v for key in identity if (v := secrets.get(_kept_mark_key(slot, key)))), None)
+
+
+def _set_mark(secrets: SecretStore, name: str, value: str | None) -> None:
+    if value is not None:
+        secrets.set(name, value)
     else:
         secrets.delete(name)
 
@@ -253,14 +292,15 @@ def save_samsung_token(
     saved = SavedToken(token, certificate)
     if certificate is not None:
         secrets.set(SAMSUNG_FIRST_START_KEY, "[]")
+    # Under every identifier: the config may later keep only one of them. Before the slot: a save
+    # that stops halfway leaves a whole pair in one of the two.
+    for key in identity:
+        _write(secrets, samsung_kept_key(tv_name, key), saved)
     _write(secrets, samsung_token_name(tv_name), saved)
     if not identity:
         secrets.delete(samsung_owner_key(tv_name))
         return
     secrets.set(samsung_owner_key(tv_name), identity[0])
-    # Under every identifier: the config may later keep only one of them.
-    for key in identity:
-        _write(secrets, samsung_kept_key(tv_name, key), saved)
 
 
 def keep_samsung_token_names(
@@ -331,6 +371,8 @@ def keep_phone_permission(secrets: SecretStore, names: Iterable[str], kept: Kept
     delivery that installed it."""
     # Without `\u` escapes: an entry of the vault of Windows holds 2,560 bytes.
     entry = {**asdict(kept.permission), "refused": kept.refused, "delivery": kept.delivery}
+    if kept.mark is not None:  # an earlier version does not know it
+        entry["mark"] = kept.mark.encode()
     secrets.set(_phone_key(kept.tv_id), json.dumps(entry, ensure_ascii=False))
     for name in names:
         secrets.set(_phone_name_key(name), kept.tv_id)
@@ -343,12 +385,13 @@ def read_phone_permission(secrets: SecretStore, tv_id: str) -> KeptPermission | 
     try:
         entry = json.loads(raw)
         refused, delivery = entry.pop("refused"), entry.pop("delivery", None)
+        mark = PermissionMark.decode(entry.pop("mark", None))
         permission = PhonePermission(**entry)
     except ValueError, TypeError, KeyError, AttributeError:
         return None
     if not phone_token_fits(permission.token):
         return None
-    return KeptPermission(tv_id, permission, refused is not False, delivery)
+    return KeptPermission(tv_id, permission, refused is not False, delivery, mark)
 
 
 def phone_permission_ids(
@@ -371,7 +414,12 @@ def find_phone_permission(
 
 
 def change_phone_permission(
-    secrets: SecretStore, used: KeptPermission, *, token: str | None = None, refused: bool = False
+    secrets: SecretStore,
+    used: KeptPermission,
+    *,
+    token: str | None = None,
+    refused: bool = False,
+    mark: PermissionMark | None = None,
 ) -> None:
     """A renewed token or the mark, on the one in use: one that `drop` deleted does not come back,
     and one that another delivery installed in its place stays as it is."""
@@ -380,7 +428,7 @@ def change_phone_permission(
     entry = read_phone_permission(secrets, used.tv_id)
     if entry is not None and entry.delivery == used.delivery:
         permission = replace(entry.permission, token=token) if token else entry.permission
-        kept = entry._replace(permission=permission, refused=refused)
+        kept = entry._replace(permission=permission, refused=refused, mark=mark)
         keep_phone_permission(secrets, (), kept)
 
 

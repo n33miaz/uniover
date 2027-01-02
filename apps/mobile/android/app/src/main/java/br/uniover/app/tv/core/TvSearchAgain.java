@@ -50,10 +50,17 @@ final class TvSearchAgain {
         Long last = soughtAt;
         boolean rests = last != null && clock.getAsLong() - last < limits.findAgainGapMs;
         PairedTv tv = tvs.get(id);
-        if (!TvError.UNREACHABLE.equals(why.code) || why.refused || rests || tv == null || !host.awaited()) {
+        boolean silent = TvError.UNREACHABLE.equals(why.code);
+        boolean unpaired = TvError.NOT_PAIRED.equals(why.code);
+        if (!(silent || unpaired) || why.refused || rests || tv == null || !host.awaited()) {
             return false;
         }
-        if (!host.atHome() || !family.mayHaveMoved(tv, left) || !host.awaited()) {
+        if (!host.atHome()) {
+            return false;
+        }
+        // A TV that needs a new pairing is not looked for, unless it only looks like one: another device has its address.
+        boolean moved = unpaired ? family.isAnotherAt(tv, left) : family.mayHaveMoved(tv, left);
+        if (!moved || !host.awaited()) {
             return false;
         }
         long until = clock.getAsLong() + left.atMost(limits.searchMs);

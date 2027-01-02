@@ -30,8 +30,8 @@ import { TvIcon } from '../../../shared/ui/tv-icon';
  * confirmação é só esta janela (sem passkey). "Agendar Desligamento" abre os tempos prontos (15 min, 30 min, 1 h, 2 h) e
  * "Escolher horário"; com um agendamento valendo mostra "Desliga às HH:MM", o tempo que falta, e permite cancelá-lo; uma
  * linha diz quem desliga a TV na hora, o computador ou este celular. "Modo Dormir" segue as regras de sempre (não na
- * Samsung; o convidado precisa do agente atualizado). Se um pedido falhar, o motivo aparece aqui dentro e a janela continua
- * aberta; se der certo, ela fecha e o aviso fica na tela.
+ * Samsung; o convidado precisa do agente atualizado). Ligar e desligar fecham a janela no toque: o botão de energia gira até
+ * a TV responder, e a falha vira aviso da tela. Se agendar ou dormir falhar, o motivo aparece aqui dentro, com ela aberta.
  *
  * Com a TV desligada ou sem resposta, "Ligar" (verde) entra no lugar de "Desligar": é o mesmo pedido do aviso da tela, que
  * também conta como ele terminou.
@@ -224,27 +224,17 @@ export class PowerSheet {
     this.window().leave();
   }
 
-  protected async confirm(): Promise<void> {
+  /** Como ligar: o botão de energia gira até a TV responder, e uma falha é contada pelo aviso da tela. */
+  protected confirm(): void {
     if (this.busy() || this.window().leaving || this.moved()) return;
-    this.busy.set(true);
-    this.error.set(null);
-    try {
-      const failure = await this.store.powerOff();
-      if (failure) {
-        this.error.set(failure.message);
-        return;
-      }
-      this.window().leave();
-    } finally {
-      // Na saída os botões seguem travados: a folha está sumindo e não pode pedir de novo.
-      if (!this.window().leaving) this.busy.set(false);
-    }
+    void this.store.powerOff();
+    this.window().leave();
   }
 
   /**
    * "Modo Dormir" (apagar a tela): abre o Modo Dormir do TV Livre (tela preta; qualquer botão acorda). É a saída mais curta para quem
    * quer a TV escura sem desligá-la. Sem o TV Livre na TV, o computador o instala antes no pedido do dono (leva alguns
-   * segundos, com o botão ocupado); o de um convidado volta pedindo que o dono prepare a TV. Como o desligamento, fecha a folha se der certo e explica aqui dentro se não der.
+   * segundos, com o botão ocupado); o de um convidado volta pedindo que o dono prepare a TV. Fecha a folha se der certo e explica aqui dentro se não der.
    */
   protected async blackOut(): Promise<void> {
     if (this.busy() || this.window().leaving || this.moved() || this.sleepNeedsUpdate()) return;

@@ -1,5 +1,6 @@
 import {
   phoneTvEndsStorageKey,
+  phoneTvLinkedByOthers,
   phoneTvsStorageKey,
   readPhoneTvEnds,
   readPhoneTvLinks,
@@ -93,5 +94,37 @@ describe('phone TV storage', () => {
     );
 
     expect(readPhoneTvEnds(window, ACCOUNT)).toEqual({ good: 5 });
+  });
+
+  describe('phoneTvLinkedByOthers', () => {
+    const keep = (key: string, value: unknown) => localStorage.setItem(key, JSON.stringify(value));
+
+    it('finds the TV in the other accounts, named or only of this phone', () => {
+      keep(phoneTvsStorageKey('other'), { named: 'tv', unnamed: null });
+
+      expect(phoneTvLinkedByOthers(window, 'named', ACCOUNT)).toBe(true);
+      expect(phoneTvLinkedByOthers(window, 'unnamed', ACCOUNT)).toBe(true);
+      expect(phoneTvLinkedByOthers(window, 'third', ACCOUNT)).toBe(false);
+    });
+
+    it('leaves out the account itself, and nobody when there is none', () => {
+      keep(LINKS, { named: 'tv' });
+
+      expect(phoneTvLinkedByOthers(window, 'named', ACCOUNT)).toBe(false);
+      expect(phoneTvLinkedByOthers(window, 'named', null)).toBe(true);
+    });
+
+    it('takes no other entry of the storage for the TVs of an account', () => {
+      keep(phoneTvEndsStorageKey('other'), { named: 5 });
+      keep('uniover.tv.phone-same.other', { named: 'later' });
+      localStorage.setItem(phoneTvsStorageKey('broken'), '{broken');
+
+      expect(phoneTvLinkedByOthers(window, 'named', ACCOUNT)).toBe(false);
+    });
+
+    it('finds nobody without a storage to read', () => {
+      expect(phoneTvLinkedByOthers(null, 'named', ACCOUNT)).toBe(false);
+      expect(phoneTvLinkedByOthers(refusesStorage, 'named', ACCOUNT)).toBe(false);
+    });
   });
 });

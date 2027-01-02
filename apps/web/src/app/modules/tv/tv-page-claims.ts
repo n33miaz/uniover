@@ -11,6 +11,8 @@ import {
   otherTvButtonName,
   otherTvDetail,
   pairingDetail,
+  pcCodeDetail,
+  pcCodeLabel,
   pcOfferDetail,
   pcOfferLabel,
   permissionOwnerDetail,
@@ -18,15 +20,10 @@ import {
   toastLabel,
 } from './data/tv-notice-texts';
 import { TvPcOffer } from './data/tv-pc-offer';
+import { TvPhoneAccess } from './data/tv-phone-access';
 import { TvPrefs } from './data/tv-prefs';
 import { TvRetry } from './data/tv-retry';
-import {
-  linkLabel,
-  powerWaitText,
-  turnOnText,
-  unconfirmedLabel,
-  unconfirmedText,
-} from './data/tv-status';
+import { linkLabel, turnOnText, unconfirmedLabel, unconfirmedText } from './data/tv-status';
 import { TvStore } from './data/tv-store';
 import { offersTurnOn } from './ui/power-sheet';
 
@@ -44,6 +41,9 @@ export interface TvPageView {
   /** The permission of the phone can go to a PC, and the person did not answer yet. */
   readonly offersPc: Signal<boolean>;
   readonly openPcAccess: () => void;
+  /** The remote is on the screen, and the code of a PC can be asked for. */
+  readonly takesCode: Signal<boolean>;
+  readonly openPcCode: () => void;
 }
 
 /**
@@ -62,6 +62,7 @@ export class TvPageClaims {
   private readonly tries = inject(TvRetry);
   private readonly board = inject(TvNoticeBoard);
   private readonly pcOffer = inject(TvPcOffer);
+  private readonly phoneAccess = inject(TvPhoneAccess);
   private readonly slowWatch = inject(SlowCommandWatch);
   private readonly sessionNotice = inject(SessionNoticeState);
 
@@ -105,7 +106,8 @@ export class TvPageClaims {
       // Both need a TV to talk about.
       return null;
     }
-    if (this.store.expectedPower()) return 'strip';
+    // The power button spins until the TV answers: nothing else tells the same.
+    if (this.store.expectedPower()) return null;
     if (this.page.strip() || this.seemsOff()) return 'strip';
     const some = this.access.control() || this.access.power() || this.access.launch();
     return this.notices.tvReasonRow && !this.page.notPaired() && some && this.store.disabledReason()
@@ -121,8 +123,6 @@ export class TvPageClaims {
   private stateContent(): NoticeContent | null {
     const kind = this.stateNotice();
     if (kind === null) return null;
-    const expected = this.store.expectedPower();
-    if (expected) return this.expectedContent(expected);
     const unconfirmed = this.store.unconfirmed() ? unconfirmedText() : '';
     const detail = this.store.disabledReason() ?? this.page.strip() ?? unconfirmed;
     if (kind === 'reason') return this.reasonContent(detail);
@@ -139,24 +139,6 @@ export class TvPageClaims {
     return this.store.status() === 'offline'
       ? { level: 'error', label: noticeLabel('offline'), detail }
       : { level: 'progress', label: noticeLabel('starting'), detail, busy: true };
-  }
-
-  /** The button stays in its place, where a second tap does nothing (`TvRetry.press`). */
-  private expectedContent(expected: 'on' | 'off'): NoticeContent {
-    return {
-      level: 'progress',
-      label: expected === 'on' ? noticeLabel('starting') : powerWaitText(expected),
-      detail: powerWaitText(expected),
-      busy: true,
-      button:
-        expected === 'on' && this.turnsOn()
-          ? {
-              text: noticeButton('turn-on'),
-              name: turnOnText(),
-              run: () => this.tries.press(),
-            }
-          : undefined,
-    };
   }
 
   /** What is known of a TV to turn on: only a reading calls it off. */
@@ -177,7 +159,7 @@ export class TvPageClaims {
       level: status === 'tv-off' || status === 'hot' ? 'info' : 'action',
       label: this.offLabel(),
       detail,
-      busy: this.tries.retrying(),
+      busy: !turnsOn && this.tries.retrying(),
       button: {
         text: noticeButton(turnsOn ? 'turn-on' : 'retry'),
         name: turnsOn ? turnOnText() : undefined,
@@ -259,8 +241,18 @@ export class TvPageClaims {
       if (notice?.kind !== 'error') return null;
       return { level: 'error', label: noticeLabel(toastLabel(notice.text)), detail: notice.text };
     });
-    // The calmest of all: it waits for any other, and only the person sends it away.
+    // The code lasts minutes, so it is asked for at once. The offer is the calmest of all, and only the person sends it away.
     this.board.claim('pc-offer', () => {
+      const code = this.page.takesCode() ? this.phoneAccess.asksCode() : null;
+      if (code) {
+        return {
+          level: 'action',
+          label: pcCodeLabel(),
+          detail: pcCodeDetail(code.pc.name),
+          button: { text: noticeButton('type'), run: () => this.page.openPcCode() },
+          dismiss: () => this.phoneAccess.release(),
+        };
+      }
       const tv = this.page.offersPc() ? this.pcOffer.tv() : null;
       return (
         tv && {

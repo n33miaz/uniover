@@ -40,6 +40,9 @@ final class RemoteChannel implements AutoCloseable {
     private final Socket plain;
     private final WebSocket socket;
     private final String certificate;
+    private final long openedAt = System.nanoTime();
+    /** When the TV answered about this phone, in {@link System#nanoTime}. */
+    private long answeredAt;
     private Answer answer = Answer.SILENT;
     private String token;
     /** The keyboard on the screen: open, closed or, with {@code null}, not told by the TV. */
@@ -144,6 +147,7 @@ final class RemoteChannel implements AutoCloseable {
                 default -> {
                 }
             }
+            answeredAt = System.nanoTime();
         } else {
             switch (event) {
                 case "ms.remote.imeStart", "ms.remote.imeUpdate" -> keyboard = true;
@@ -161,6 +165,11 @@ final class RemoteChannel implements AutoCloseable {
     synchronized Answer answer(long ms) {
         waitFor(() -> answer != Answer.SILENT, ms);
         return answer == Answer.SILENT && !open ? Answer.CUT : answer;
+    }
+
+    /** Whether the TV refused this phone in less than {@code ms} after the opening. */
+    synchronized boolean refusedWithin(long ms) {
+        return answer == Answer.REFUSED && answeredAt - openedAt < ms * 1_000_000;
     }
 
     /** Until {@code done}, the end of the connection or {@code ms}. Called with the lock of this channel. */

@@ -8,6 +8,8 @@ using UniOver.Modules.Devices.Contracts.Agents;
 using UniOver.Modules.Tv.Adapters;
 using UniOver.Modules.Tv.Domain;
 using UniOver.Modules.Tv.Features.Commands;
+using UniOver.Modules.Tv.Features.Nearby;
+using UniOver.Modules.Tv.Features.Selection;
 using UniOver.Modules.Tv.Features.Wake;
 using UniOver.Modules.Tv.Ports;
 
@@ -38,33 +40,42 @@ internal sealed record TvPowerOnOk(
     string Outcome);
 
 internal sealed class PowerOnHandler(
-    TvCommandRunner runner, WakeHandler wake, IAgentPresenceReader presence, IOptions<TvModuleOptions> options)
+    TvCommandRunner runner, WakeHandler wake, NearbyTvIds nearbyIds, IAgentPresenceReader presence, IOptions<TvModuleOptions> options)
 {
     /// <summary>
     /// Liga a TV pelo agente. O desfecho é nulo quando o agente não declara <see cref="TvCapabilities.PowerOnV1"/> (ele só
-    /// recebeu o aquecimento de <c>/wake</c>, que não liga nada) e quando o pedido falhou.
+    /// recebeu o aquecimento de <c>/wake</c>, que não liga nada) e quando o pedido falhou. A TV whose PC is on another one is turned on
+    /// by that PC, which gets its id and sends nothing to the other.
     /// </summary>
     public async Task<(TvSendOutcome Send, string? Outcome)> HandleAsync(PowerOnCommand command, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(command);
 
         var target = await runner.ResolveTargetAsync(cancellationToken);
-        if (string.IsNullOrWhiteSpace(target.AgentSlug)
-            || presence.Get(target.AgentSlug)?.Capabilities.Contains(TvCapabilities.PowerOnV1, StringComparer.Ordinal) != true)
+        if (await nearbyIds.ForPowerOnAsync(target, cancellationToken) is not { } pc)
+        {
+            return (target.WithoutPc, null);
+        }
+
+        // The agent that turns on a named TV knows the message, so only the PC that drives the TV asked may get here without it.
+        if (string.IsNullOrWhiteSpace(pc.AgentSlug)
+            || presence.Get(pc.AgentSlug)?.Capabilities.Contains(TvCapabilities.PowerOnV1, StringComparer.Ordinal) != true)
         {
             return (await wake.HandleAsync(new WakeCommand(command.Origin), cancellationToken), null);
         }
 
+        var parkedOn = target.IsAppOnly ? pc.AgentSlug : null;
         // O tempo de abrir a sessão, ler a energia e confirmar é o mesmo do desligar.
         var send = await runner.RunAsync(
             command.Origin,
             TvCommandNames.Wake,
             null,
-            TvMessages.PowerOn(),
+            TvMessages.PowerOn(pc.TvId),
             waitForReply: true,
             cancellationToken,
             options.Value.PowerOffTimeout,
-            auditCommand: false);
+            auditCommand: false,
+            parkedOn: parkedOn);
         var outcome = send switch
         {
             { IsDelivered: true } => PowerOnOutcomes.On,
@@ -77,7 +88,7 @@ internal sealed class PowerOnHandler(
 
         // Já ligada e ligando chegam como código do agente, mas para a trilha não são falhas.
         var recorded = outcome is PowerOnOutcomes.AlreadyOn or PowerOnOutcomes.Waking ? TvSendOutcome.Ok(send.Latency) : send;
-        await runner.RecordAsync(command.Origin, TvCommandNames.Wake, "POWER", recorded);
+        await runner.RecordAsync(command.Origin, TvCommandNames.Wake, "POWER", recorded, parkedOn);
         return (send, outcome);
     }
 }
@@ -87,6 +98,7 @@ internal static class PowerOnEndpoint
     public static void MapPowerOn(this IEndpointRouteBuilder group) =>
         group.MapPost("/power/on", HandleAsync).RequireAuthorization(TvAuth.Control)
             .RequireRateLimiting(RateLimitPolicies.Commands)
+            .ServeTvWithoutPc()
             .Produces<TvPowerOnOk>()
             .Produces(StatusCodes.Status202Accepted)
             .ProducesProblem(StatusCodes.Status401Unauthorized)

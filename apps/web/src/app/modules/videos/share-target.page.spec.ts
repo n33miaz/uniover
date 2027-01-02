@@ -52,6 +52,7 @@ describe('ShareTargetPage', () => {
             const router = TestBed.inject(Router);
             return {
               init: async () => undefined,
+              admit: async () => undefined,
               status: () => authStatus,
               // Mesmo filtro de `?next=` usado pelo login real.
               loginUrlTree: (next: string) =>

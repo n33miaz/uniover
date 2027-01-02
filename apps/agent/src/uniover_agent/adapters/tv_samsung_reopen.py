@@ -3,10 +3,11 @@
 A TV that accepts the WebSocket and then stays silent shows (or will show) the "Allow" prompt, so
 the opening is never repeated by the agent. While the TV may still answer on that connection the
 permission is not marked, and an accept that arrives there becomes the session. A refusal, or a
-wait that ends with no accept, marks the permission as needed, and a marked TV is not touched again
-until a phone on the waiting screen asks (`tv.permission.lease.v1`). The one exception is a TV in
-standby: it answers the socket and stays silent without having asked anything, so it is not marked
-and is opened again once, when it comes back.
+wait that ends with no accept, marks the permission as needed, and the agent does not touch a marked
+TV by itself: a phone on the waiting screen asks (`tv.permission.lease.v1`) or, after a rest, one
+command of a person tries it once, until the TV itself refused twice. A TV in standby is not marked:
+it answers the socket and stays silent without having asked anything, so it is opened again once,
+when it comes back.
 """
 
 from collections.abc import Callable

@@ -14,6 +14,7 @@ import ssl
 import threading
 import time
 from collections.abc import AsyncIterator, Callable
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote, unquote
@@ -25,8 +26,8 @@ from uniover_agent.adapters.fakes import FakeClock, FakeSecretStore
 from uniover_agent.adapters.tv_discovery import DiscoveredTv
 from uniover_agent.adapters.tv_nearby import opaque_id
 from uniover_agent.adapters.tv_samsung import SamsungTvDriver
-from uniover_agent.composition import samsung_phone, tv_access
 from uniover_agent.composition import tv as tv_module
+from uniover_agent.composition import tv_access
 from uniover_agent.composition.connection_capabilities import declarable_capabilities
 from uniover_agent.composition.samsung_tokens import (
     KeptPermission,
@@ -41,6 +42,7 @@ from uniover_agent.composition.tv import TvSetup, build_tv
 from uniover_agent.config import Settings
 from uniover_agent.core import Command, CommandResult, EnvelopeFactory, EnvelopeGate
 from uniover_agent.core.tv.access import ACCESS_CAPABILITY, PhonePermission
+from uniover_agent.core.tv.permission import PermissionMark
 from uniover_agent.ports import TvPermissionNeeded
 
 from .support_tv_access import (
@@ -144,7 +146,6 @@ class Home:
         self.network, self.monkeypatch = network, monkeypatch
         self.store, self.window, self.clock = FakeSecretStore(), FakeWindow(), FakeClock()
         self.sent: list[dict[str, Any]] = []
-        self.restarts = 0
         self.reads = 0
         self.silences = 0  # reads that ran out while a silent TV had the token
         self.info: dict[str, Any] | None = {
@@ -208,9 +209,6 @@ class Home:
         self.reads += 1
         return self.info
 
-    def request_restart(self) -> None:
-        self.restarts += 1
-
     async def send(self, message: dict[str, Any]) -> None:
         self.sent.append(message)
 
@@ -238,6 +236,14 @@ class Home:
     @property
     def driver(self) -> SamsungTvDriver:
         return self.drivers[-1]
+
+    def hot(self) -> asyncio.Event:
+        """Set when the session with the TV opens."""
+        opened = asyncio.Event()
+        self.setup.manager.subscribe(
+            lambda state: opened.set() if state.connection == "hot" else None
+        )
+        return opened
 
     async def command(self, kind: str, **body: str) -> CommandResult:
         name = message_type_of(kind)
@@ -289,7 +295,6 @@ async def home(
     monkeypatch.setattr(tv_samsung, "fetch_samsung_info", home.read_info)
     monkeypatch.setattr(tv_samsung_proof, "fetch_samsung_info", home.read_info)
     monkeypatch.setattr(tv_access, "AccessCodeWindow", lambda: home.window)
-    monkeypatch.setattr(samsung_phone, "RuntimeFlagSignals", lambda: home)
     yield home
     await home.close()
     for tv in {network.tv, network.other, *network.at.values()}:
@@ -326,22 +331,22 @@ async def test_a_slow_tls_handshake_does_not_change_the_answer(
     assert home.silences == (event is None)
 
 
-async def test_an_accepted_permission_is_kept_and_the_agent_restarts_to_use_it(home: Home) -> None:
-    home.start()
+async def test_an_accepted_permission_is_kept_for_the_next_start(home: Home) -> None:
+    home.start(tv_samsung_inputs=False)
+    hot = home.hot()
     assert await home.deliver() == "ok"
-    assert home.tv.connections == 1
-    assert (home.tv.names, home.tv.tokens) == ([PHONE_NAME], [TOKEN])
-    assert home.restarts == 1
+    await asyncio.wait_for(hot.wait(), 5)
+    # The proof, and the session that opens by itself.
+    assert (home.tv.names, home.tv.tokens) == ([PHONE_NAME] * 2, [TOKEN] * 2)
     found = home.kept()
     assert found is not None
     assert found.permission == home.permission()
-    # The next process opens the session with it, and only then the PC has a permission.
+    # The next process opens the session with it too.
     await home.close()
-    home.start()
+    home.start(tv_samsung_inputs=False)
     assert not home.driver.permission_needed
     await home.driver.connect()
-    assert home.tv.tokens == [TOKEN, TOKEN]
-    assert home.tv.names == [PHONE_NAME, PHONE_NAME]
+    assert (home.tv.names, home.tv.tokens) == ([PHONE_NAME] * 3, [TOKEN] * 3)
     again = await home.command("begin", transferId=FIRST, tvId=TV_ID, name="Sala")
     assert again.code == "already_allowed"
 
@@ -355,14 +360,14 @@ async def test_a_pc_the_tv_does_not_allow_sends_keys_after_the_delivery(
     home.network.at[ADDRESS] = tv
     if own == "refused":
         save_samsung_token(home.store, "tv", (DEVICE,), OWN, tv.certificate)
-        mark_samsung_permission(home.store, "tv", (DEVICE,), needed=True)
+        final = PermissionMark("refused", 2)
+        mark_samsung_permission(home.store, "tv", (DEVICE,), needed=True, mark=final)
     home.start()
     assert home.driver.permission_needed
     assert await home.press("VOLUME_UP") == "tv_permission_needed"
     assert tv.connections == 0
 
     assert await home.deliver() == "ok"
-    assert home.restarts == 1
     await home.close()
     home.start()
     assert not home.driver.permission_needed
@@ -371,7 +376,34 @@ async def test_a_pc_the_tv_does_not_allow_sends_keys_after_the_delivery(
 
     assert tv.keys == ["KEY_VOLUP"]
     # Only the name and the token the TV already allowed: with any other it would ask.
+    assert (set(tv.names), set(tv.tokens)) == ({PHONE_NAME}, {TOKEN})
+    if own == "refused":
+        assert home.store.get("samsung:tv") == OWN
+
+
+@pytest.mark.parametrize("own", ["none", "refused"])
+async def test_an_accepted_permission_ends_the_mark_and_the_tv_is_tried_at_once(
+    home: Home, tmp_path: Path, own: str
+) -> None:
+    """The running agent uses it: nobody restarts it, and no key is needed for the TV to open."""
+    tv = KeyedTv(tmp_path, "keyed")
+    home.network.at[ADDRESS] = tv
+    if own == "refused":
+        save_samsung_token(home.store, "tv", (DEVICE,), OWN, tv.certificate)
+        mark_samsung_permission(home.store, "tv", (DEVICE,), needed=True)
+    home.start(tv_samsung_inputs=False)
+    assert home.driver.permission_needed
+    hot = home.hot()
+
+    assert await home.deliver() == "ok"
+    assert not home.driver.permission_needed
+    await asyncio.wait_for(hot.wait(), 5)
+
+    assert await home.press("VOLUME_UP") == "ok"
+    assert await asyncio.to_thread(tv.pressed.wait, 5)
     assert (tv.names, tv.tokens) == ([PHONE_NAME] * 2, [TOKEN] * 2)
+    states = [m["body"]["state"] for m in home.sent if m["type"] == "tv.permission.v1"]
+    assert states[-1] == "granted"
     if own == "refused":
         assert home.store.get("samsung:tv") == OWN
 
@@ -392,7 +424,6 @@ async def test_a_refused_permission_is_kept_marked_and_never_tried_again(
     home.start()
     assert await home.deliver() == "phone_permission_refused"
     assert tv.connections == 1
-    assert home.restarts == 0
     assert any(json.loads(v)["token"] == TOKEN for k, v in home.secrets().items() if _is_slot(k))
     assert home.kept() is None
     # Neither now nor after a restart.
@@ -423,7 +454,6 @@ async def test_no_clear_answer_after_the_token_keeps_nothing(
     assert home.silences == (how == "silent")
     assert len(tv.received) == 1
     assert home.secrets() == before
-    assert home.restarts == 0
     await home.close()
     home.start()
     assert home.driver.permission_needed
@@ -501,21 +531,22 @@ async def test_giving_up_before_the_token_leaves_never_sends_it(
 
 async def test_the_proof_runs_with_the_session_closed(home: Home) -> None:
     setup = home.start()
-    inside: list[bool] = []
+    inside: list[tuple[int, int]] = []
     real = setup.manager.while_closed
 
     async def watched(action: Callable[[], Any]) -> Any:
         async def run() -> Any:
             reads, opened = home.reads, home.tv.connections
             result = await action()
-            inside.append(home.reads == reads + 1 and home.tv.connections == opened + 1)
+            inside.append((home.reads - reads, home.tv.connections - opened))
             return result
 
         return await real(run)
 
     home.monkeypatch.setattr(type(setup.manager), "while_closed", lambda _self, act: watched(act))
     assert await home.deliver() == "ok"
-    assert inside == [True]
+    # The proof, and then the change of permission, which does not touch the TV.
+    assert inside == [(1, 1), (0, 0)]
 
 
 async def test_a_tv_known_only_by_its_address_is_found_after_the_restart(home: Home) -> None:
@@ -586,6 +617,30 @@ async def test_a_refusal_in_use_marks_the_phone_permission_and_leaves_it(
     with pytest.raises(Exception, match="permissão"):
         await home.driver.connect()
     assert tv.connections == 1
+
+
+async def test_silence_in_use_rests_the_phone_permission_and_keeps_it(home: Home) -> None:
+    home.keep()
+    home.tv.event = "ms.channel.timeOut"  # nobody answered: the TV did not refuse it
+    home.start()
+    for _ in range(2):
+        assert await home.press("VOLUME_UP") == "tv_permission_needed"
+    assert home.tv.connections == 1
+    await home.close()
+    home.start()
+    assert await home.press("VOLUME_UP") == "tv_permission_needed"
+    assert home.tv.connections == 1  # the rest survives the restart
+    kept = home.kept()
+    assert kept is not None
+    assert kept.mark is not None
+    keep_phone_permission(home.store, (), kept._replace(mark=replace(kept.mark, at=0.0)))
+    await home.close()
+    home.tv.event = "ms.channel.connect"
+    home.start()
+    assert await home.press("VOLUME_UP") == "ok"
+    kept = home.kept()
+    assert kept is not None
+    assert kept.mark is None
 
 
 async def test_asking_the_tv_as_today_uses_the_name_of_the_pc(home: Home) -> None:
@@ -723,7 +778,7 @@ async def test_one_person_never_takes_the_permission_of_another(
 ) -> None:
     """The phone of one gave the permission (`FIRST`); another ends a delivery of theirs."""
     home.start()
-    assert await home.deliver() == "ok"
+    home.keep()  # in the vault and not in use: with it in use, no other delivery begins
     given = home.secrets()
     good = home.tv
     if when == "begin":
@@ -749,6 +804,13 @@ async def test_one_person_never_takes_the_permission_of_another(
     assert not any(_is_slot(key) for key in home.secrets())
 
 
+async def test_a_permission_just_accepted_lets_no_other_delivery_begin(home: Home) -> None:
+    home.start()
+    assert await home.deliver() == "ok"
+    begun = await home.command("begin", transferId=SECOND, tvId=TV_ID, name="Sala")
+    assert begun.code == "already_allowed"
+
+
 async def test_a_proven_permission_replaces_the_one_of_another_person(home: Home) -> None:
     # Theirs is under another id of the same TV, which was known only by its address then.
     old_id = opaque_id(DiscoveredTv(ADDRESS, "samsung", ()))
@@ -769,7 +831,7 @@ async def test_a_proven_permission_replaces_the_one_of_another_person(home: Home
 async def test_the_session_of_a_replaced_permission_does_not_write_on_the_new_one(
     home: Home, tmp_path: Path, refused: bool
 ) -> None:
-    # Between the proof and the restart the session still has the former one.
+    # The session still has the former one.
     home.keep()
     home.start()
     home.keep(delivery=SECOND)

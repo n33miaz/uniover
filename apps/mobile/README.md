@@ -28,6 +28,9 @@ reviewing that.
 - `android/`: the native project. `MainActivity` opens App Links and shortcuts (TV, PC, Treino) inside the app. It also
   serves the offline page's files, which Capacitor does not serve when `server.url` is set, and tells that page where to
   go back to.
+- Each shortcut has the icon that the home draws for its module: `res/drawable/ic_shortcut_*_foreground.xml` holds the
+  paths of `module-app-icon.ts` (a test compares them) on the brand colour of the light or dark theme of the phone. The app
+  starts at Android 8, so the adaptive icons need no plain fallback.
 
 ## Opening again where the person was
 
@@ -195,6 +198,10 @@ from the values of the call (`seal.KeySeal`). The page gets neither.
   copied, is not saved and is cleared when the window closes. The arguments of the call are not in the log of Capacitor, even
   with it on. `QuietCalls` lists every method that takes a key, a password, a code or what a person types, and its test fails
   for a method that nobody classified.
+- **Without the code: built and off.** With `TV_PERMISSION_WITHOUT_CODE` on, a call with `sameAccount: true` seals without a
+  window; any other PC still needs the code, and the other refusals stay. The code stops a taken API that swaps the public key of
+  the PC for its own and reads the token of the TV (ADR 0062), so this is a constant of the build: the page cannot change it, and
+  only reads it in `permissionWithoutCode` of `info`. The app cannot check `sameAccount`.
 
 ### ADB, a helper of the paired Android TV
 
@@ -233,7 +240,7 @@ other plugins of the app have the same rule.
 
 | Method | What it does |
 |---|---|
-| `info` | `version`, `build` (the `versionCode` of the app), `families` with their `features`, `needsPermission`, `commandsToday` |
+| `info` | `version`, `build` (the `versionCode` of the app), `families` with their `features`, `needsPermission`, `permissionWithoutCode`, `commandsToday` |
 | `list` | The paired TVs, each with its state |
 | `accountHash` | The `hash` of a paired TV in an `account`; `no_identity` when the TV did not tell which one it is |
 | `discover` | Searches one `family`, or all of them: `tvs` with `id`, `family` and `name`. The `id` is the one of `list` for a TV already paired |
@@ -618,6 +625,7 @@ Never run the workflow again with a tag that `app.json` already names: it replac
 | Where the key TVs know the phone by is kept | `keystore` (or `wrapped`, a software key encrypted on disk) | `tv_key_mode` in `android/app/src/main/res/values/strings.xml`; changing it needs a new pairing |
 | Time the page has to answer the back gesture | 300 ms | `BACK_ANSWER_MS` in `MainActivity` |
 | Time between two automatic tries of the offline page | 5 s | `RETRY_MS` in `www/offline.js` |
+| Permission of a TV for a PC of the account without the code of the PC | `false` | `TV_PERMISSION_WITHOUT_CODE` in `android/app/build.gradle`, a fixed value that no property changes; on, a taken API can read the token of the TV |
 | Build number | `0` | `-PappBuildNumber=<n>` (Gradle property) |
 
 Limits of the TV remote, in `TvLimits`. The page cannot change them:

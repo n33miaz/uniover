@@ -135,9 +135,11 @@ describe('TvPermissionService', () => {
   });
 
   it.each([
-    ['agent-offline', 503, {}, 'noanswer'],
+    ['agent-offline', 503, {}, 'offline'],
+    ['', 404, {}, 'gone'],
     ['agent-timeout', 504, {}, 'noanswer'],
     ['command-failed', 502, { agentError: 'tv_unreachable' }, 'unreachable'],
+    ['command-failed', 502, { agentError: 'tv_standby' }, 'standby'],
     ['permission-unsupported', 409, {}, 'unsupported'],
     ['command-failed', 502, { agentError: 'permission_in_progress' }, 'busy'],
     ['command-failed', 502, { agentError: 'permission_screen_required' }, 'noscreen'],
@@ -221,5 +223,32 @@ describe('TvPermissionService', () => {
     const granted = service.waitForGrant(flaky);
     await vi.advanceTimersByTimeAsync(7000);
     await expect(granted).resolves.toBe(true);
+  });
+
+  describe('the accept of a TV the list may never show', () => {
+    const answer = async (read: Promise<boolean>, items: object[] | null, connection?: string) => {
+      const list = http.expectOne('/api/v1/tv/permission');
+      if (items) list.flush({ items });
+      else list.flush({}, { status: 500, statusText: 'x' });
+      if (connection !== undefined) {
+        await vi.waitFor(() => http.expectOne('/api/v1/tv/state?tvId=tv-9').flush({ connection }));
+      }
+      return read;
+    };
+    const LISTED = [{ tvId: 'tv-9', name: 'Sala' }];
+
+    it('counts as given only after the TV was seen in the list', async () => {
+      create();
+      const needed = service.acceptReader('tv-9');
+      expect(await answer(needed(), [], 'not_paired')).toBe(true);
+      expect(await answer(needed(), LISTED)).toBe(true);
+      expect(await answer(needed(), null)).toBe(true);
+      expect(await answer(needed(), [])).toBe(false);
+    });
+
+    it('counts as given with the PC connected to the TV', async () => {
+      create();
+      expect(await answer(service.acceptReader('tv-9')(), [], 'hot')).toBe(false);
+    });
   });
 });

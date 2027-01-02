@@ -162,14 +162,19 @@ public final class TvSessions implements AutoCloseable {
      * The permission that a TV gave to this phone, sealed to one PC after {@code window} heard its code. The window shows the name
      * that this phone keeps for the TV. The TV is looked for again then: nothing keeps its token while the window is open. It may
      * have been forgotten, or be another pairing under the same id, which nobody saw: {@link TvError#NOT_PAIRED}. No TV is asked.
+     * {@code withoutCode}: no window opens, and everything else is the same.
      */
-    CompletableFuture<String> givePermission(String id, KeySeal seal, CodeWindow.Request window) {
+    CompletableFuture<String> givePermission(String id, KeySeal seal, CodeWindow.Request window, boolean withoutCode) {
         Task<String> task = new Task<>(() -> {
             if (!visible) {
                 throw new TvError(TvError.HIDDEN);
             }
             Pairing shown = givable(id);
-            window.ask(seal, shown.name());
+            if (withoutCode) {
+                window.skip(seal);
+            } else {
+                window.ask(seal, shown.name());
+            }
             PairedTv now = paired(id);
             if (!shown.equals(pairing(now))) {
                 throw new TvError(TvError.NOT_PAIRED);

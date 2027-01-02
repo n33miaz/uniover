@@ -23,7 +23,9 @@ export const welcomeGuard: CanMatchFn = async (_route, segments) => {
     ? router.serializeUrl(pending)
     : '/' + segments.map((segment) => segment.path).join('/');
 
-  await auth.init();
+  await auth.admit();
+  // Only an account with its name chosen is remembered: there is nothing to ask it.
+  if (session.remembered()) return true;
   await auth.ensureUser();
   return session.needsWelcome() ? auth.welcomeUrlTree(target) : true;
 };

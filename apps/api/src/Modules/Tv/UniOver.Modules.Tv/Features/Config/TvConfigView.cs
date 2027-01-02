@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using UniOver.Modules.Devices.Contracts.Agents;
+using UniOver.Modules.Tv.Domain;
 using UniOver.Modules.Tv.Features.Selection;
 using UniOver.Modules.Tv.Persistence;
 using UniOver.Modules.Tv.Ports;
@@ -57,16 +58,19 @@ internal sealed record TvConfigResponse(
 /// <summary>
 /// A PC the caller paired or, with <c>Shared</c>, was given. <c>TvId</c> is the TV it drives; null when it drives none, or one the
 /// caller cannot see (every route would answer 404 to that id). <c>InUse</c> tells the two apart: a TV is saved on this PC. A shared
-/// one is also in use while its connector drives a TV that is not saved, or while nothing can tell.
+/// one is also in use while its connector drives a TV that is not saved, or while nothing can tell. <c>TakesPermission</c>: it is
+/// connected and takes the permission that a TV gave to a phone (ADR 0062); an online PC without it needs an update first.
 /// </summary>
-internal sealed record OwnTvAgentChoice(string Slug, string Name, string Platform, bool Online, Guid? TvId, bool Shared, bool InUse);
+internal sealed record OwnTvAgentChoice(
+    string Slug, string Name, string Platform, bool Online, Guid? TvId, bool Shared, bool InUse, bool TakesPermission);
 
 /// <summary>The PCs the caller paired and did not remove, then the ones shared with it: where choosing a TV starts.</summary>
 internal sealed record OwnTvAgentsResponse(IReadOnlyList<OwnTvAgentChoice> Agents);
 
 /// <summary>Monta a <see cref="TvConfigResponse"/> a partir do valor resolvido, do diretório de agentes e da presença.</summary>
 internal sealed class TvConfigView(
-    IAgentDirectory directory, ITvAgentPresence presence, TvSelectionService selection, TvSharedPcs sharedPcs, TvDbContext db)
+    IAgentDirectory directory, ITvAgentPresence presence, IAgentPresenceReader reader, TvSelectionService selection,
+    TvSharedPcs sharedPcs, TvDbContext db)
 {
     public async Task<OwnTvAgentsResponse> ReadOwnAsync(Guid userId, CancellationToken cancellationToken)
     {
@@ -90,8 +94,12 @@ internal sealed class TvConfigView(
         ]);
 
         OwnTvAgentChoice Choice(AgentListing pc, bool shared, bool inUse) => new(
-            pc.Slug, pc.Name, pc.Platform, presence.IsOnline(pc.Slug), tvs.GetValueOrDefault(pc.Slug), shared, inUse);
+            pc.Slug, pc.Name, pc.Platform, presence.IsOnline(pc.Slug), tvs.GetValueOrDefault(pc.Slug), shared, inUse,
+            TakesPermission(pc.Slug));
     }
+
+    private bool TakesPermission(string slug) =>
+        reader.Get(slug) is { Connected: true } info && info.Capabilities.Contains(TvCapabilities.AccessV2, StringComparer.Ordinal);
 
     /// <summary>The list of choices only brings the PCs <paramref name="userId"/> paired, even when the TV is on another one.</summary>
     public async Task<TvConfigResponse> ReadAsync(TvAgentBinding binding, Guid userId, CancellationToken cancellationToken)

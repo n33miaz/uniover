@@ -64,6 +64,7 @@ from uniover_agent.adapters.update_history import DEFERRED_VERSIONS_FILE as DEFE
 from uniover_agent.adapters.update_history import LAST_ATTEMPT_FILE as LAST_ATTEMPT_FILE  # noqa: PLC0414 - reexport
 from uniover_agent.adapters.update_history import blocked_versions as blocked_versions  # noqa: PLC0414 - reexport
 from uniover_agent.adapters.update_history import deferred_versions as deferred_versions  # noqa: PLC0414 - reexport
+from uniover_agent.adapters.update_history import interval_end as interval_end  # noqa: PLC0414 - reexport
 from uniover_agent.adapters.update_history import lowdisk_deferred as lowdisk_deferred  # noqa: PLC0414 - reexport
 from uniover_agent.adapters.update_history import min_interval_seconds as min_interval_seconds  # noqa: PLC0414 - reexport
 from uniover_agent.adapters.update_history import record_attempt as record_attempt  # noqa: PLC0414 - reexport
@@ -1290,19 +1291,15 @@ def _blocked_result(base: Path, sha: str) -> UpdateResult:
     )
 
 
-def _note_interval_wait(source: Path, sha: str) -> None:
-    """Logs once per wait that a version waits for the daily limit, and until when.
+def _note_interval_wait(source: Path, sha: str, until: float | None) -> None:
+    """Logs once per wait that a version waits for the interval, and until when.
 
     Every check is a new process, so the due time already logged stays in a file. It is the key,
     and not the commit: the channel may move many times during one wait."""
-    runtime = base_of(source) / "runtime"
-    try:
-        _, _, stamp = (runtime / LAST_ATTEMPT_FILE).read_text(encoding="utf-8").partition("|")
-        moment = datetime.fromtimestamp(float(stamp) + min_interval_seconds(), UTC).astimezone()
-    except OSError, ValueError, OverflowError:
+    if until is None:
         return
-    due = moment.isoformat(timespec="minutes")
-    noted = runtime / INTERVAL_NOTED_FILE
+    due = datetime.fromtimestamp(until, UTC).astimezone().isoformat(timespec="minutes")
+    noted = base_of(source) / "runtime" / INTERVAL_NOTED_FILE
     with contextlib.suppress(OSError, ValueError):
         if noted.read_text(encoding="utf-8") == due:
             return
@@ -1473,14 +1470,17 @@ def self_update(  # noqa: PLR0911, PLR0912, PLR0913, PLR0915 - dependências inj
         if prepared:
             return noted(_prepared_result(sha))
         if not ignore_deferral and swapped_recently(source, wall()) and urgent_commit() != sha:
-            _note_interval_wait(source, sha)
-            # Not "deferred": that one tells the owner that this PC gave the version back.
+            until = interval_end(source)
+            _note_interval_wait(source, sha, until)
+            # Not "deferred": that one tells the owner that this PC gave the version back. Not
+            # "up_to_date" either: this PC is behind until the wait ends.
             return noted(
                 UpdateResult(
                     False,
                     "há versão nova; ela espera o intervalo entre trocas automáticas",
-                    "up_to_date",
+                    "waiting",
                     latest=sha,
+                    waiting_until=until,
                 )
             )
         record_attempt(source, sha, wall())

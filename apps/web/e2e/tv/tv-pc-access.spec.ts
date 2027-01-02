@@ -1,5 +1,5 @@
 import { join } from 'node:path';
-import { BrowserContext, Page } from '@playwright/test';
+import { BrowserContext, Locator, Page } from '@playwright/test';
 import { IdentityMock, OWNER_ID, mockIdentityApi } from '../auth/identity-mock';
 import { expect, expectNoHorizontalScroll, screenshot, test } from '../fixtures';
 import { expectNoA11yViolations, settle } from '../screens/screen-helpers';
@@ -207,6 +207,76 @@ test('the whole path gives the permission once and leaves no trace', async ({ co
   await tap(page, 'Pronto');
   await expect(sheet(page)).toHaveCount(0);
   await expect(line(page)).toHaveCount(0);
+});
+
+test.describe('a PC that takes the permission', () => {
+  const CODE = 'Digite o Código';
+  const ready = { ...PC, takesPermission: true };
+
+  test('shows its code by itself, and one tap leads to the end', async ({ context, page }) => {
+    pcs = [ready];
+    await installApp(context);
+    await page.goto('/tv');
+    await expect(line(page)).toContainText(CODE);
+    await expect(line(page)).toContainText('Digite o código que está no PC Notebook da Sala.');
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    expect(begins).toEqual([{ agentSlug: PC.slug }]);
+    expect(puts).toEqual([]);
+    await line(page).getByRole('button', { name: 'Digitar' }).click();
+    await step(page, 'O PC Já Pode Usar');
+    expect(begins).toHaveLength(1);
+    expect(await given(page)).toEqual([{ id: 'n1', ...OFFER }]);
+    expect(puts).toEqual([{ transferId: OFFER.transferId, sealed: SEALED }]);
+    await tap(page, 'Pronto');
+    await expect(sheet(page)).toHaveCount(0);
+    await expect(line(page)).toHaveCount(0);
+  });
+
+  for (const { why, pc } of [
+    { why: 'is off', pc: { ...ready, online: false } },
+    { why: 'needs an update', pc: PC },
+    { why: 'is of another person', pc: { ...ready, shared: true, inUse: false } },
+    { why: 'is on another TV', pc: { ...ready, tvId: QUARTO.id } },
+  ]) {
+    test(`is not asked when it ${why}`, async ({ context, page }) => {
+      pcs = [pc];
+      await installApp(context);
+      const read = page.waitForResponse(/\/api\/v1\/tv\/config\/agent$/);
+      await page.goto('/tv');
+      await read;
+      await settle(page);
+      await expect(page.getByText(CODE)).toHaveCount(0);
+      expect([begins, puts, await given(page)]).toEqual([[], [], []]);
+    });
+  }
+
+  for (const colorScheme of ['light', 'dark'] as const) {
+    test(`the line and its window fit every width in ${colorScheme}`, async ({ context, page }) => {
+      test.slow();
+      pcs = [ready];
+      await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' });
+      await installApp(context);
+      await page.goto('/tv');
+      await expect(line(page)).toContainText(CODE);
+      const fits = async (name: string, button: Locator) => {
+        for (const width of [360, 768, 1280]) {
+          await page.setViewportSize({ width, height: 800 });
+          await settle(page);
+          await expectNoHorizontalScroll(page);
+          await expectNoA11yViolations(page);
+          await expect(button).toBeInViewport({ ratio: 1 });
+          if (SHOTS) await screenshot(page, join(SHOTS, `${name}-${width}-${colorScheme}.png`));
+        }
+      };
+      const type = line(page).getByRole('button', { name: 'Digitar' });
+      await fits('alone-line', type);
+      await appSays(page, 'wait');
+      await type.click();
+      await step(page, CODE);
+      await fits('alone-window', sheet(page).locator('.footer button').first());
+      expect([begins.length, puts.length]).toEqual([1, 0]);
+    });
+  }
 });
 
 test('an older app shows nothing new', async ({ context, page }) => {

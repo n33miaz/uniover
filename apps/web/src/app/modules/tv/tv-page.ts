@@ -29,7 +29,9 @@ import { TvAccess } from './data/tv-access';
 import { TvAutoCleanup } from './data/tv-auto-cleanup';
 import { TV_CONFIG } from './data/tv-config';
 import { TvHelpGuides } from './data/tv-help-guides';
+import { TvPcHandover } from './data/tv-pc-handover';
 import { TvPcOffer } from './data/tv-pc-offer';
+import { TvPhoneAccess } from './data/tv-phone-access';
 import { TvOwnPcs } from './data/tv-own-pcs';
 import { TvPrefs } from './data/tv-prefs';
 import { TvRoundKeys } from './data/tv-round-keys';
@@ -57,7 +59,7 @@ import { AppsModal } from './ui/apps-modal';
 import type { AddPc } from './data/tv-add-api';
 import { TvShortcut, TvSummary, shortcutLabel } from './data/tv-types';
 import { PcOffPress } from './input/pc-off-press';
-import { stripText } from './data/tv-status';
+import { powerWaitText, stripText } from './data/tv-status';
 import { HardwareVolumeChoice } from '../../shared/input/hardware-volume';
 import { ScreenWakeLock } from '../../shared/input/screen-wake-lock';
 import { AdminMark } from '../../shared/ui/admin-mark';
@@ -148,6 +150,7 @@ export class TvPage {
   protected readonly pcAccess = signal<{
     readonly tv: TvSummary;
     readonly pcs: readonly AddPc[];
+    readonly typing?: true;
   } | null>(null);
   protected readonly customizeOpen = signal(false);
   /** A folha "Limpar a TV?" (a limpeza é um item do menu, e a confirmação mora aqui, como a de desligar). */
@@ -207,6 +210,7 @@ export class TvPage {
   protected readonly isOwner = computed(() => !this.isGuest());
   private readonly ownPcs = inject(TvOwnPcs);
   private readonly pcOffer = inject(TvPcOffer);
+  private readonly phoneAccess = inject(TvPhoneAccess);
   protected readonly pcOpen = inject(TvPcOpen);
   /** Who uses the screen: another account, or the same one with another role, starts over. */
   private readonly who = computed(() => `${this.session.accountId()}:${this.session.role()}`);
@@ -268,10 +272,12 @@ export class TvPage {
       this.picker() === null,
   );
 
-  /** What went well, for screen readers only. */
+  /** What went well, or the wait for a power tap, for screen readers only. */
   protected readonly spoken = computed(() => {
     const notice = this.showToast() ? this.store.notice() : null;
-    return notice?.kind === 'info' ? notice.text : null;
+    if (notice) return notice.kind === 'info' ? notice.text : null;
+    const expected = this.store.expectedPower();
+    return expected && powerWaitText(expected);
   });
 
   private readonly injector = inject(Injector);
@@ -308,6 +314,7 @@ export class TvPage {
   protected readonly expectedPower = this.header.expected;
   protected readonly tvGray = this.header.tvGray;
   protected readonly tvOffDim = inject(TV_CONFIG).tvOffDim;
+  protected readonly powerShown = this.header.powerShown;
   protected readonly powerEnabled = this.header.powerEnabled;
   protected readonly powerLabel = this.header.powerLabel;
   protected readonly sideCount = this.header.sideCount;
@@ -347,10 +354,13 @@ export class TvPage {
         () => this.remoteShows() && this.pcAccess() === null && this.pcOffer.line(),
       ),
       openPcAccess: () => this.openPcAccess(),
+      takesCode: computed(() => this.remoteShows() && this.pcAccess() === null),
+      openPcCode: () => this.openPcCode(),
     }).claim();
     // O store só abre o fluxo e começa a "aquecer" quando a tela nasce e para quando ela é destruída.
     this.store.start();
     this.pcOpen.start();
+    inject(TvPcHandover).start();
     inject(TvAutoCleanup).start(inject(DestroyRef));
     inject(DestroyRef).onDestroy(() => {
       this.store.stop();
@@ -554,6 +564,12 @@ export class TvPage {
   private openPcAccess(): void {
     const tv = this.pcOffer.tv();
     if (tv && this.pcOffer.ready()) this.pcAccess.set({ tv, pcs: this.pcOffer.pcs() });
+  }
+
+  /** The PC already shows its code: the tap opens the sheet and, at once, the window of the app. */
+  private openPcCode(): void {
+    const code = this.phoneAccess.asksCode();
+    if (code) this.pcAccess.set({ tv: code.tv, pcs: [code.pc], typing: true });
   }
 
   /** Uma linha do menu: guarda a escolha e fecha o menu; o painel dela abre quando a saída terminar (`menuClosed`). */

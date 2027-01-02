@@ -689,6 +689,7 @@ describe('TvAddFlowState', () => {
 
   it.each([
     ['unreachable', 'unreachable', 'A TV não respondeu'],
+    ['standby', 'standby', 'A TV está desligada'],
     ['unsupported', 'unsupported', 'O PC precisa de atualização'],
     ['failed', 'failed', 'Não deu para conectar'],
   ] as const)('maps the prompt outcome %s to the failure %s', async (outcome, failure, text) => {

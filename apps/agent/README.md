@@ -137,7 +137,9 @@ Opções que só têm padrão no código (variável `UNIOVER_<NOME EM MAIÚSCULA
 | `tv_session_disconnect_timeout_seconds` | `5` | prazo para fechar a sessão com a TV |
 | `tv_command_timeout_seconds` | `45` | teto de um comando da TV; precisa ser pelo menos `2 x tv_session_warm_timeout_seconds + 5`, senão o agente não sobe |
 | `tv_locator_empty_searches`, `tv_locator_slow_search_seconds` | `6`, `1800` | depois de tantas buscas seguidas sem achar a TV, só uma por intervalo |
+| `tv_parked_check_seconds` | `600` | de quanto em quanto tempo procura uma das TVs de `tvs.json` que não controla agora (só leitura; `0` desliga) |
 | `tv_certificate_refusals_needed`, `tv_certificate_refusal_gap_seconds` | `3`, `30` | recusas do certificado da TV (e o intervalo entre elas) até virar "não pareada" |
+| `tv_permission_rest_seconds`, `tv_permission_refusals_needed` | `1800`, `2` | descanso de uma TV Samsung marcada antes de um comando da pessoa tentar uma vez, e recusas da própria TV até só o pedido do celular valer |
 | `adb_kill_server` | `false` | permite derrubar o servidor do `adb` (compartilhado pelo PC); opt-in |
 | `adb_kill_server_cooldown_seconds` | `600` | espaço mínimo entre dois `kill-server`; `0` desliga o descanso |
 | `tv_access_begins_per_hour` | `10` | entregas da permissão da TV pelo celular que podem começar por hora neste PC |
@@ -753,9 +755,12 @@ sai), a conexão pendente é fechada.
 Se a TV esquecer o UniOver (permissão revogada ou vencida), o agente abre **uma só vez**: a abertura que passou do
 aperto de mão do WebSocket e não terminou (tempo esgotado, a TV desistiu, fechou ou a abertura foi cancelada) marca a
 permissão na hora, com a TV ligada ou sem leitura de energia. A TV em standby fica sem marca e a abertura se repete uma
-vez quando ela volta. A marca `samsung-permission:<nome-da-tv>` fica no cofre (sobrevive a reiniciar); com ela o agente
-nunca mais abre conexão sozinho (nem ao voltar a TV, nem por sondagem), avisa a API (`tv.permission.v1` com `needed`) e
-responde `tv_permission_needed` aos comandos. A mesma conexão segue escutando por até 60 s: uma TV lenta que conclui
+vez quando ela volta. A marca `samsung-permission:<nome-da-tv>` fica no cofre (sobrevive a reiniciar), com o motivo, as
+recusas e a hora; com ela o agente nunca abre conexão sozinho (nem ao voltar a TV, nem por sondagem), avisa a API
+(`tv.permission.v1` com `needed`) e responde `tv_permission_needed` aos comandos. Depois do descanso
+(`tv_permission_rest_seconds`), **um comando da pessoa** (tecla, texto, app, entrada; nunca o aquecimento nem o desligar)
+tenta uma vez. Só recusas da própria TV contam para o fim das tentativas (`tv_permission_refusals_needed`): tempo
+esgotado, rede e certificado trocado só recomeçam o descanso. Uma marca de versão anterior vale uma recusa. A mesma conexão segue escutando por até 60 s: uma TV lenta que conclui
 nela se recupera sozinha, sem nova abertura. O aviso volta a aparecer só pelo pedido feito do celular (**Pedir Agora**)
 com a concessão viva. Aceito o aviso, o token novo vai para o cofre, a marca some e a API é avisada (`granted`).
 
@@ -995,7 +1000,7 @@ vizinhos do bloco do PC (`DEFAULT_NEIGHBOUR_BLOCKS`). O bloco do endereço antig
 privado e há rota por uma placa real (nunca por uma VPN). Se a TV não responde e o endereço dela não está em nenhuma rede do
 PC, o comando volta com `tv_other_network` em vez de `tv_unreachable`.
 
-**Auto-atualização com retorno.** A cada início e depois a cada 10 a 12 min, com no máximo uma troca automática por dia (`update_min_interval_seconds`; `0` desliga), o wrapper
+**Auto-atualização com retorno.** A cada início e depois a cada 10 a 12 min, com pelo menos 2 h entre duas trocas automáticas (`update_min_interval_seconds`; `0` desliga), o wrapper
 consulta `tools/update-channel.json` na `main` para saber qual branch publica em produção (hoje `develop`), depois consulta o commit dela. Um commit que não muda nenhum arquivo que a instalação usa (`apps/agent` e o ícone do app) é só registrado como o atual em `.same-files.json`, sem download nem reinício; na dúvida, segue como versão nova. O mesmo valor seleciona a branch autorizada no `deploy.yml`. Se a consulta ao arquivo falhar, o agente usa a cópia instalada. A candidata é baixada para `app.new`, passa por `uv sync` e por um import rápido
 do agente e do contrato `agent.hello.v1`; só então entra no lugar. A pasta anterior fica em `app.previous`.
 Se a versão recém-instalada cair três vezes antes de completar 10 min, o wrapper restaura a anterior e anota o SHA
@@ -1566,7 +1571,9 @@ há quanto tempo o PC está ligado; ver "Volta depois de uma queda de energia").
   encerra o agente, troca `app` por `app.previous`, guarda a versão que saiu em `app.rejected-*` e em
   `runtime\.blocked-versions` (a auto-atualização não a instala de novo) e reinicia.
 - **Estado da atualização** (`runtime\update-status.json`). O `self-update` grava `updating` ao começar e o resultado
-  ao terminar (`updated`, `up_to_date`, `failed` com o motivo, `blocked`); o supervisor grava a próxima checagem, a falha
+  ao terminar (`updated`, `up_to_date`, `waiting`, `failed` com o motivo, `blocked`). `waiting` diz que há versão nova e ela
+  ainda não entrou: `latestSha` é a que espera, `reason` o motivo e `waitingUntil` a hora em que o intervalo entre trocas
+  acaba. Para a API ele vai como `up_to_date` com outro `latestSha`, que ela mostra como pendente. O supervisor grava a próxima checagem, a falha
   do próprio processo de atualização e a volta à versão anterior. O agente conectado manda esse estado no `hello`
   (`update`), relê o arquivo a cada 30 s e avisa a API com `agent.update.status.v1` quando muda, além de repetir o
   `hello` a cada 5 minutos. Tudo isso é informativo: arquivo ausente, corrompido ou recusado pelo contrato nunca

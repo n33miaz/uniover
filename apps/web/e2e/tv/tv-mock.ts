@@ -141,6 +141,7 @@ export async function mockTvApi(context: BrowserContext, identity: IdentityMock)
     powerOffOutcome: 'off',
     powerOnOutcome: 'on',
     powerOnGate: null,
+    powerOffGate: null,
     ownPcs: [],
     nearby: {},
     nearbyGate: null,
@@ -269,6 +270,13 @@ export async function mockTvApi(context: BrowserContext, identity: IdentityMock)
           extra: { agentError: 'tv_unreachable' },
         });
       }
+      if (mock.permissionAnswer === 'standby') {
+        return problem(route, {
+          status: 502,
+          kind: 'command-failed',
+          extra: { agentError: 'tv_standby' },
+        });
+      }
       if (mock.permissionAnswer === 'busy') {
         return problem(route, {
           status: 502,
@@ -394,6 +402,7 @@ export async function mockTvApi(context: BrowserContext, identity: IdentityMock)
       return json(route, 200, { ok: true, latencyMs: 40 });
     }
     if (method === 'POST' && path === '/power/off') {
+      if (mock.powerOffGate) await mock.powerOffGate;
       return json(route, 200, {
         ok: true,
         latencyMs: 40,

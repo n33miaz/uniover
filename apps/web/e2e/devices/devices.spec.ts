@@ -574,7 +574,7 @@ test.describe('dispositivos', () => {
       'Instalada em',
     );
     await expect(page.locator('.item').nth(0).locator('.update-newest')).toHaveCount(0);
-    await expect(state(1)).toContainText('Atualização pendente: próxima checagem em');
+    await expect(state(1)).toContainText('Atualização pronta: próxima checagem em');
     await expect(page.locator('.item').nth(1).locator('.update-newest')).toContainText(
       'Há uma versão nova disponível',
     );

@@ -1,7 +1,7 @@
 import AxeBuilder from '@axe-core/playwright';
 import { Locator, Page } from '@playwright/test';
 import { IdentityMock, OWNER, mockIdentityApi } from '../auth/identity-mock';
-import { expect, screenshot, test } from '../fixtures';
+import { expect, expectNoHorizontalScroll, screenshot, test } from '../fixtures';
 import { TvMock, emitSse, installFakeEventSource, mockTvApi, waitForTvStream } from './tv-mock';
 
 // A API é simulada pelas rotas do Playwright, que não enxergam o que passa pelo service worker.
@@ -108,7 +108,49 @@ test.describe('desligar', () => {
     await expect(page.getByRole('dialog', { name: 'Confirmar com passkey' })).toHaveCount(0);
   });
 
-  test('se a TV não responde, o motivo aparece dentro da folha e ela continua aberta', async ({
+  for (const width of [360, 768, 1280]) {
+    for (const scheme of ['light', 'dark'] as const) {
+      test(`a janela fecha no toque e só o botão de energia gira até a TV desligar (${width} px, ${scheme})`, async ({
+        page,
+      }, info) => {
+        await page.setViewportSize({ width, height: 800 });
+        await page.emulateMedia({ colorScheme: scheme });
+        await openTv(page);
+        let answer!: () => void;
+        tv.powerOffGate = new Promise<void>((resolve) => (answer = resolve));
+        await button(page, 'Desligar a TV').click();
+        const sheet = page.getByRole('dialog', { name: 'Desligar a TV', exact: true });
+        await sheet.getByRole('button', { name: 'Desligar', exact: true }).click();
+        await expect(sheet).toHaveCount(0);
+
+        const power = button(page, 'Desligando a TV');
+        await expect(power.locator('.ui-spinner')).toBeVisible();
+        await expect(power).toBeFocused();
+        await expect(page.locator('.ui-spinner')).toHaveCount(1);
+        await expect(page.locator('.tv-notice.shown')).toHaveCount(0);
+        await power.dispatchEvent('click');
+        await expect(page.getByRole('dialog')).toHaveCount(0);
+        await settleMotion(page);
+        await screenshot(
+          page,
+          `test-results/tv-power-spin-off-${width}-${scheme}-${info.project.name}.png`,
+        );
+        await expectNoHorizontalScroll(page);
+        await expectNoSeriousViolations(page);
+
+        answer();
+        tv.state = { ...tv.state, power: 'off', link: { version: 1, state: 'tv_off' } };
+        await emitSse(page, 'tv.state', tv.state);
+        await expect(page.locator('.power .ui-spinner')).toHaveCount(0);
+        await expect(
+          page.locator('.head').getByRole('button', { name: 'Ligar a TV' }),
+        ).toBeVisible();
+        expect(tv.count('/power/off')).toBe(1);
+      });
+    }
+  }
+
+  test('se a TV não responde, a folha já fechou, o aviso da tela conta e o botão para de girar', async ({
     page,
   }) => {
     await openTv(page);
@@ -116,8 +158,11 @@ test.describe('desligar', () => {
     await button(page, 'Desligar a TV').click();
     const sheet = page.getByRole('dialog', { name: 'Desligar a TV', exact: true });
     await sheet.getByRole('button', { name: 'Desligar', exact: true }).click();
-    await expect(sheet.getByRole('alert')).toHaveText('A TV não respondeu a tempo.');
-    await expect(sheet).toBeVisible();
+    await expect(sheet).toHaveCount(0);
+    await expect(page.locator('.tv-notice.shown').getByRole('alert')).toContainText(
+      'A TV não respondeu a tempo.',
+    );
+    await expect(page.locator('.power .ui-spinner')).toHaveCount(0);
     expect(tv.count('/power/off')).toBe(1);
   });
 });
@@ -183,7 +228,7 @@ test.describe('desligar com leitura', () => {
     await expect(page.getByText('A TV já estava desligada.')).toBeVisible();
   });
 
-  test('sem confirmação do agente a folha continua aberta e diz que a tecla não foi repetida', async ({
+  test('sem confirmação do agente o aviso da tela conta, e a tecla não é repetida', async ({
     page,
   }) => {
     tv.tvs = [{ ...SAFE_TV }];
@@ -194,8 +239,10 @@ test.describe('desligar com leitura', () => {
     };
     await openTv(page);
     await turnOff(page);
-    await expect(sheetOf(page).getByRole('alert')).toHaveText('Veja se a TV desligou.');
-    await expect(sheetOf(page)).toBeVisible();
+    await expect(sheetOf(page)).toHaveCount(0);
+    await expect(page.locator('.tv-notice.shown').getByRole('alert')).toContainText(
+      'Veja se a TV desligou.',
+    );
     expect(tv.powerOffModes()).toEqual(['safe']);
   });
 

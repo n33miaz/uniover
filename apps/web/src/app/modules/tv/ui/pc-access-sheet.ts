@@ -56,6 +56,8 @@ export class PcAccessSheet {
   readonly tv = input.required<TvSummary>();
   /** The PCs that may get the permission. */
   readonly pcs = input.required<readonly AddPc[]>();
+  /** The person already asked to type the code that a PC shows. */
+  readonly typing = input(false);
   readonly closed = output<void>();
 
   private readonly views = computed(() => accessViews(this.access.names()));
@@ -103,6 +105,7 @@ export class PcAccessSheet {
       dialog.showModal();
       onDialogBackdropClick(dialog, () => this.leave());
       this.access.open(this.tv(), this.pcs());
+      if (this.typing() && this.access.phase() === 'code') this.access.answer(true);
     });
     effect((onCleanup) => {
       const until = this.view().scene === 'code' ? this.access.codeUntil() : null;

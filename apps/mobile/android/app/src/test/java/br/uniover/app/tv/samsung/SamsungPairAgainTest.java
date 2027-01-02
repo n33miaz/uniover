@@ -265,8 +265,25 @@ public class SamsungPairAgainTest {
     }
 
     @Test
-    public void aRefusalStaysUntilAPairingFromThePhone() throws Exception {
+    public void oneRefusalIsTriedOnceMoreAfterTheRest() throws Exception {
         bench.answers(FakeSamsungTv.Allow.REFUSE);
+        assertEquals(TvError.NOT_PAIRED, bench.result());
+        bench.accepts();
+        int before = bench.openings();
+        assertEquals(TvError.NOT_PAIRED, bench.result());
+        assertEquals("never twice in a row", before, bench.openings());
+        bench.restart();
+        SystemClock.sleep(bench.options.unansweredRestMs);
+        bench.dateAhead = bench.options.unansweredRestMs;
+        assertEquals("open", bench.result());
+    }
+
+    @Test
+    public void twoRefusalsStayUntilAPairingFromThePhone() throws Exception {
+        bench.answers(FakeSamsungTv.Allow.REFUSE);
+        assertEquals(TvError.NOT_PAIRED, bench.result());
+        SystemClock.sleep(bench.options.unansweredRestMs);
+        bench.dateAhead = bench.options.unansweredRestMs;
         assertEquals(TvError.NOT_PAIRED, bench.result());
         int before = bench.openings();
         bench.restart();
@@ -285,7 +302,7 @@ public class SamsungPairAgainTest {
     public void aRefusalWhilePairingAgainStaysToo() throws Exception {
         bench.answers(FakeSamsungTv.Allow.REFUSE);
         try (TvPairing pairing = bench.family.pair(SamsungBench.HERE)) {
-            assertEquals(TvError.PAIR_CLOSED, assertThrows(TvError.class, () -> pairing.finish(null)).code);
+            assertEquals(TvError.REFUSED_AT_ONCE, assertThrows(TvError.class, () -> pairing.finish(null)).code);
         }
         bench.openings();
         bench.accepts();
@@ -386,6 +403,73 @@ public class SamsungPairAgainTest {
             assertEquals("50607080", pairing.finish(null).data().get(SamsungFamily.TOKEN));
         }
         assertFalse(bench.opening().contains("token="));
+    }
+
+    @Test
+    public void aTvPairedBeforeItsIdWasKeptGetsItsTokenFirst() throws Exception {
+        bench.tvs.put(renewed().without(SamsungFamily.DEVICE));
+        onlyTheTokenPasses();
+        try (TvPairing pairing = bench.family.pair(SamsungBench.HERE)) {
+            assertEquals(FakeSamsungTv.TOKEN, pairing.finish(null).data().get(SamsungFamily.TOKEN));
+        }
+        assertTrue(bench.opening().contains(WITH_TOKEN));
+        assertEquals(0, bench.openings());
+    }
+
+    @Test
+    public void theRenewedTvGetsItsTokenFirstAtANewAddress() throws Exception {
+        bench.tvs.put(renewed().withAddress("192.0.2.1").without(SamsungFamily.DEVICE));
+        onlyTheTokenPasses();
+        try (TvPairing pairing = bench.family.pair(SamsungBench.HERE, renewed())) {
+            pairing.finish(null);
+        }
+        assertTrue(bench.opening().contains(WITH_TOKEN));
+    }
+
+    @Test
+    public void aFailedPairingLeavesTheSavedTvAsItWas() throws Exception {
+        Object before = renewed().data();
+        for (FakeSamsungTv.Allow answer : List.of(FakeSamsungTv.Allow.CUT, FakeSamsungTv.Allow.GIVE_UP)) {
+            bench.answers(answer);
+            try (TvPairing pairing = bench.family.pair(SamsungBench.HERE)) {
+                assertThrows(TvError.class, () -> pairing.finish(null));
+            }
+            assertEquals(before, renewed().data());
+            bench.accepts();
+            assertEquals(answer.name(), "open", bench.result());
+        }
+    }
+
+    @Test
+    public void aTvInStandbyIsNotWaitedFor() throws Exception {
+        bench.tv.power = "standby";
+        bench.silence();
+        assertEquals(TvError.TV_OFF, assertThrows(TvError.class, () -> bench.family.pair(SamsungBench.HERE)).code);
+        PairedTv saved = renewed();
+        bench.tvs.remove(SamsungBench.ID);
+        assertEquals(TvError.TV_OFF, assertThrows(TvError.class, () -> bench.family.pair(SamsungBench.HERE)).code);
+        bench.tvs.put(saved);
+        bench.accepts();
+        try (TvPairing pairing = bench.family.pair(SamsungBench.HERE)) {
+            assertEquals("its token still passes", FakeSamsungTv.TOKEN, pairing.finish(null).data().get(SamsungFamily.TOKEN));
+        }
+    }
+
+    @Test
+    public void aTvThatThisPhoneJustTurnedOnIsAskedWhileItStillSaysOff() throws Exception {
+        bench.tv.power = "standby";
+        bench.silence();
+        bench.family.powerOnPresses.put(SamsungBench.HERE, System.nanoTime());
+        bench.family.pair(SamsungBench.HERE).close();
+    }
+
+    @Test
+    public void aTvThatWakesWithTheConnectionIsAsked() throws Exception {
+        bench.tv.power = "standby";
+        bench.silence();
+        var asked = new AtomicBoolean();
+        bench.whenAsked = () -> bench.tv.power = asked.getAndSet(true) ? "on" : "standby";
+        bench.family.pair(SamsungBench.HERE).close();
     }
 
     @Test

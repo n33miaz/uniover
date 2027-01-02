@@ -192,6 +192,72 @@ describe('PhoneTvs', () => {
     expect(phones.deviceTvs()).toHaveLength(1);
   });
 
+  describe('with a TV that another account of this phone also paired', () => {
+    const TV = { id: 'n1', family: 'android', name: 'Sala' };
+    const shared = async (theirs: string | null = 'praia') => {
+      localStorage.setItem(phoneTvsStorageKey('2'), JSON.stringify({ n1: theirs }));
+      plugin.has('n1');
+      plugin.has('n2');
+      const phones = await create();
+      await phones.keep(TV, 'casa');
+      return phones;
+    };
+
+    it.each([
+      ['left the list', (phones: PhoneTvs) => phones.reconcile([makeTv('outra')])],
+      [
+        'was shared until now',
+        (phones: PhoneTvs) =>
+          phones.reconcile([{ ...makeTv('casa'), until: new Date(0).toISOString() }]),
+      ],
+      ['gave its place', (phones: PhoneTvs) => phones.move('n2', 'casa', true)],
+      [
+        'was replaced',
+        (phones: PhoneTvs) =>
+          phones.replace(phones.find('casa')!, { ...TV, id: 'n2' }, () => Promise.resolve(true)),
+      ],
+    ])('keeps its permission when the one of this account %s', async (_, leave) => {
+      const phones = await shared();
+      await leave(phones);
+      await vi.waitFor(() => expect(phones.linked()).not.toHaveProperty('n1'));
+      expect(plugin.forget).not.toHaveBeenCalled();
+      expect(phones.find('casa')?.nativeId).not.toBe('n1');
+      identify('2');
+      expect(phones.find('praia')?.nativeId).toBe('n1');
+    });
+
+    it('keeps one that is only of the phone in the other account', async () => {
+      const phones = await shared(null);
+      phones.reconcile([]);
+      expect(plugin.forget).not.toHaveBeenCalled();
+      identify('2');
+      expect(phones.deviceTvs()).toHaveLength(1);
+    });
+
+    it('forgets it when the last account leaves it', async () => {
+      const phones = await shared();
+      phones.reconcile([]);
+      identify('2');
+      phones.reconcile([]);
+      expect(plugin.forget).toHaveBeenCalledExactlyOnceWith({ id: 'n1' });
+    });
+
+    it('keeps it when a pairing that was not saved is discarded', async () => {
+      plugin.has('n1');
+      localStorage.setItem(phoneTvsStorageKey('2'), JSON.stringify({ n1: 'praia' }));
+      const phones = await create();
+      phones.discard('n1');
+      // The pairing began in an account that is no longer the one in use.
+      identify('2');
+      phones.discard('n1', '1');
+      phones.discard('n1', null);
+      expect(plugin.forget).not.toHaveBeenCalled();
+      expect(phones.find('praia')?.nativeId).toBe('n1');
+      phones.discard('n2', '1');
+      expect(plugin.forget).toHaveBeenCalledExactlyOnceWith({ id: 'n2' });
+    });
+  });
+
   describe('with a record joined to the TV of a PC', () => {
     const stored = () => JSON.parse(localStorage.getItem(phoneTvsStorageKey('1'))!) as unknown;
     const list = (joined: unknown = [{ id: 'celular', tvId: 'pc' }]) =>

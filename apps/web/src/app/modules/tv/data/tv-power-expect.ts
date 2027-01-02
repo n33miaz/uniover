@@ -52,6 +52,8 @@ export class TvPowerExpectation {
   private confirmed = false;
   /** The TV already answered without telling its power at the tap: the same again is no news. */
   private hidden = false;
+  /** The TV already said "off" at the tap to turn it off (Sleep Mode): only another state is news. */
+  private dark = false;
   private deadline: ReturnType<typeof setTimeout> | undefined;
   private rereads: ReturnType<typeof setInterval> | undefined;
 
@@ -69,6 +71,7 @@ export class TvPowerExpectation {
   begin(asked: TvExpectedPower): void {
     this.end();
     this.hidden = this.host.status() === 'hot' && this.host.state()?.power === 'unknown';
+    this.dark = this.host.status() === 'hot' && this.host.state()?.power === 'off';
     this.asked.set(asked);
     const wait = asked === 'on' ? this.config.powerOnExpectMs : this.config.powerOffExpectMs;
     this.deadline = setTimeout(() => this.expire(asked), wait);
@@ -95,9 +98,14 @@ export class TvPowerExpectation {
   }
 
   private expire(asked: TvExpectedPower): void {
+    // The phone has its own limit, and the PC may still be asked after it: the wait goes on with no gap.
+    if (asked === 'on' && this.current() !== null && this.host.phoneTurningOn()) {
+      this.deadline = setTimeout(() => this.expire(asked), this.config.powerRereadMs);
+      return;
+    }
     // A TV that left the network after "turn off" did answer, in its way.
     const left = asked === 'off' && this.host.status() === 'tv-unreachable';
-    const silent = this.current() === null || this.confirmed || left || this.host.phoneTurningOn();
+    const silent = this.current() === null || this.confirmed || left;
     this.end();
     if (!silent) this.host.unanswered();
   }
@@ -108,6 +116,7 @@ export class TvPowerExpectation {
     const power = this.host.state()?.power;
     return asked === 'on'
       ? status === 'hot' && (power === 'on' || (power !== 'off' && !this.hidden))
-      : status === 'tv-off' || power === 'off';
+      : status === 'tv-off' ||
+          (power === 'off' && (!this.dark || this.host.state()?.link === 'tv_standby'));
   }
 }

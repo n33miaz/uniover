@@ -8,6 +8,7 @@ import br.uniover.app.tv.core.Dialer;
 import br.uniover.app.tv.core.LocalNetwork;
 import br.uniover.app.tv.core.NetworkAccess;
 import br.uniover.app.tv.core.PairedTv;
+import br.uniover.app.tv.core.TimeLeft;
 import br.uniover.app.tv.core.TvLimits;
 import java.net.DatagramSocket;
 import java.net.InetAddress;
@@ -81,6 +82,21 @@ public class RokuMovedTest {
         assertFalse(family.proves(paired(OLD), HERE));
         roku.xml("/query/device-info", "<html/>");
         assertFalse(family.proves(paired(OLD), HERE));
+    }
+
+    @Test
+    public void aRokuWhoseAddressWentToAnotherOneMoved() throws Exception {
+        roku.info("X000000TEST2", "");
+        assertTrue(family.mayHaveMoved(paired(HERE.getHostAddress())));
+        assertTrue(family.isAnotherAt(paired(HERE.getHostAddress()), TimeLeft.NO_LIMIT));
+    }
+
+    @Test
+    public void aRokuThatOnlyNeedsANewPairingIsNotAnother() throws Exception {
+        PairedTv here = paired(HERE.getHostAddress());
+        assertFalse(family.isAnotherAt(here, TimeLeft.NO_LIMIT));
+        assertFalse("nobody answers", family.isAnotherAt(paired(OLD), TimeLeft.NO_LIMIT));
+        assertFalse("no serial to compare", family.mayHaveMoved(here.without(PairedTv.CERTIFICATE)));
     }
 
     @Test

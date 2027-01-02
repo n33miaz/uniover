@@ -7,7 +7,6 @@ import logging
 from collections.abc import Callable
 from dataclasses import replace
 
-from uniover_agent.adapters.maintenance_signals import RuntimeFlagSignals
 from uniover_agent.adapters.tv_discovery import DiscoveredTv, TvKindName
 from uniover_agent.adapters.tv_nearby import opaque_id
 from uniover_agent.adapters.tv_samsung import SamsungTvDriver
@@ -25,7 +24,7 @@ from uniover_agent.composition.samsung_tokens import (
 from uniover_agent.composition.tv_identity import remember_tv_identity
 from uniover_agent.core import TvKnown, TvPermission, TvSessionManager
 from uniover_agent.core.tv.access import OK, PHONE_PERMISSION_REFUSED, PhonePermission
-from uniover_agent.core.tv.permission import SamsungAccess
+from uniover_agent.core.tv.permission import PermissionMark, SamsungAccess
 from uniover_agent.ports import SecretStore
 
 _log = logging.getLogger(__name__)
@@ -45,6 +44,7 @@ class SamsungPhone:
     _permission: TvPermission
     # Back to the permission of the PC, which waits for somebody's accept.
     _use_own: Callable[[], None]
+    _use_phone: Callable[[PhonePermission], None]
 
     def __init__(
         self, secrets: SecretStore, host: str, known: TvKnown, access: SamsungAccess
@@ -59,9 +59,10 @@ class SamsungPhone:
         manager: TvSessionManager,
         permission: TvPermission,
         use_own: Callable[[], None],
+        use_phone: Callable[[PhonePermission], None],
     ) -> None:
         self._remote, self._manager, self._permission = remote, manager, permission
-        self._use_own = use_own
+        self._use_own, self._use_phone = use_own, use_phone
 
     # ---- the one in use ----
 
@@ -78,7 +79,7 @@ class SamsungPhone:
             return None
         if found is None:
             return None
-        self._used = found
+        self._used, self._access.mark = found, found.mark
         return found.permission
 
     def _own_tv(self) -> tuple[list[str], tuple[str, ...]]:
@@ -90,6 +91,11 @@ class SamsungPhone:
         """The TV gave another token for the same name."""
         if self._used is not None:
             change_phone_permission(self._secrets, self._used, token=token)
+
+    def marked(self, mark: PermissionMark | None) -> None:
+        """It did not open, without a refusal (or opened after that): it stays in use."""
+        if self._used is not None:
+            change_phone_permission(self._secrets, self._used, mark=mark)
 
     def refused(self) -> None:
         """The TV no longer takes it: kept, marked, and not tried again."""
@@ -134,8 +140,17 @@ class SamsungPhone:
         for former in sorted(ids - {tv_id}):
             forget_phone_permission(self._secrets, former)
         if proof.code == OK:
-            RuntimeFlagSignals().request_restart()
+            await self._manager.while_closed(lambda: self._start_using(kept))
         return proof.code
+
+    async def _start_using(self, kept: KeptPermission) -> None:
+        """Ends the mark of the PC without a restart; the session opens by itself after it."""
+        if self.allowed():
+            return  # the PC got one of its own meanwhile, and it comes first
+        # A connection of the former permission must not become the session of this one.
+        await self._remote.aclose()
+        self._used = kept
+        self._use_phone(kept.permission)
 
     async def forget(self, tv_id: str, delivery: str) -> None:
         """What `delivery` installed: of the TV driven now, under every id it has; of another TV,

@@ -83,6 +83,11 @@ export class AccountReads {
     clearTimeout(timer);
   }
 
+  /** Resolves when the read in flight ends; at once when there is none. */
+  settled(): Promise<void> {
+    return this.userRead ?? Promise.resolve();
+  }
+
   /** Primeira leitura da conta com o token recém-emitido (login, convite, primeira renovação). */
   load(token: string): Promise<void> {
     // Fica registrada como a leitura em voo: quem pedir a conta enquanto ela não volta (o guarda de boas-vindas) entra

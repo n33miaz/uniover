@@ -34,7 +34,7 @@ import {
   type PasteOutcome,
   type TextDiff,
 } from '../input/live-typing';
-import { canReadPhoneText, readPhoneText } from '../input/phone-clipboard';
+import { canReadPhoneText, readPhoneText } from '../../../shared/input/phone-clipboard';
 import type { TypedEcho } from '../input/typed-echo';
 import { PressFx } from '../../../shared/ui/press-fx';
 import { FocusHold } from './focus-hold';

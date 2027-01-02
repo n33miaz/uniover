@@ -235,17 +235,45 @@ public final class SamsungFamily implements TvFamily {
         if (renewed != null && isAnother(renewed, info)) {
             throw new TvError(TvError.ANOTHER_TV);
         }
-        for (PairedTv known : pairedAs(info.device())) {
+        boolean off = isOff(info) && !wasTurnedOn(address);
+        for (PairedTv known : pairedAs(info.device(), address, renewed)) {
             String certificate = known.data().get(PairedTv.CERTIFICATE);
             String token = known.data().get(TOKEN);
             try {
                 RemoteChannel channel = channel(address, certificate, token, TimeLeft.NO_LIMIT);
-                return new AllowPairing(channel, token, () -> asking(address), address, info, pairAgain, limits);
+                if (off) {
+                    leaveIfOff(channel, address);
+                }
+                return new AllowPairing(channel, token, () -> asking(address), address, info, pairAgain, limits, options);
             } catch (TvError e) {
+                if (TvError.TV_OFF.equals(e.code)) {
+                    throw e;
+                }
                 // Another certificate, which got no token, or a connection that failed: it is asked as a new TV.
             }
         }
-        return new AllowPairing(asking(address), null, null, address, info, pairAgain, limits);
+        RemoteChannel channel = asking(address);
+        if (off) {
+            leaveIfOff(channel, address);
+        }
+        return new AllowPairing(channel, null, null, address, info, pairAgain, limits, options);
+    }
+
+    /** This phone turned it on a moment ago, and the TV may still say that it is off. */
+    private boolean wasTurnedOn(InetAddress address) {
+        Long pressed = powerOnPresses.get(address);
+        return pressed != null && System.nanoTime() - pressed < options.powerOnRepeatMs * 1_000_000;
+    }
+
+    /**
+     * A TV in standby takes the connection, which turns some models on, and shows nothing while it is off. Without an answer
+     * about this phone, and still off after the wait, it is not waited for.
+     */
+    private void leaveIfOff(RemoteChannel channel, InetAddress address) throws TvError {
+        if (!isVerdict(channel.answer(limits.connectMs)) && isOff(info(address))) {
+            channel.close();
+            throw new TvError(TvError.TV_OFF);
+        }
     }
 
     /** Both told their id, and it is not the same. */
@@ -254,13 +282,19 @@ public final class SamsungFamily implements TvFamily {
         return device != null && info.device() != null && !device.equals(info.device());
     }
 
-    /** The TVs of the list with this id: more than one when the TV changed its certificate. */
-    private List<PairedTv> pairedAs(String device) throws TvError {
+    /**
+     * The TVs of the list with this id: more than one when the TV changed its certificate. When one side does not tell its id,
+     * the one at this address or being renewed: its token still goes only to its own certificate.
+     */
+    private List<PairedTv> pairedAs(String device, InetAddress address, PairedTv renewed) throws TvError {
         List<PairedTv> same = new ArrayList<>();
-        if (tvs != null && device != null) {
+        if (tvs != null) {
             for (PairedTv tv : tvs.all()) {
                 boolean complete = tv.data().containsKey(PairedTv.CERTIFICATE) && tv.data().containsKey(TOKEN);
-                if (ID.equals(tv.family()) && complete && device.equals(identity(tv))) {
+                String known = identity(tv);
+                boolean chosen = isAt(tv, address) || (renewed != null && tv.id().equals(renewed.id()));
+                boolean matches = device == null || known == null ? chosen : device.equals(known);
+                if (ID.equals(tv.family()) && complete && matches) {
                     same.add(tv);
                 }
             }
@@ -346,7 +380,22 @@ public final class SamsungFamily implements TvFamily {
     @Override
     public boolean mayHaveMoved(PairedTv tv, TimeLeft left) {
         return !isLeftAlone(tv.data().get(PairedTv.CERTIFICATE))
-            && TvFamily.isGone(dialer, tv, options.remotePort, limits, left);
+            && (TvFamily.isGone(dialer, tv, options.remotePort, limits, left) || showsAnother(tv, left));
+    }
+
+    /** Its address went to another Samsung TV. */
+    @Override
+    public boolean isAnotherAt(PairedTv tv, TimeLeft left) {
+        return !isLeftAlone(tv.data().get(PairedTv.CERTIFICATE)) && showsAnother(tv, left);
+    }
+
+    private boolean showsAnother(PairedTv tv, TimeLeft left) {
+        try {
+            SamsungInfo info = info(InetAddress.getByName(tv.address()), left);
+            return info != null && isAnother(tv, info);
+        } catch (UnknownHostException e) {
+            return false;
+        }
     }
 
     private boolean isLeftAlone(String certificate) {

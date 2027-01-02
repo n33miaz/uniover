@@ -32,6 +32,7 @@ export type PermissionPhase =
   | 'granted'
   | 'noanswer'
   | 'unreachable'
+  | 'standby'
   | 'unsupported'
   | 'timeout'
   | 'failed'
@@ -97,6 +98,13 @@ function phaseViews(): Record<PermissionPhase, PhaseView> {
       scene: 'off',
       title: $localize`:@@tv.permission.unreachable.title:A TV Não Respondeu`,
       text: $localize`:@@tv.permission.unreachable.text:Ligue a TV na mesma rede do computador e tente de novo.`,
+      main: 'retry',
+      problem: true,
+    },
+    standby: {
+      scene: 'off',
+      title: $localize`:@@tv.permission.standby.title:A TV Está Desligada`,
+      text: $localize`:@@tv.permission.standby.text:Ligue a TV e tente de novo.`,
       main: 'retry',
       problem: true,
     },
@@ -358,12 +366,13 @@ export class TvPermissionSheet implements OnInit {
         // Com o aviso já na tela da TV, esperar o aceite é o certo.
         return null;
       case 'noscreen':
+      case 'offline':
       case 'noanswer':
         return 'noanswer';
       case 'unreachable':
-        return 'unreachable';
+      case 'standby':
       case 'unsupported':
-        return 'unsupported';
+        return outcome;
       default:
         return 'failed';
     }

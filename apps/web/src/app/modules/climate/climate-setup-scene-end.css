@@ -1,0 +1,132 @@
+/* The wait for the maker, and its refusal. */
+.home {
+  fill: var(--a-accent);
+}
+.home-mark {
+  stroke: var(--a-on-accent);
+  stroke-width: 5;
+}
+.beam {
+  stroke: var(--a-accent);
+  stroke-dasharray: 0 14;
+  stroke-width: 5;
+}
+.lamp {
+  fill: var(--a-warn);
+}
+.bad,
+:host(.refused) .lamp {
+  fill: var(--a-bad);
+}
+:host(.refused) .beam {
+  stroke: var(--a-bad);
+}
+.bad-mark {
+  stroke: var(--a-on-accent);
+  stroke-width: 3.4;
+}
+
+/* The party. */
+.halo {
+  fill: color-mix(in srgb, var(--a-ok) 15%, transparent);
+}
+.party,
+.halo {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+.party text {
+  font-size: 21px;
+}
+.big path {
+  stroke-dasharray: 1;
+  stroke-width: 4.5;
+}
+.bit {
+  position: absolute;
+  top: 40%;
+  left: 50%;
+  width: 9px;
+  height: 9px;
+  margin: -4px;
+  border-radius: 3px;
+  background: var(--a-accent);
+  opacity: 0;
+}
+.bit:nth-of-type(3n) {
+  background: var(--a-ok);
+}
+.bit:nth-of-type(3n + 1) {
+  background: var(--a-warn);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .beam {
+    animation: run 0.6s linear infinite;
+  }
+  :host(.refused) .beam {
+    animation: none;
+  }
+  :host(.refused) > svg {
+    animation: shake 0.5s 0.1s;
+  }
+  .party {
+    animation: grow 0.6s var(--ease-out) backwards;
+  }
+  .halo {
+    animation: breathe 3.6s ease-in-out infinite;
+  }
+  .big {
+    animation: grow 0.5s 0.45s var(--ease-out) backwards;
+  }
+  .big path {
+    animation: draw 0.45s 0.7s var(--ease-out) backwards;
+  }
+  .bit {
+    animation: bit 1.3s 0.45s var(--ease-out);
+  }
+}
+@keyframes run {
+  to {
+    stroke-dashoffset: -14;
+  }
+}
+@keyframes shake {
+  20%,
+  60% {
+    transform: translateX(-9px);
+  }
+  40%,
+  80% {
+    transform: translateX(9px);
+  }
+}
+@keyframes grow {
+  from {
+    opacity: 0;
+    transform: scale(0.5);
+  }
+}
+@keyframes breathe {
+  50% {
+    transform: scale(1.07);
+  }
+}
+@keyframes draw {
+  from {
+    stroke-dashoffset: 1;
+  }
+}
+@keyframes bit {
+  0% {
+    opacity: 1;
+    transform: scale(0.4);
+  }
+  70% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(var(--x), var(--y)) rotate(220deg);
+  }
+}

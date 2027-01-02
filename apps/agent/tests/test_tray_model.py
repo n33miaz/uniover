@@ -274,6 +274,7 @@ def test_updating_without_a_check_time_cannot_go_stale() -> None:
         ("rolled_back", True),
         ("updated", False),
         ("up_to_date", False),
+        ("waiting", False),
         ("not_checked", False),
         ("updating", False),
     ],
@@ -505,7 +506,7 @@ class TestNetProblem:
 
 class TestBalloon:
     def test_only_a_failure_opens_the_balloon(self) -> None:
-        for outcome in ("updated", "up_to_date", "updating", "not_checked", "blocked"):
+        for outcome in ("updated", "up_to_date", "waiting", "updating", "not_checked", "blocked"):
             assert not should_notify_update_failure(outcome, NOW, None, NOW)
         assert should_notify_update_failure("failed", NOW, None, NOW)
         assert should_notify_update_failure("rolled_back", NOW, None, NOW)

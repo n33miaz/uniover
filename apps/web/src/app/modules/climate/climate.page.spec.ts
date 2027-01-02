@@ -374,41 +374,43 @@ describe('ClimatePage', () => {
     );
   });
 
-  it('teaches how to connect and never keeps the token', async () => {
-    await open([], 'none');
-    expect(el.querySelectorAll('ol li')).toHaveLength(3);
-    const link = el.querySelector<HTMLAnchorElement>('ol a')!;
-    expect(link.href).toBe('https://connect-pat.lgthinq.com/');
-    expect(link.rel).toContain('noopener');
+  /** From the brand, or from the step of a new token, to the field of the token. */
+  async function pasteToken(...steps: string[]) {
+    for (const step of steps) {
+      button(step)!.click();
+      await tick();
+    }
     const token = el.querySelector<HTMLInputElement>('#climate-token')!;
-    const country = el.querySelector<HTMLInputElement>('#climate-country')!;
-    expect([token.type, token.autocomplete, country.value]).toEqual(['password', 'off', 'BR']);
-
     token.value = ' synthetic-token ';
     token.dispatchEvent(new Event('input'));
-    country.value = 'pt';
-    country.dispatchEvent(new Event('input'));
     fixture.detectChanges();
     button('Conectar')!.click();
+  }
+
+  it('connects without a country, celebrates before the control and never keeps the token', async () => {
+    await open([], 'none');
+    await pasteToken('LG', 'Continuar', 'Já Entrei', 'Continuar');
     const put = http.expectOne('/api/v1/climate/connection');
-    expect(put.request.body).toEqual({ token: 'synthetic-token', country: 'PT' });
+    expect(put.request.body).toEqual({ token: 'synthetic-token' });
     put.flush(null, { status: 204, statusText: 'x' });
     await tick();
     http.expectOne(UNITS).flush({ connection: 'ok', units: [makeUnit('Sala')] });
     await tick();
-    expect(el.querySelector('#climate-token')).toBeNull();
+    expect(text('h2')).toBe('Ar Conectado');
+    expect(all('.found li')).toEqual(['Sala']);
+    expect(el.querySelector('.number')).toBeNull();
+    button('Abrir o Controle')!.click();
+    await tick();
+    expect(el.querySelector('app-climate-connect')).toBeNull();
     expect(text('.number')).toBe('23°');
     expect(JSON.stringify({ ...localStorage, ...sessionStorage })).not.toContain('synthetic-token');
+    expect(location.href).not.toContain('synthetic-token');
   });
 
   it('says when the token is refused, on connecting and later', async () => {
     await open([], 'refused');
     expect(text('[role=alert]')).toBe('A marca não aceita mais o token guardado. Crie outro.');
-    const token = el.querySelector<HTMLInputElement>('#climate-token')!;
-    token.value = 'synthetic-token';
-    token.dispatchEvent(new Event('input'));
-    fixture.detectChanges();
-    button('Conectar')!.click();
+    await pasteToken('Continuar');
     http
       .expectOne('/api/v1/climate/connection')
       .flush(
@@ -419,6 +421,18 @@ describe('ClimatePage', () => {
     expect(text('[role=alert]')).toBe(
       'A marca recusou este token. Confira se copiou tudo ou crie outro.',
     );
+  });
+
+  it('keeps the steps of another token when the person comes back from the site', async () => {
+    await open([]);
+    button('Usar Outro Token')!.click();
+    await tick();
+    button('LG')!.click();
+    await tick();
+    document.dispatchEvent(new Event('visibilitychange'));
+    http.expectOne(UNITS).flush({ connection: 'ok', units: [] });
+    await tick();
+    expect(text('h2')).toBe('Deixe o Ar no App da LG');
   });
 
   it('explains an account without any unit', async () => {
@@ -432,7 +446,7 @@ describe('ClimatePage', () => {
     expect(el.querySelector('.head .power')).toBeNull();
     button('Usar Outro Token')!.click();
     await tick();
-    expect(el.querySelector('#climate-token')).not.toBeNull();
+    expect(text('h2')).toBe('Qual É a Marca?');
   });
 
   it('explains a unit without connection and reads it again on request', async () => {

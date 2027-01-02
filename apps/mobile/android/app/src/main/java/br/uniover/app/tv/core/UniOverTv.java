@@ -7,6 +7,7 @@ import android.content.pm.PackageManager;
 import android.os.Build;
 import android.os.SystemClock;
 import androidx.core.content.pm.PackageInfoCompat;
+import br.uniover.app.BuildConfig;
 import br.uniover.app.R;
 import br.uniover.app.seal.CodeWindow;
 import br.uniover.app.seal.KeySeal;
@@ -69,6 +70,11 @@ public class UniOverTv extends Plugin implements TvSessions.Events, CodeWindow.O
         TvSessions sessions(UniOverTv plugin);
 
         boolean asksPermission();
+
+        /** Of the build, never of the page: the page comes from the server that the code protects against. */
+        default boolean permissionWithoutCode() {
+            return BuildConfig.TV_PERMISSION_WITHOUT_CODE;
+        }
     }
 
     static Parts parts = new Parts() {
@@ -166,6 +172,7 @@ public class UniOverTv extends Plugin implements TvSessions.Events, CodeWindow.O
                 .put("build", build())
                 .put("families", families)
                 .put("needsPermission", needsPermission())
+                .put("permissionWithoutCode", parts.permissionWithoutCode())
                 .put("commandsToday", counter.count())
         );
     }
@@ -509,6 +516,9 @@ public class UniOverTv extends Plugin implements TvSessions.Events, CodeWindow.O
      * for this delivery. The person types the code of the PC in a window of the app, which the page neither fills nor reads.
      * The window has the name that this phone keeps for the TV. {@code tvId}: the one of the API. The network is not used. A
      * second call cancels the first.
+     *
+     * <p>{@code sameAccount}: the PC is of the account of the person. It only counts in a build that gives up the code, where any
+     * other PC still needs it. The app cannot check what the page says here.
      */
     @PluginMethod
     public void givePermission(PluginCall call) {
@@ -530,7 +540,10 @@ public class UniOverTv extends Plugin implements TvSessions.Events, CodeWindow.O
             reject(call, e.code);
             return;
         }
-        answer(call, sessions.givePermission(call.getString("id"), seal, window), sealed -> new JSObject().put("sealed", sealed));
+        boolean withoutCode = parts.permissionWithoutCode() && Boolean.TRUE.equals(call.getBoolean("sameAccount"));
+        answer(call, sessions.givePermission(call.getString("id"), seal, window, withoutCode), sealed ->
+            new JSObject().put("sealed", sealed)
+        );
     }
 
     @Override

@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://uniover.dev/contracts/agent/messages/tv.power.on.v1.schema.json",
   "title": "tv.power.on.v1",
-  "description": "API para agente: liga a TV a pedido de uma pessoa. Só é enviada a agente que declara a capacidade tv.power.on.v1. O agente lê a energia antes e nunca envia a tecla sem ler que a TV está desligada. O resultado é command.result.v1: ok=true significa que a TV confirmou que ligou; ok=false usa em error.code um destes: already_on (já estava ligada), waking (fora da rede: o sinal de ligar saiu, sem esperar a TV) ou uncertain (energia não lida ou não confirmada); outro código é falha.",
+  "description": "API para agente: liga a TV a pedido de uma pessoa. Só é enviada a agente que declara a capacidade tv.power.on.v1. O agente lê a energia antes e nunca envia a tecla sem ler que a TV está desligada. O resultado é command.result.v1: ok=true significa que a TV confirmou que ligou; ok=false usa em error.code um destes: already_on (já estava ligada), waking (fora da rede: o sinal de ligar saiu, sem esperar a TV) ou uncertain (energia não lida ou não confirmada); tv_not_selected (o 'tvId' é de uma TV que o computador não conhece) ou outro código é falha. 'tvId' (opcional, só para quem declara tv.power.on.target.v1) é o id opaco de tv.discovery.v1 da TV do pedido: se o computador já controlou essa TV e hoje controla outra, o sinal de ligar vai só para ela (waking) e a que ele controla não recebe nada.",
   "type": "object",
   "additionalProperties": false,
   "required": ["v", "id", "type", "source", "target", "ts", "correlationId", "body"],
@@ -15,6 +15,12 @@
     "ts": { "$ref": "../envelope.schema.json#/$defs/timestamp" },
     "correlationId": { "oneOf": [{ "$ref": "../envelope.schema.json#/$defs/uuid" }, { "type": "null" }] },
     "operationId": { "$ref": "../envelope.schema.json#/$defs/operationId" },
-    "body": { "type": "object", "additionalProperties": false, "maxProperties": 0 }
+    "body": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "tvId": { "type": "string", "pattern": "^[0-9a-f]{16}$", "not": { "pattern": "\\n" } }
+      }
+    }
   }
 }

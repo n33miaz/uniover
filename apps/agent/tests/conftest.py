@@ -310,6 +310,7 @@ def no_real_network(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(self_update_module, "install_files_digest", lambda sha, client: None)
     monkeypatch.setattr("uniover_agent.adapters.tv_samsung_volume.ssdp_locations", lambda host: [])
     monkeypatch.setattr(tv_locate, "arp_table", no_arp)
+    monkeypatch.setattr("uniover_agent.composition.tv_parked.arp_table", no_arp)
     # Nenhum teste lista as placas reais do PC (a varredura e a vigia da rede só enxergam o que o
     # teste põe ali): sem isto uma varredura de teste cairia na rede de verdade.
     monkeypatch.setattr(tv_locate, "local_interfaces", lambda: [])

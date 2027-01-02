@@ -24,6 +24,10 @@ export const CLIMATE_BRANDS: readonly ClimateBrand[] = [
 /** The site where LG gives the token, and its labels as they are written there: it has no Portuguese. */
 export const LG_SITE = {
   url: 'https://connect-pat.lgthinq.com',
+  english: 'USA / English',
+  korea: 'Korea',
+  brazil: 'Brazil',
+  login: 'Log in',
   code: 'With a one-time number or QR code',
   newToken: 'Create new token',
   all: 'Select all',

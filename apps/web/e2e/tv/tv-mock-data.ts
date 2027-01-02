@@ -172,6 +172,8 @@ export interface TvMock {
   powerOnOutcome: 'on' | 'already_on' | 'waking' | 'uncertain' | null;
   /** Enquanto houver uma promessa aqui, `POST /power/on` espera por ela (para ver a TV sendo ligada). */
   powerOnGate: Promise<void> | null;
+  /** The same for `POST /power/off`. */
+  powerOffGate: Promise<void> | null;
   /** Os PCs que a conta convidada da sessão pareou (`GET /config/agent`); a TV de cada um sai de `tvs`, se ela a vê. */
   ownPcs: { slug: string; name: string; online: boolean }[];
   /** As TVs que cada computador achou na rede dele, como `GET /tvs/nearby?agent=` devolve (sem entrada: lista vazia). */
@@ -182,7 +184,7 @@ export interface TvMock {
    * O que `POST /permission/request` responde: `asked` (o aviso foi para a TV e, com `grantOnAsk`, o aceite já vale),
    * `unreachable` (a TV não respondeu), `unsupported` (computador antigo) ou `busy` (o aviso já está na TV).
    */
-  permissionAnswer: 'asked' | 'unreachable' | 'unsupported' | 'busy';
+  permissionAnswer: 'asked' | 'unreachable' | 'standby' | 'unsupported' | 'busy';
   /** Com `asked`, a TV passa a reconhecer o UniOver na hora (a pessoa aceitou). */
   grantOnAsk: boolean;
   /**

@@ -164,8 +164,14 @@ class Settings(BaseSettings):
     # Reencontro da TV: depois de tantas buscas caras seguidas sem achá-la, só uma por intervalo.
     tv_locator_empty_searches: int = Field(default=6, ge=1, le=100)
     tv_locator_slow_search_seconds: float = Field(default=1800.0, ge=60, le=86400)
+    # The TVs of `tvs.json` this PC is not driving: one is looked for per interval (0: none is).
+    tv_parked_check_seconds: float = Field(default=600.0, ge=0, le=86400)
     tv_certificate_refusals_needed: int = Field(default=3, ge=1, le=10)
     tv_certificate_refusal_gap_seconds: float = Field(default=30.0, ge=0, le=600)
+    # Samsung: a marked TV rests this long before a person's command tries it once, and after this
+    # many refusals of the TV itself only a request on the phone opens it.
+    tv_permission_rest_seconds: float = Field(default=1800.0, ge=60, le=86400)
+    tv_permission_refusals_needed: int = Field(default=2, ge=1, le=10)
     # ADB: caminho do `adb` (padrão: procura no PATH e no Android SDK), porta e tempo por comando.
     adb_path: str | None = None
     tv_adb_port: int = Field(default=5555, ge=1, le=65535)
@@ -199,7 +205,7 @@ class Settings(BaseSettings):
     update_max_defer_seconds: int = Field(default=10 * 60, ge=0, le=7 * 24 * 3600)
     # Intervalo mínimo entre duas trocas automáticas de versão (0 desliga a espera). "Atualizar
     # Agora", uma atualização que falhou ou voltou e o commit de `update_now` não esperam.
-    update_min_interval_seconds: int = Field(default=24 * 3600, ge=0, le=7 * 24 * 3600)
+    update_min_interval_seconds: int = Field(default=2 * 3600, ge=0, le=7 * 24 * 3600)
     # Passagem sem queda na atualização: o supervisor sobe a versão nova ao lado da atual e a API
     # passa a conexão. DESLIGADA por padrão: sem ela a troca é a de reserva (versão preparada em
     # segundo plano, ponteiro e reinício). Ligada, o agente também declara `agent.handover.v1`. O

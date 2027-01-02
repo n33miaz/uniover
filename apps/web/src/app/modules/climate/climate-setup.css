@@ -46,7 +46,16 @@
   background: var(--a-accent);
 }
 
-.view {
+/* The drawing takes the room the words leave, between these two sizes. */
+app-climate-setup-scene {
+  min-height: 96px;
+  max-height: 290px;
+  flex: 99 1 0;
+  margin-top: var(--space-2);
+}
+
+.view,
+form {
   display: flex;
   flex: 1;
   flex-direction: column;
@@ -58,7 +67,7 @@
 .view p {
   margin: 0;
 }
-.view > p {
+.view > p:not(.ui-notice) {
   color: var(--a-ink2);
   text-align: center;
   text-wrap: balance;
@@ -114,7 +123,7 @@ ol {
 }
 .brands li {
   display: grid;
-  min-height: 56px;
+  min-height: 48px;
   place-items: center;
   border: 1.5px dashed var(--a-line);
   border-radius: var(--radius);
@@ -156,6 +165,29 @@ summary {
   cursor: pointer;
 }
 
+.line {
+  display: flex;
+  gap: var(--space-2);
+}
+.line .ui-input {
+  min-width: 0;
+  flex: 1;
+}
+.found li {
+  display: flex;
+  min-height: 56px;
+  align-items: center;
+  gap: var(--space-3);
+  padding: 0 var(--space-4);
+  border-radius: var(--radius-lg);
+  background: var(--a-accent-soft);
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+.found app-climate-icon {
+  color: var(--a-accent-ink);
+}
+
 .foot {
   display: flex;
   flex-direction: column;
@@ -178,6 +210,34 @@ summary {
   font-weight: 600;
   text-decoration: none;
   cursor: pointer;
+}
+
+/* A wide window: the drawing on the left, the words on the right. */
+@media (min-width: 900px) {
+  :host {
+    display: grid;
+    max-width: none;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-rows: auto 1fr;
+    column-gap: var(--space-6);
+  }
+  .bar {
+    grid-column: 1 / -1;
+  }
+  app-climate-setup-scene {
+    max-height: 380px;
+    align-self: center;
+    height: 100%;
+  }
+  .view {
+    align-self: center;
+  }
+  form {
+    flex: none;
+  }
+  .foot {
+    margin-top: 0;
+  }
 }
 
 @media (prefers-reduced-motion: no-preference) {

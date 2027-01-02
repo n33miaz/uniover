@@ -55,6 +55,14 @@ public interface TvFamily {
     }
 
     /**
+     * Asked after an opening that ended in {@link TvError#NOT_PAIRED}: whether another device answers at the stored address.
+     * {@code false} when nobody answers, when the device cannot be told from this TV, and when the TV must be left alone.
+     */
+    default boolean isAnotherAt(PairedTv tv, TimeLeft left) {
+        return false;
+    }
+
+    /**
      * Whether the device at this address proves that it is this TV, by what its pairing or first session taught. It gets no
      * token and no key, and it never asks anything on its screen.
      */

@@ -7,6 +7,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from uniover_agent.adapters.installation import installation_base, migrate_layout
+from uniover_agent.adapters.maintenance_signals import RuntimeFlagSignals
 from uniover_agent.adapters.self_update import (
     DISK_RESUME_BYTES,
     TV_IDLE_SECONDS,
@@ -28,6 +29,7 @@ from uniover_agent.care_setup import (
     build_checks,
     build_diagnostics,
     describe_problems,
+    is_supervised,
 )
 from uniover_agent.composition.connection import log_file_path
 from uniover_agent.composition.system import EXIT_FAILURE, EXIT_OK
@@ -136,7 +138,22 @@ def _update_locked(
     if kit is not None:
         _note_update_outcome(kit, result)
     print(result.message)
+    if apply and result.updated and not is_supervised():
+        _ask_for_the_restart()
     return EXIT_OK
+
+
+def _ask_for_the_restart() -> None:
+    """After an `--apply` by hand the old process would serve until someone restarted it.
+
+    The supervisor restarts the agent by itself after the `--apply` it runs."""
+    try:
+        RuntimeFlagSignals().request_restart()
+    except OSError as exc:
+        _log.warning("não consegui pedir o reinício (%s)", type(exc).__name__)
+        print("O agente antigo ainda está rodando; reinicie com `uniover-agent restart`.")
+        return
+    print("O agente reinicia na versão nova em alguns segundos.")
 
 
 def _update_limits(settings: Settings | None) -> dict[str, Any]:

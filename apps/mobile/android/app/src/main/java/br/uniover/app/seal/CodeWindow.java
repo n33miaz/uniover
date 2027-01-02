@@ -18,6 +18,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Consumer;
 import java.util.function.Supplier;
 
 /**
@@ -112,6 +113,19 @@ public final class CodeWindow {
          * is given, never a text of the page.
          */
         public void ask(KeySeal seal, String name) throws TvError {
+            hear(seal, activity -> open(activity, seal, name));
+        }
+
+        /**
+         * The same refusals of {@link #ask}, and no window: nothing proves whose key {@code seal} has. Only for a build that gives up
+         * the code.
+         */
+        public void skip(KeySeal seal) throws TvError {
+            hear(seal, activity -> end.complete(null));
+        }
+
+        /** {@code question} runs on the main thread, on a screen that can show it, and has to end the request. */
+        private void hear(KeySeal seal, Consumer<AppCompatActivity> question) throws TvError {
             AppCompatActivity activity = screen.get();
             if (activity == null) {
                 throw new TvError(TvError.HIDDEN);
@@ -125,7 +139,7 @@ public final class CodeWindow {
                 } else if (!canShow(activity)) {
                     end.complete(TvError.HIDDEN);
                 } else if (!end.isDone()) {
-                    open(activity, seal, name);
+                    question.accept(activity);
                 }
             });
             String refusal = end.join();

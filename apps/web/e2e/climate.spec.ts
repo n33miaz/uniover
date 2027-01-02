@@ -416,6 +416,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
   }) => {
     await page.emulateMedia({ colorScheme });
     await open(page);
+    const ring = new Set<string>();
     for (const mode of ['Quente', 'Seco', 'Auto', 'Vento', 'Frio']) {
       const choice = page.locator('.modes').getByRole('button', { name: mode });
       await choice.click();
@@ -431,8 +432,12 @@ for (const colorScheme of ['light', 'dark'] as const) {
         return colors;
       });
       expect(fill).toBe(accent);
+      const arc = page.locator('.arc').first();
+      ring.add(await arc.evaluate((element) => getComputedStyle(element).stroke));
       await expectNoA11yViolations(page);
     }
+    // The ring has a colour for each of them.
+    expect(ring.size).toBe(5);
 
     for (const viewport of [
       { width: 360, height: 640 },
@@ -447,29 +452,59 @@ for (const colorScheme of ['light', 'dark'] as const) {
   });
 
   test(`the way to connect is readable, ${colorScheme}`, async ({ page }) => {
+    // Six steps, each at three sizes.
+    test.slow();
     climate.connection = 'none';
-    climate.units = [];
-    await page.emulateMedia({ colorScheme });
-    await page.setViewportSize({ width: 360, height: 640 });
+    // The drawings never stop by themselves: with reduced motion each one shows its end.
+    await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' });
     await page.goto('/ar');
-    const token = page.getByLabel('Token');
-    await expect(token).toHaveAttribute('type', 'password');
+    const title = (name: string) => page.getByRole('heading', { level: 2, name });
+    await expect(title('Qual É a Marca?')).toBeVisible();
     await uncovered(page);
-    await expectNoHorizontalScroll(page);
-    await expectNoA11yViolations(page);
+    const check = async () => {
+      for (const [width, height] of [
+        [360, 640],
+        [768, 1024],
+        [1280, 800],
+      ]) {
+        await page.setViewportSize({ width, height });
+        await settle(page);
+        await expectNoHorizontalScroll(page);
+        expect(await smallTargets(page)).toEqual([]);
+        await expectNoA11yViolations(page);
+        const lines = await page
+          .locator('.step-title')
+          .evaluate((node) => node.clientHeight / parseFloat(getComputedStyle(node).lineHeight));
+        expect(lines).toBeLessThan(1.5);
+      }
+    };
+    await check();
+    for (const [button, next] of [
+      ['LG', 'Deixe o Ar no App da LG'],
+      ['Continuar', 'Entre no Site da LG'],
+      ['Já Entrei', 'Crie um Token'],
+      ['Continuar', 'Cole o Token'],
+    ]) {
+      await page.getByRole('button', { name: button, exact: true }).click();
+      await expect(title(next)).toBeFocused();
+      await check();
+    }
 
+    const token = page.getByLabel('Token', { exact: true });
+    await expect(token).toHaveAttribute('type', 'password');
     await token.fill('synthetic-token');
     await page.getByRole('button', { name: 'Conectar' }).click();
-    await expect(page.getByRole('heading', { name: 'Nenhum Ar Encontrado' })).toBeVisible();
-    await settle(page);
-    await expectNoA11yViolations(page);
+    await expect(title('Ar Conectado')).toBeFocused();
+    await check();
     expect(commands()).toEqual([
-      { method: 'PUT', path: 'connection', body: { token: 'synthetic-token', country: 'BR' } },
+      { method: 'PUT', path: 'connection', body: { token: 'synthetic-token' } },
     ]);
     const kept = await page.evaluate(() =>
-      JSON.stringify([{ ...localStorage }, { ...sessionStorage }]),
+      JSON.stringify([{ ...localStorage }, { ...sessionStorage }, location.href]),
     );
     expect(kept).not.toContain('synthetic-token');
+    await page.getByRole('button', { name: 'Abrir o Controle' }).click();
+    await expect(dial(page)).toBeVisible();
   });
 }
 
@@ -674,6 +709,20 @@ test('a change of mode moves only what the screen composes, and then all is stil
   await expect(page.getByText('Confirmado pelo ar')).toBeVisible();
   await settle(page);
   const allowed = /(opacity|transform|translate|scale|filter|fx-pop|fade-in|fade-out)$/;
-  expect((await read()).starts.filter((start) => !allowed.test(start))).toEqual([]);
+  // And the colour of the ring, which is one value.
+  const painted = async () => (await read()).starts.filter((start) => !allowed.test(start));
+  expect(await painted()).toEqual(['ring --mood']);
+  expect(await stillMoving(page)).toEqual([]);
+
+  // To sleep, its light leaves with the colour.
+  await page.getByRole('button', { name: 'Desligar Sala' }).click();
+  await page.getByRole('button', { name: 'Desligar', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Ligar Sala' })).toBeVisible();
+  await settle(page);
+  const lit = page
+    .locator('.ring')
+    .evaluate((ring) => getComputedStyle(ring).getPropertyValue('--lit'));
+  expect(await lit).toBe('0');
+  expect(await painted()).toContain('ring --lit');
   expect(await stillMoving(page)).toEqual([]);
 });

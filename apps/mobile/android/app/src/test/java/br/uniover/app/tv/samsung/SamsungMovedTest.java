@@ -144,6 +144,11 @@ public class SamsungMovedTest {
             }
 
             @Override
+            public boolean isAnotherAt(PairedTv tv, TimeLeft left) {
+                return family.isAnotherAt(tv, left);
+            }
+
+            @Override
             public boolean proves(PairedTv tv, InetAddress address, TimeLeft left) {
                 return family.proves(tv, address, left);
             }
@@ -230,6 +235,14 @@ public class SamsungMovedTest {
         assertEquals(TvError.UNREACHABLE, wake());
         assertEquals(1, bench.openings());
         assertEquals(0, searches.get());
+    }
+
+    @Test
+    public void onlyAnotherSamsungAtItsAddressIsAnother() throws Exception {
+        PairedTv here = here();
+        assertFalse(family.isAnotherAt(here, TimeLeft.NO_LIMIT));
+        assertFalse("nobody answers", family.isAnotherAt(bench.tvs.get(TV), TimeLeft.NO_LIMIT));
+        assertTrue(family.isAnotherAt(here.with(SamsungFamily.DEVICE, "another-device"), TimeLeft.NO_LIMIT));
     }
 
     @Test

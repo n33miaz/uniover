@@ -72,6 +72,14 @@ const PHASES: readonly [string, string, (page: Page) => Promise<void>][] = [
     },
   ],
   [
+    'standby',
+    'A TV Está Desligada',
+    async (page) => {
+      tv.permissionAnswer = 'standby';
+      await ask(page);
+    },
+  ],
+  [
     'unsupported',
     'Pedido Indisponível',
     async (page) => {

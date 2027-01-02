@@ -35,7 +35,16 @@ from uniover_agent.ports import (
     is_user_initiated,
 )
 
-from .support import AGENT_ID, ANDROID_KEYS, TOKEN, FakeApi, dump, envelope, read_until
+from .support import (
+    AGENT_ID,
+    ANDROID_KEYS,
+    TOKEN,
+    UNLISTED_KEYS,
+    FakeApi,
+    dump,
+    envelope,
+    read_until,
+)
 from .support_adb import LAUNCHER_QUERY, LEANBACK_QUERY, NO_ACTIVITIES, FakeAdbRunner, ok
 from .test_tv_composition import TV_HOST, make_tv, pair_fake_tv
 
@@ -92,8 +101,8 @@ def test_adb_is_wired_with_one_line_and_the_text_handler_is_not_replaced(
     assert len(setup.prepare) == 2  # o ADB e o TV Livre
     assert len(setup.after_hello) == 1
     # Tempos das teclas, relógio do laço, anunciante, temporizador da limpeza, laço do modo foco
-    # e o vencimento das concessões da tela de espera.
-    assert len(setup.background) == 6
+    # e o vencimento das concessões da tela de espera. The last one follows the other known TVs.
+    assert len(setup.background) == 7
     # A capacidade só vem depois do teste de conexão (passo de preparação).
     assert setup.capabilities == [
         "tv.remote",
@@ -350,8 +359,8 @@ async def test_run_serves_apps_launch_and_typing_through_the_adb(
         "agent.diagnostics.v1",
         "tv.remote",
         "tv.kind.android",
-        # These two wait for the API to list them in `features`.
-        *[key for key in ANDROID_KEYS if key not in {"tv.select.v1", "tv.target.v1"}],
+        # These wait for the API to list them in `features`.
+        *[key for key in ANDROID_KEYS if key not in UNLISTED_KEYS],
         "tv.adb",
         "tv.presence.v1",
         "tv.settings.open.v1",
