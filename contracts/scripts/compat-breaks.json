@@ -1,1 +1,7 @@
-[]
+[
+  {
+    "break": "answer FamilyTime.timeZone: type changed from string to null, string",
+    "reason": "The zone of a member is left out when no device is shared. The page of 0.93.0 then uses the date of the device.",
+    "since": "0.93.1"
+  }
+]
