@@ -235,9 +235,11 @@ public class KeySealTest {
 
     @Test
     public void refusesAnIdInAnotherForm() throws Exception {
-        for (String agent : new String[] { null, "", "agent:pc-casa", "PC-casa", "-pc", "pc\ncasa", "pc-casa\n" }) {
+        for (String agent : new String[] { null, "", "agent:pc-casa", "PC-casa", "-pc", "pc\ncasa", "pc-casa\n", "a".repeat(41) }) {
             refused(1, agent);
         }
+        JSONArray longest = vector(0).getJSONArray("values").put(1, "a".repeat(40));
+        assertEquals(longest.getString(3), seal(longest).delivery());
         for (String tv : new String[] { null, "", "short-1", "a".repeat(65), "sala de estar", "sala\ntv-0001", "sala-tv-01\n" }) {
             refused(2, tv);
         }

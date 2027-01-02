@@ -192,7 +192,9 @@ from the values of the call (`seal.KeySeal`). The page gets neither.
   (not a Samsung), `not_paired` (the TV does not accept this phone now), `no_identity` (the TV did not tell its id yet: the next
   session stores it) and `hidden`.
 - **What stays in the window.** It is not in screenshots, recordings or the list of recent apps, and what is typed cannot be
-  copied. The arguments of the call are not in the log of Capacitor, even with it on (`QuietCalls`).
+  copied, is not saved and is cleared when the window closes. The arguments of the call are not in the log of Capacitor, even
+  with it on. `QuietCalls` lists every method that takes a key, a password, a code or what a person types, and its test fails
+  for a method that nobody classified.
 
 ### ADB, a helper of the paired Android TV
 
@@ -366,6 +368,12 @@ project at the maker of the platform, with which the app fetches the key.
   `uncertain`, and nothing sends it again. A robot that does not answer the reading, or that has another key, gets no
   command; its announcement is looked for once, because its address may have changed.
 - **On the device.** The robots and their keys are in an encrypted file, as the paired TVs.
+- **The key for a PC.** `giveKey` is `givePermission` of the TV with the key of a robot: the same window, five tries for each
+  delivery, 5 minutes, and the same ends in `cancelled`. It answers `{ sealed }`, with the key, the device id, the product, the
+  version and the address, all of them already stored. The window shows the name that this phone keeps for the robot. When the
+  code is right the robot is read again: `unknown_unit` if it was forgotten, `not_paired` if its name or device id is another. A
+  new address or key is the same robot. Before the window: `invalid`, `unknown_unit`, `not_known`, `not_paired` (a part of what
+  is sealed is not stored) and `hidden`.
 
 | Method | What it does |
 |---|---|
@@ -376,6 +384,7 @@ project at the maker of the platform, with which the app fetches the key.
 | `connectByProject` | As `connect`, with `accessId`, `accessSecret` and `region` in the place of the `key`: `us` (Western America), `us-e` (Eastern America), `eu` (Central Europe), `eu-w` (Western Europe), `in`, `sg`, `cn`. Since `version` 2 |
 | `state` | Reads a robot: `controls` |
 | `command` | Sends one `control` with its `value`; answers as `state`, with what the robot says after it |
+| `giveKey` | Seals the key of the robot `id` to one PC, by `robotId`, `agentId`, `transferId` and `publicKey`: `sealed`. Since `version` 3 |
 | `accountHash` | The `hash` of a robot in an `account`, as for a TV |
 | `forget` | Removes the robot and its key from this phone |
 

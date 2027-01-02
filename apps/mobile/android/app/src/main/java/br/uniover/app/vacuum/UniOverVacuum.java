@@ -6,6 +6,7 @@ import android.os.SystemClock;
 import br.uniover.app.R;
 import br.uniover.app.seal.CodeWindow;
 import br.uniover.app.seal.KeySeal;
+import br.uniover.app.seal.WrongCodes;
 import br.uniover.app.tv.core.AddressRules;
 import br.uniover.app.tv.core.AndroidNetwork;
 import br.uniover.app.tv.core.KeystoreVault;
@@ -35,7 +36,7 @@ import org.json.JSONObject;
     name = UniOverVacuum.NAME,
     permissions = @Permission(alias = UnitsPlugin.LOCAL_NETWORK, strings = { LocalWake.PERMISSION })
 )
-public class UniOverVacuum extends UnitsPlugin<VacuumUnits> {
+public class UniOverVacuum extends UnitsPlugin<VacuumUnits> implements CodeWindow.Owner {
 
     static final String NAME = "UniOverVacuum";
     /** Goes up when the page needs to know that a method changed. */
@@ -79,15 +80,22 @@ public class UniOverVacuum extends UnitsPlugin<VacuumUnits> {
         return lock::release;
     }
 
+    /** Of the whole run of the app: another activity goes on with the same count. */
+    static WrongCodes wrongCodes = new WrongCodes(SystemClock::elapsedRealtime);
+
     private final CodeWindow codeWindow = new CodeWindow(
         this::getActivity,
         new CodeWindow.Words(
             R.string.vacuum_key_title,
             R.string.vacuum_key_code,
+            R.string.vacuum_key_unnamed,
             R.string.tv_access_wrong,
             R.string.tv_access_cancel,
             R.string.tv_access_confirm
-        )
+        ),
+        new VacuumLimits().keyMs,
+        wrongCodes,
+        this::execute
     );
 
     @Override
@@ -166,17 +174,19 @@ public class UniOverVacuum extends UnitsPlugin<VacuumUnits> {
 
     /**
      * Seals the key of the robot {@code id} to one PC: {@code sealed}, which only that PC opens, and only for this delivery. The
-     * person types the code of the PC in a window of the app, which the page neither fills nor reads. {@code robotId}: the one of
-     * the API. The network is not used. A second call cancels the first.
+     * person types the code of the PC in a window of the app, which the page neither fills nor reads. The window has the name that
+     * this phone keeps for the robot. {@code robotId}: the one of the API. The network is not used. A second call cancels the
+     * first.
      */
     @PluginMethod
     public void giveKey(PluginCall call) {
         if (refused(call)) {
             return;
         }
-        CodeWindow.Request window = codeWindow.next();
+        CodeWindow.Request window;
         KeySeal seal;
         try {
+            window = codeWindow.next();
             seal = new KeySeal(
                 KEY,
                 call.getString("agentId"),
@@ -226,14 +236,25 @@ public class UniOverVacuum extends UnitsPlugin<VacuumUnits> {
     // --- life of the page and of the app ------------------------------------------------------------
 
     @Override
+    public CodeWindow codeWindow() {
+        return codeWindow;
+    }
+
+    @Override
     public void removeAllListeners() {
         super.removeAllListeners();
-        codeWindow.cancel();
+        codeWindow.leaveScreen();
     }
 
     @Override
     protected void handleOnStop() {
         super.handleOnStop();
         codeWindow.cancel();
+    }
+
+    @Override
+    protected void handleOnDestroy() {
+        codeWindow.cancel();
+        super.handleOnDestroy();
     }
 }

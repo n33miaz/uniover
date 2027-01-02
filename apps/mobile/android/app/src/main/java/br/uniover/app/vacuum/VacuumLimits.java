@@ -17,6 +17,8 @@ public final class VacuumLimits extends UnitLimits {
     public int cloudMs = 10_000;
     /** Far above what the cloud says of one device. */
     public int cloudBytes = 64 * 1024;
+    /** How long giving the key of a robot to a PC may take in all: the life of a delivery on the PC. */
+    public long keyMs = 5 * 60_000;
 
     public VacuumLimits() {
         // Lamps and plugs of the same platform are found too.
