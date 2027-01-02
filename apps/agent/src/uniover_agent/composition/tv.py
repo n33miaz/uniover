@@ -150,6 +150,7 @@ from uniover_agent.core import (
 )
 from uniover_agent.core.handle_command import Handler
 from uniover_agent.core.loop_progress import LoopProgress
+from uniover_agent.core.tv.access import PhonePermission
 from uniover_agent.core.tv.adb_permission import AdbFailures, AdbPermissionTracker
 from uniover_agent.core.tv.failure_cause import name_other_network
 from uniover_agent.core.tv.handlers import POWER_ON_CAPABILITY
@@ -554,6 +555,13 @@ def build_samsung_tv(  # noqa: PLR0913, PLR0915, PLR0917 - idem `build_tv`
         if inputs is not None:
             inputs.use(client_name, pin)
 
+    def use_phone(given: PhonePermission) -> None:
+        access.mine = False
+        given_pin = SamsungPin(given.certificate)
+        if inputs is not None:
+            inputs.use(given.name, given_pin)
+        remote.use_phone(given.token, given.name, given_pin)
+
     def remember_permission(needed: bool) -> None:
         if phone.in_use:
             if needed:
@@ -598,7 +606,7 @@ def build_samsung_tv(  # noqa: PLR0913, PLR0915, PLR0917 - idem `build_tv`
     manager.subscribe(announcer.on_state)
     manager.subscribe(apps.icons.on_state)
     permission = TvPermission(remote, manager, transport, envelopes, leases=leases)
-    phone.connect(remote, manager, permission, use_own)
+    phone.connect(remote, manager, permission, use_own, use_phone)
     reopening: set[asyncio.Task[None]] = set()
 
     def reopen_when_granted(needed: bool) -> None:
