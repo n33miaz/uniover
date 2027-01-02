@@ -142,7 +142,7 @@ export class AuthService {
     };
     const onOnline = () => {
       void this.finishSignOut();
-      this.timers.renewIfWaiting();
+      this.renewOnReturn();
     };
     // O servidor voltou a responder a alguém: a renovação que esperava a próxima pausa sai já.
     const connectivity = this.injector.get(ConnectivityService);
@@ -151,7 +151,7 @@ export class AuthService {
       const ok = (connectivity.serverState?.() ?? 'ok') === 'ok';
       const back = ok && !answering;
       answering = ok;
-      if (back) untracked(() => this.timers.renewIfWaiting());
+      if (back) untracked(() => this.renewOnReturn());
     });
     this.doc.addEventListener('visibilitychange', onForeground);
     this.win?.addEventListener('pageshow', onPageShow);
@@ -291,6 +291,21 @@ export class AuthService {
     return 'unavailable';
   }
 
+  /**
+   * A rede ou o servidor voltou: tenta já a renovação que esperava. A que está em voo pode ter saído antes da volta;
+   * se ela ficar sem resposta, vai outra, em vez de o sinal se perder até o fim da próxima pausa.
+   */
+  private renewOnReturn(): void {
+    const inFlight = this.renewing;
+    if (!inFlight) {
+      this.timers.renewIfWaiting();
+      return;
+    }
+    void inFlight.then((outcome) => {
+      if (outcome === 'unavailable') this.timers.renewIfWaiting();
+    });
+  }
+
   /** A renovação em voo, ou uma nova: quem só a dispara, sem esperar por ela, vem direto aqui. */
   private sharedRenewal(): Promise<RenewOutcome> {
     this.renewing ??= this.renewUnderLock().finally(() => {
@@ -339,7 +354,8 @@ export class AuthService {
         // Sem o diálogo (pedaço que não carregou: sem rede ou cache antigo) a confirmação fica indisponível: sobe o 403 original.
         const stepUp = await this.loadStepUp();
         const { action, target } = problem;
-        if (!stepUp || !(await (target ? stepUp.confirm(action, target) : stepUp.confirm(action)))) throw error;
+        if (!stepUp || !(await (target ? stepUp.confirm(action, target) : stepUp.confirm(action))))
+          throw error;
         return final(call(await this.validToken()));
       }
       this.noteDenied(error, options);

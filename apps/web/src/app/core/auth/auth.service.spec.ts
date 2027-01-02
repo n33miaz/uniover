@@ -72,6 +72,25 @@ describe('AuthService', () => {
       await vi.advanceTimersByTimeAsync(0);
       expect(service().status()).toBe('authenticated');
     });
+
+    it('tries again when the device comes back online while a renewal is still unanswered', async () => {
+      api.refresh.mockRejectedValueOnce(networkProblem());
+      await service().init();
+      let fail!: (error: unknown) => void;
+      api.refresh.mockReturnValueOnce(
+        new Promise<TokenResponse>((_resolve, reject) => (fail = reject)),
+      );
+      window.dispatchEvent(new Event('online'));
+      await vi.advanceTimersByTimeAsync(0);
+      expect(api.refresh).toHaveBeenCalledTimes(2);
+
+      // The network returns before the request sent without it has failed.
+      api.refresh.mockResolvedValue(tokens('jwt'));
+      window.dispatchEvent(new Event('online'));
+      fail(networkProblem());
+      await vi.advanceTimersByTimeAsync(0);
+      expect(service().status()).toBe('authenticated');
+    });
   });
 
   describe('paused guest', () => {
