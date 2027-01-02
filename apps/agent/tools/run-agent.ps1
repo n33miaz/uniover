@@ -417,7 +417,14 @@ function Get-FreeMegabytes {
     # chamada (o limite fixo por variavel nao deixa simular o espaco que volta).
     $override = [Environment]::GetEnvironmentVariable('UNIOVER_SUPERVISOR_TEST_FREE_MB_FILE')
     if ($override) {
-        try { return [int64]([System.IO.File]::ReadAllText($override).Trim()) } catch { }
+        # Outro processo (antivirus, o proprio teste regravando) pode segurar o arquivo por um instante, ou ele pode estar vazio:
+        # vale o ultimo numero lido, nunca o disco de verdade, que diria que ha espaco no meio de um disco cheio simulado.
+        for ($try = 0; $try -lt 10; $try++) {
+            $text = (Read-Shared $override).Trim()
+            if ($text -match '^\d+$') { $script:testFreeMb = [int64]$text; break }
+            Start-Sleep -Milliseconds 50
+        }
+        if ($null -ne $script:testFreeMb) { return $script:testFreeMb }
     }
     try {
         $root = [System.IO.Path]::GetPathRoot($base)
