@@ -35,6 +35,9 @@ describe('TvPage, a TV through its PC', () => {
   let state: object;
   let opened: string[];
   let streams: string[];
+  /** The TVs asked to turn on, and what the PC answers. */
+  let poweredOn: (string | null)[];
+  let outcome: string;
   let plugin: FakeTvPlugin | null;
   let fixture: ReturnType<typeof TestBed.createComponent<TvPage>>;
   let root: HTMLElement;
@@ -45,6 +48,10 @@ describe('TvPage, a TV through its PC', () => {
       opened.push(path);
       onOpen();
       return of(new HttpResponse({ status: 200, body: answer }));
+    }
+    if (path === '/power/on') {
+      poweredOn.push(request.params.get('tvId'));
+      return of(new HttpResponse({ status: 200, body: { ok: true, latencyMs: 1, outcome } }));
     }
     const body =
       path === '/tvs'
@@ -94,6 +101,7 @@ describe('TvPage, a TV through its PC', () => {
     Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true });
     onOpen = () => undefined;
     [opened, streams, plugin, state] = [[], [], null, HOT];
+    [poweredOn, outcome] = [[], 'waking'];
     TestBed.configureTestingModule({
       providers: [
         provideRouter([]),
@@ -174,14 +182,52 @@ describe('TvPage, a TV through its PC', () => {
     expect(text('app-tv-pc-search p')).toContain('O PC Notebook não encontrou esta TV agora.');
   });
 
-  it('tells who is not the owner where the PC is, with nothing to tap', async () => {
+  it('tells who is not the owner where the PC is, with only the TV to turn on', async () => {
     items = [dto('Sala', { ...LOST, away: true, isOwner: false }), dto('Quarto')];
     await open('Sala');
     expect(text('h2')).toBe('PC em outra TV');
     expect(text('section p')).toBe('O PC desta TV está em outra TV agora.');
     expect(root.querySelector('app-tv-pc-search')).toBeNull();
-    expect(root.querySelector('section button, section a')).toBeNull();
+    expect(root.querySelectorAll('section button, section a')).toHaveLength(1);
+    expect(button('Ligar a TV')).toBeDefined();
     expect(opened).toEqual([]);
+  });
+
+  it('turns on a TV whose PC is on another one, spinning until the PC tells', async () => {
+    items = [dto('Sala', { ...LOST, away: true, kind: 'samsung' }), dto('Quarto')];
+    answer = { status: 'not_found', tvId: null, pc: 'Notebook', inUseTv: null };
+    await open('Sala');
+    expect(poweredOn).toEqual([]);
+
+    button('Ligar a TV')!.click();
+    await settle();
+    expect(poweredOn).toEqual(['Sala']);
+    const waiting = button('Ligando a TV')!;
+    expect(waiting.querySelector('.ui-spinner')).not.toBeNull();
+    expect(waiting.getAttribute('aria-disabled')).toBe('true');
+    waiting.click();
+    await settle();
+    expect(poweredOn).toEqual(['Sala']);
+
+    outcome = 'already_on';
+    await settle(30_000);
+    expect(poweredOn).toEqual(['Sala', 'Sala']);
+    expect(text('section.empty')).toContain('TV ligada');
+    expect(button('Ligando a TV')).toBeUndefined();
+  });
+
+  it('offers nothing to turn on to who may only see the TV', async () => {
+    TestBed.inject(SessionState).setUser({
+      id: '1',
+      email: 'a@example.com',
+      displayName: 'A',
+      role: 'guest',
+      permissions: ['module:tv'],
+    });
+    items = [dto('Sala', { ...LOST, away: true, isOwner: false }), dto('Quarto')];
+    await open('Sala');
+    expect(text('h2')).toBe('PC em outra TV');
+    expect(root.querySelector('section button')).toBeNull();
   });
 
   it('sends nothing from a phone that reaches the TV', async () => {

@@ -59,7 +59,8 @@ import { AppsModal } from './ui/apps-modal';
 import type { AddPc } from './data/tv-add-api';
 import { TvShortcut, TvSummary, shortcutLabel } from './data/tv-types';
 import { PcOffPress } from './input/pc-off-press';
-import { powerWaitText, stripText } from './data/tv-status';
+import { TvRetry } from './data/tv-retry';
+import { powerWaitText, stripText, turnOnText } from './data/tv-status';
 import { HardwareVolumeChoice } from '../../shared/input/hardware-volume';
 import { ScreenWakeLock } from '../../shared/input/screen-wake-lock';
 import { AdminMark } from '../../shared/ui/admin-mark';
@@ -312,6 +313,16 @@ export class TvPage {
   protected readonly sleepOnly = this.header.sleepOnly;
   protected readonly turnsOn = this.header.turnsOn;
   protected readonly expectedPower = this.header.expected;
+  /** The PC of this TV is on another one, and can turn it on from there: not once it is on its way back. */
+  protected readonly parkedTurnsOn = computed(
+    () =>
+      this.store.selectedTv()?.away === true &&
+      !this.pcOpen.returning() &&
+      (this.turnsOn() || this.expectedPower() === 'on'),
+  );
+  protected readonly tries = inject(TvRetry);
+  protected readonly turnOnLabel = turnOnText();
+  protected readonly turningOnLabel = powerWaitText('on');
   protected readonly tvGray = this.header.tvGray;
   protected readonly tvOffDim = inject(TV_CONFIG).tvOffDim;
   protected readonly powerShown = this.header.powerShown;

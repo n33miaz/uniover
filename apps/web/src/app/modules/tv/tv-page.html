@@ -202,6 +202,28 @@
           <app-tv-get-app />
         }
       }
+      @if (parkedTurnsOn()) {
+        <!-- The PC that left this TV turns it on. What failed opens the help sheet; only the good news is here. -->
+        @if (store.notice(); as notice) {
+          @if (notice.kind === 'info') {
+            <p>{{ notice.text }}</p>
+          }
+        }
+        <button
+          type="button"
+          class="ui-btn"
+          [class.primary]="way !== 'pair'"
+          [class.secondary]="way === 'pair'"
+          appPressFx="power"
+          [attr.aria-disabled]="expectedPower() ? true : null"
+          (click)="tries.press()"
+        >
+          @if (expectedPower()) {
+            <span class="ui-spinner" aria-hidden="true"></span>
+          }
+          {{ expectedPower() ? turningOnLabel : turnOnLabel }}
+        </button>
+      }
     </section>
     @if (way === 'elsewhere' && canAdd() && store.selectedTv(); as tv) {
       <!-- A second way, besides the phone: the PC of the TV or, without one, the PCs that are on look for it by themselves. -->
