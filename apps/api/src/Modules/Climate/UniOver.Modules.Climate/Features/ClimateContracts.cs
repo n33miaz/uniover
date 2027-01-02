@@ -100,7 +100,8 @@ public sealed record ClimateControlResponse(
                 var limits = range.For(state.Mode) ?? range.ByMode.Values.First();
                 return control with { Kind = "range", Min = limits.Min, Max = limits.Max, Step = limits.Step };
             case TimerAbility timer:
-                return control with { Kind = "timer", Max = timer.Max };
+                // A step is only told when it is not one minute.
+                return control with { Kind = "timer", Max = timer.Max, Step = timer.HasMinutes ? null : 60 };
             default:
                 return control;
         }
