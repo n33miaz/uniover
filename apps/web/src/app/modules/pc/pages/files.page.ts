@@ -76,7 +76,7 @@ type Sheet =
       (change)="picked(picker)"
     />
     @if (closedText(); as text) {
-      <p class="ui-notice">{{ text }}</p>
+      <p #why class="ui-notice" tabindex="-1">{{ text }}</p>
     } @else {
       <div class="top">
         <nav aria-label="Caminho da pasta" i18n-aria-label="@@pc.files.trail.label">
@@ -194,9 +194,8 @@ type Sheet =
           </div>
         </app-loading-frame>
       }
-
     }
-    <app-pc-files-access />
+    <app-pc-files-access (focusLeft)="focusPage()" />
     @if (!closedText()) {
       <app-pc-files-bar (renaming)="renameSelected()" />
 
@@ -328,6 +327,7 @@ export class FilesPage {
   private readonly list = viewChild(PcFilesList);
   private readonly current = viewChild<ElementRef<HTMLElement>>('here');
   private readonly way = viewChild<ElementRef<HTMLElement>>('way');
+  private readonly why = viewChild<ElementRef<HTMLElement>>('why');
   private readonly nameSheet = viewChild<PcFilesNameSheet>('name');
   /** The file whose actions are on show: its sheet closes before the action begins. */
   private acting: PcPlaceRow | null = null;
@@ -440,6 +440,11 @@ export class FilesPage {
     }
   }
 
+  /** Where the person is, or why there is nothing here. */
+  protected focusPage(): void {
+    (this.current() ?? this.why())?.nativeElement.focus();
+  }
+
   // ---- the list ----------------------------------------------------------------------------------
 
   protected tap(row: PcPlaceRow): void {
@@ -503,7 +508,8 @@ export class FilesPage {
     const chosen = Array.from(picker.files ?? []);
     // The same file can be picked again.
     picker.value = '';
-    if (chosen.length === 0) return;
+    // Sending may have closed while the picker of the system was open: the page already tells why.
+    if (chosen.length === 0 || this.closedText() !== null) return;
     tick();
     this.manager.send(chosen);
   }
