@@ -23,7 +23,8 @@ import type { HomeCardControls } from './home-card-controls';
 import type { HomeCardState } from './home-card-state';
 import { HomeGlyph } from './home-glyph';
 import { HomeLight } from './home-light';
-import { drawnAt, slideFrom, stopSlide } from './home-slide';
+import { type DeckPose, poseAt, stopsOf } from './home-deck-pose';
+import { drawnAt, slideFrom, slideThrough, stopSlide } from './home-slide';
 import { HomeSoonBadge } from './home-soon-badge';
 import { ModuleAppIcon } from './module-app-icon';
 
@@ -68,6 +69,8 @@ interface Swipe {
   readonly y: number;
   /** How far from its place the track was when the finger came: it may have been sliding. */
   readonly offset: number;
+  /** From one card to the next, in px. */
+  readonly stride: number;
   moved: boolean;
   last: { x: number; at: number; speed: number };
 }
@@ -78,9 +81,16 @@ interface Swipe {
  */
 export const OWN_GESTURES = 'dialog, input, textarea, select, [contenteditable]';
 
+const poseOfCard = ({ scale, opacity }: DeckPose) => ({ scale: `${scale}`, opacity: `${opacity}` });
+const poseOfIcon = ({ shift, tilt }: DeckPose) => ({
+  translate: `${shift}px 0`,
+  rotate: `${tilt}deg`,
+});
+
 /**
- * The large cards of the home, one at a time, with the edge of the next one on the right. The card follows the finger
- * sideways and slides to its place; up and down the page scrolls. Cards that are not the current one are `inert`.
+ * The large cards of the home, one at a time in the middle, with the edges of its neighbours. The card follows the finger
+ * sideways and slides to its place, and each one grows and clears as it gets to the middle; up and down the page scrolls.
+ * Cards that are not the current one are `inert`.
  */
 @Component({
   selector: 'app-home-deck',
@@ -169,12 +179,62 @@ export class HomeDeck {
     const from = drawnAt(track);
     afterNextRender(
       () => {
-        track.style.translate = '';
-        if (this.motion.reduced()) stopSlide(track);
-        else slideFrom(track, from, 'slow');
+        this.rest();
+        if (this.motion.reduced()) return;
+        const way = (from - drawnAt(track)) / this.stride();
+        slideFrom(track, from, 'slow');
+        this.parts().forEach(({ slot, icon }, index) => {
+          const stops = stopsOf(index, this.at() - way, this.at());
+          if (!stops.length) return;
+          const frames = (of: (pose: DeckPose) => Keyframe) =>
+            stops.map(({ offset, pose }) => ({ offset, ...of(pose) }));
+          slideThrough(slot, frames(poseOfCard), 'slow');
+          if (icon) slideThrough(icon, frames(poseOfIcon), 'slow');
+        });
       },
       { injector: this.injector },
     );
+  }
+
+  private parts(): { slot: HTMLElement; icon: HTMLElement | null }[] {
+    return Array.from(this.track().nativeElement.children, (slot) => ({
+      slot: slot as HTMLElement,
+      icon: slot.querySelector<HTMLElement>('.ico'),
+    }));
+  }
+
+  /** From one card to the next, in px; never zero. */
+  private stride(): number {
+    return (this.track().nativeElement.firstElementChild as HTMLElement | null)?.offsetWidth || 1;
+  }
+
+  /** The deck stands this far from its place, in px, and each card is drawn by where that leaves it. */
+  private stand(offset: number, stride: number): void {
+    const track = this.track().nativeElement;
+    track.style.translate = `${offset}px 0`;
+    if (this.motion.reduced()) return;
+    track.classList.add('held');
+    const at = this.at() - offset / stride;
+    this.parts().forEach(({ slot, icon }, index) => {
+      const pose = poseAt(index - at);
+      Object.assign(slot.style, poseOfCard(pose));
+      if (icon) Object.assign(icon.style, poseOfIcon(pose));
+    });
+  }
+
+  /** Nothing of a finger or of a slide is left: each card is drawn as the style sheet says. */
+  private rest(): void {
+    const track = this.track().nativeElement;
+    track.classList.remove('held');
+    track.style.translate = '';
+    stopSlide(track);
+    for (const { slot, icon } of this.parts()) {
+      stopSlide(slot);
+      Object.assign(slot.style, { scale: '', opacity: '' });
+      if (!icon) continue;
+      stopSlide(icon);
+      Object.assign(icon.style, { translate: '', rotate: '' });
+    }
   }
 
   private listen(): void {
@@ -195,7 +255,10 @@ export class HomeDeck {
     });
     on('dragstart', (event) => event.preventDefault());
     on('click', (event) => this.click(event), true);
-    this.injector.get(DestroyRef).onDestroy(() => stop.abort());
+    this.injector.get(DestroyRef).onDestroy(() => {
+      stop.abort();
+      this.rest();
+    });
   }
 
   private press(event: PointerEvent): void {
@@ -204,14 +267,16 @@ export class HomeDeck {
     if (this.swipe || event.button !== 0 || this.cards().length < 2) return;
     const track = this.track().nativeElement;
     const drawn = drawnAt(track);
-    stopSlide(track);
+    this.rest();
     const offset = drawn - drawnAt(track);
-    if (offset) track.style.translate = `${offset}px 0`;
+    const stride = this.stride();
+    if (offset) this.stand(offset, stride);
     this.swipe = {
       pointer: event.pointerId,
       x: event.clientX,
       y: event.clientY,
       offset,
+      stride,
       moved: false,
       last: { x: event.clientX, at: event.timeStamp, speed: 0 },
     };
@@ -236,7 +301,7 @@ export class HomeDeck {
       speed: spent > 0 ? (event.clientX - swipe.last.x) / spent : swipe.last.speed,
     };
     const free = way < 0 ? this.next() : this.previous();
-    this.track().nativeElement.style.translate = `${swipe.offset + (free ? way : way * PULL)}px 0`;
+    this.stand(swipe.offset + (free ? way : way * PULL), swipe.stride);
   }
 
   private release(event: PointerEvent, counts: boolean): void {

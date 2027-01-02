@@ -1502,7 +1502,6 @@ html[data-boot='settings-devices'] .bs-settings-data-content .bs-chip,
   position: absolute;
   inset: calc(var(--space-8) * -1) calc(var(--gutter) * -1);
   display: flex;
-  gap: var(--space-3);
   padding: var(--space-8) var(--gutter);
   clip-path: inset(0);
 }
@@ -1527,15 +1526,17 @@ html[data-boot='settings-devices'] .bs-settings-data-content .bs-chip,
     mask-image: linear-gradient(
       to right,
       transparent,
-      #000 var(--gutter),
+      #000 var(--space-8),
       #000 calc(100% - var(--space-8)),
       transparent
     );
   }
 }
+/* O primeiro cartão no meio, e a ponta do próximo à direita, menor e mais clara. */
 .bs-home-card {
+  --card: min(100% - 40px, 340px);
   display: flex;
-  flex: 0 0 calc(100% - 52px);
+  flex: 0 0 var(--card);
   flex-direction: column;
   align-items: center;
   box-sizing: border-box;
@@ -1545,6 +1546,13 @@ html[data-boot='settings-devices'] .bs-settings-data-content .bs-chip,
   background:
     var(--a-hero) padding-box,
     var(--a-rim) border-box;
+}
+.bs-home-card:first-child {
+  margin-inline-start: calc((100% - var(--card)) / 2);
+}
+.bs-home-card:nth-child(2) {
+  opacity: 0.55;
+  scale: 0.9;
 }
 .bs-home-card .bs-app {
   flex: 0 1 138px;
@@ -1609,6 +1617,7 @@ html[data-boot='settings-devices'] .bs-settings-data-content .bs-chip,
     margin-top: var(--space-1);
   }
   .bs-home-card {
+    --card: calc(100% - 40px);
     flex-direction: row;
     gap: var(--space-4);
     padding: var(--space-3) var(--space-5);
