@@ -254,29 +254,25 @@ describe('TvHomeCard', () => {
   };
   const alertIn = (card: { el: HTMLElement }) =>
     card.el.querySelector('app-power-sheet [role="alert"]')?.textContent?.trim();
-  const escape = (card: { el: HTMLElement }) =>
-    card.el
-      .querySelector('app-power-sheet dialog')!
-      .dispatchEvent(new Event('cancel', { cancelable: true }));
 
-  it('keeps the power window and its message when turning off fails and the control is gone', async () => {
-    let answer!: (value: typeof failure) => void;
-    store.powerOff.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+  it('turning off closes the window at once, and a failure is told under the name', async () => {
+    store.powerOff.mockResolvedValueOnce(failure);
     const card = await openPower();
     option(card, 'now').click();
-    await card.settled();
-    store.status.set('agent-off');
-    await card.settled();
-    expect(card.view()).toBe('silent');
-    expect(card.el.querySelector('app-power-sheet')).not.toBeNull();
-    answer(failure);
-    await card.settled();
-    expect(alertIn(card)).toBe(failure.message);
-    escape(card);
     await vi.waitFor(async () => {
       await card.settled();
       expect(card.el.querySelector('app-power-sheet')).toBeNull();
     });
+    expect(store.powerOff).toHaveBeenCalledTimes(1);
+    store.expectedPower.set('off');
+    await card.settled();
+    expect(card.line()).toBe('Desligando a TV');
+    store.expectedPower.set(null);
+    // The store tells the failure on the screen behind the window.
+    store.notice.set({ kind: 'error', text: failure.message });
+    await card.settled();
+    expect(card.line()).toBe('Toque de Novo');
+    expect(card.el.querySelector('.box [role="status"]')?.textContent).toContain(failure.message);
   });
 
   it('keeps the power window and its message when the sleep mode fails and the control is gone', async () => {
@@ -293,28 +289,10 @@ describe('TvHomeCard', () => {
     expect(alertIn(card)).toBeTruthy();
   });
 
-  it('a turn off that works while the control is gone closes the window by itself', async () => {
-    const errors = vi.spyOn(console, 'error');
-    let answer!: (value: null) => void;
-    store.powerOff.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
-    const card = await openPower();
-    option(card, 'now').click();
-    await card.settled();
-    store.status.set('tv-off');
-    await card.settled();
-    answer(null);
-    await vi.waitFor(async () => {
-      await card.settled();
-      expect(card.el.querySelector('app-power-sheet')).toBeNull();
-    });
-    expect(errors).not.toHaveBeenCalled();
-    errors.mockRestore();
-  });
-
   it('losing the permission closes the power window even with a request on its way', async () => {
-    store.powerOff.mockReturnValueOnce(new Promise(() => undefined));
+    sleep.mockReturnValueOnce(new Promise(() => undefined));
     const card = await openPower();
-    option(card, 'now').click();
+    option(card, 'sleep').click();
     await card.settled();
     signIn('guest', ['module:tv']);
     await card.settled();
