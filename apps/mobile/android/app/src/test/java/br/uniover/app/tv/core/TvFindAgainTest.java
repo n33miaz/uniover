@@ -58,6 +58,7 @@ public class TvFindAgainTest {
         volatile String provesAt;
         volatile TvError error = new TvError(TvError.UNREACHABLE);
         volatile boolean leftItsAddress = true;
+        volatile boolean anotherAtItsAddress;
         volatile boolean startsAfterOneTry;
         /** How long each try to open a TV that is not there takes. */
         volatile long openMs;
@@ -93,6 +94,11 @@ public class TvFindAgainTest {
         @Override
         public boolean mayHaveMoved(PairedTv tv) {
             return leftItsAddress;
+        }
+
+        @Override
+        public boolean isAnotherAt(PairedTv tv, TimeLeft left) {
+            return anotherAtItsAddress;
         }
 
         @Override
@@ -271,6 +277,15 @@ public class TvFindAgainTest {
             assertEquals(error.code, open());
         }
         assertEquals(0, family.searches.get());
+    }
+
+    @Test
+    public void aTvWhoseAddressWentToAnotherDeviceIsLookedFor() throws Exception {
+        family.error = new TvError(TvError.NOT_PAIRED);
+        family.anotherAtItsAddress = true;
+        assertEquals("ok", open());
+        assertEquals(1, family.searches.get());
+        assertEquals(NEW, address());
     }
 
     @Test

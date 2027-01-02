@@ -213,7 +213,8 @@ public final class AndroidTvFamily implements TvFamily {
     }
 
     /** Its address shows another certificate: another TV, or this one after a factory reset, which no search finds. */
-    private boolean isAnotherAt(PairedTv tv, TimeLeft left) {
+    @Override
+    public boolean isAnotherAt(PairedTv tv, TimeLeft left) {
         try {
             Socket plain = dialer.open(InetAddress.getByName(tv.address()), ports.remote(), limits.connectMs, left);
             Dialer.closeQuietly(PinnedTls.over(plain, identity, identity(tv), limits, left));

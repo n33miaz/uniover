@@ -3,6 +3,7 @@ package br.uniover.app.tv.androidtv;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
+import static org.junit.Assert.fail;
 
 import br.uniover.app.tv.adb.FakeAdbd;
 import br.uniover.app.tv.core.Dialer;
@@ -11,6 +12,7 @@ import br.uniover.app.tv.core.MemoryVault;
 import br.uniover.app.tv.core.NetworkAccess;
 import br.uniover.app.tv.core.PairedTv;
 import br.uniover.app.tv.core.PairedTvs;
+import br.uniover.app.tv.core.TimeLeft;
 import br.uniover.app.tv.core.TvError;
 import br.uniover.app.tv.core.TvFamilies;
 import br.uniover.app.tv.core.TvLimits;
@@ -156,6 +158,21 @@ public class AndroidTvMovedTest {
     public void aTvWhoseAddressShowsAnotherCertificateMayHaveMoved() throws Exception {
         PairedTv here = tvs.get(TV).withAddress(HERE.getHostAddress());
         assertTrue(family.mayHaveMoved(here.with(PairedTv.CERTIFICATE, "00")));
+        assertTrue(family.isAnotherAt(here.with(PairedTv.CERTIFICATE, "00"), TimeLeft.NO_LIMIT));
+        assertFalse(family.isAnotherAt(here, TimeLeft.NO_LIMIT));
+    }
+
+    /** It is off too, which alone would start a search that proves nothing. */
+    @Test
+    public void aTvThatOnlyNeedsANewPairingIsNotLookedFor() throws Exception {
+        tvs.change(TV, now -> now.without(PairedTv.CERTIFICATE));
+        try {
+            sessions.wake(TV, false).get(20, TimeUnit.SECONDS);
+            fail("it opened without a certificate");
+        } catch (ExecutionException e) {
+            assertEquals(TvError.NOT_PAIRED, ((TvError) e.getCause()).code);
+        }
+        assertEquals(0, searches.get());
     }
 
     @Test
