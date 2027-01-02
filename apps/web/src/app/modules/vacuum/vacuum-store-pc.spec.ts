@@ -114,6 +114,11 @@ describe('VacuumStore by the phone and by the PC', () => {
     expect(store.units()?.[0].failure).toBe('no_pc');
   });
 
+  it('finds no PC for a received robot, which has no hash and no carriers', async () => {
+    await open(false, [{ id: 'r1', name: 'Robô da Sala', owned: false }]);
+    expect(store.units()).toMatchObject([{ id: 'r1', way: 'pc', failure: 'no_pc' }]);
+  });
+
   it.each([404, 403, 503])('keeps the phone as it was when the API answers %i', async (status) => {
     await open(true, status);
     expect([store.failure(), store.units()?.length]).toEqual([null, 1]);

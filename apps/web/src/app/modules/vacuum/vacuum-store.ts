@@ -262,7 +262,7 @@ export class VacuumStore {
   private async askPc(id: string): ReturnType<VacuumApi['state']> {
     const robot = this.lineOf(id)?.robot;
     if (!robot || !this.hasPc(id)) {
-      const changed = robot?.carriers.some(({ state }) => state === 'key_changed');
+      const changed = robot?.carriers?.some(({ state }) => state === 'key_changed');
       throw Object.assign(new Error(), { code: changed ? 'not_paired' : 'no_pc' });
     }
     let reading = this.pcReads.get(robot.id);
@@ -279,7 +279,7 @@ export class VacuumStore {
 
   /** A PC of the account has the key of this robot. */
   private hasPc(id: string): boolean {
-    return !!this.lineOf(id)?.robot?.carriers.some(({ state }) => state === 'ready');
+    return !!this.lineOf(id)?.robot?.carriers?.some(({ state }) => state === 'ready');
   }
 
   private wayOf(id: string): VacuumWay {
