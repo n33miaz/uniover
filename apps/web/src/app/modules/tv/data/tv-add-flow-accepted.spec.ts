@@ -78,7 +78,7 @@ describe('tv add accepted', () => {
 
     await expect(accepted.link(TV, 'android')).resolves.toBe('casa');
     expect(ask.mock.calls[0][0].map((tv) => tv.id)).toEqual(['casa', 'unknown']);
-    expect(phones.keep).toHaveBeenCalledWith(TV, 'casa');
+    expect(phones.keep).toHaveBeenCalledWith(TV, 'casa', expect.any(Function));
   });
 
   it('leaves out the TVs the server tells by their hash', async () => {

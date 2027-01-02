@@ -18,6 +18,7 @@ import {
   isTvNotSelected,
   openTvChoice,
 } from '../../../core/tv-permission/tv-choice';
+import { SessionState } from '../../../core/session/session-state';
 import { WAIT_FOR_PAINT } from '../../../core/tv-permission/after-paint';
 import { PromptLeaseHandle, TvPromptLease } from '../../../core/tv-permission/tv-prompt-lease';
 import { StepTimeout, withDeadline } from '../data/tv-add-flow-switch';
@@ -130,6 +131,8 @@ export class PairSheet {
   private lost: { tvId: string; kind: TvKind | null; old: PhoneTv | null } | null =
     this.phoneToPair();
   private target: UniOverTvRef | null = null;
+  /** Whose pairings a late answer of the TV must not touch, even after a change of account. */
+  private readonly account = inject(SessionState).accountId();
   /** Who waits for the person to say if the TV that accepted is theirs. */
   private asked: ((yes: boolean) => void) | null = null;
   protected readonly phase = signal<PairPhase>(this.lost ? 'searching' : 'asking');
@@ -259,6 +262,15 @@ export class PairSheet {
     else if (this.target) this.pairing.cancel(this.target.id);
   }
 
+  /** Gives up the pairing of a sheet the person left: a TV that accepts anyway is forgotten. */
+  private abandon(foundId: string): void {
+    this.pairing.cancel(foundId, (tv) => this.discard(tv));
+  }
+
+  private discard(tv: UniOverTvRef): void {
+    this.phones.discard(tv.id, this.account);
+  }
+
   /** A TV em uso, quando é o celular que precisa parear com ela. */
   private phoneToPair(): typeof this.lost {
     const old = this.phones.find(this.selection.tvId());
@@ -300,7 +312,7 @@ export class PairSheet {
     try {
       const method = await this.within(this.pairing.start(tv.id, this.lost?.old?.nativeId));
       if (this.leaving) {
-        this.pairing.cancel(tv.id);
+        this.abandon(tv.id);
         return;
       }
       if (method === 'code') {
@@ -311,8 +323,7 @@ export class PairSheet {
       this.countDown(PAIR_ALLOW_MS);
       const accepted = await this.pairing.accepted(tv.id, PAIR_ALLOW_MS);
       if (this.leaving) return;
-      // A TV that asks nothing on its screen has nothing the person could have seen.
-      if (accepted) await this.keep(accepted, async () => method === 'none' || this.confirm());
+      if (accepted) await this.keep(accepted, () => this.confirm());
       else this.show('expired');
     } catch (error) {
       this.failed(error);
@@ -321,7 +332,14 @@ export class PairSheet {
 
   private async pairByPhone(tv: UniOverTvRef): Promise<void> {
     try {
-      const accepted = await this.within(this.pairing.finish(tv.id, this.code()));
+      const finishing = this.pairing.finish(tv.id, this.code());
+      // An answer after the person left, even past the deadline, leaves no pairing behind.
+      void finishing.then(
+        (late) => this.leaving && this.discard(late),
+        () => undefined,
+      );
+      const accepted = await this.within(finishing);
+      if (this.leaving) return;
       // The code was read on the screen of the TV, and it only serves for the certificate of that TV.
       await this.keep(accepted, async () => true);
     } catch (error) {
@@ -359,8 +377,11 @@ export class PairSheet {
       if (!this.leaving) this.show('another');
       return;
     }
-    if (!old) await this.phones.keep(tv, wanted);
-    const tvId = old ? await this.phones.replace(old, tv, confirm) : wanted;
+    const tvId = old
+      ? await this.phones.replace(old, tv, confirm)
+      : (await this.phones.keep(tv, wanted, confirm))
+        ? wanted
+        : null;
     if (tvId === null) {
       if (!this.leaving) this.show('expired');
       return;
@@ -493,7 +514,7 @@ export class PairSheet {
     this.dropLease();
     if (this.lost) {
       if (this.target && ['asking', 'entry', 'allow'].includes(this.phase())) {
-        this.pairing.cancel(this.target.id);
+        this.abandon(this.target.id);
       }
     } else if (this.phase() === 'asking' || this.phase() === 'entry') {
       // A TV mostra o código até o computador desistir: avisa que a folha fechou, sem esperar e sem barulho.

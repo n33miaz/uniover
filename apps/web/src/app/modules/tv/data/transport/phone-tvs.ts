@@ -373,8 +373,12 @@ export class PhoneTvs {
     return this.links();
   }
 
-  /** The TV is the same one and its session goes on; from now on it is `tvId` of the account. */
-  move(nativeId: string, tvId: string): void {
+  /**
+   * The TV is the same one and its session goes on; from now on it is `tvId` of the account. Over another saved pairing of
+   * that record only with `proven`: its certificate matches or the person confirmed. Says if it moved.
+   */
+  move(nativeId: string, tvId: string, proven = false): boolean {
+    if (!proven && this.takesPlace(nativeId, tvId)) return false;
     const links = this.links();
     const replaced = Object.keys(links).filter((id) => id !== nativeId && links[id] === tvId);
     this.write({
@@ -382,6 +386,32 @@ export class PhoneTvs {
       [nativeId]: tvId,
     });
     for (const id of replaced) void this.drop(id);
+    return true;
+  }
+
+  /** Forgets, in the app, a pairing that `account` of this device did not save. */
+  discard(nativeId: string, account = this.session.accountId()): void {
+    const links = account === this.session.accountId() ? this.links() : this.read(account);
+    if (links[nativeId] === undefined) void this.drop(nativeId);
+  }
+
+  /**
+   * The one rule for every way of replacing a saved pairing: the app gives the id of a pairing it has only to a TV with
+   * the same certificate. `saved`: the record already has a pairing and `nativeId` is none of them.
+   */
+  private takesPlace(
+    nativeId: string,
+    record: string,
+    saved = Object.keys(this.links()).some((id) => this.recordOf(id) === record),
+  ): boolean {
+    return saved && this.recordOf(nativeId) !== record;
+  }
+
+  /** Asks the person about a device that takes the place of another one; without a yes it is forgotten. */
+  private async confirmed(nativeId: string, confirm: () => Promise<boolean>): Promise<boolean> {
+    if (await confirm()) return true;
+    this.discard(nativeId);
+    return false;
   }
 
   /** Another page of this device may have changed the links. */
@@ -497,9 +527,21 @@ export class PhoneTvs {
 
   /**
    * Keeps a TV that accepted this phone, as `tvId` of the account or, with `null`, as one of its own. A TV paired again
-   * stays what it was.
+   * stays what it was. Another device over the saved pairing of `tvId` needs `confirm`; says if the TV was kept.
    */
-  async keep(tv: UniOverTvRef, tvId: string | null): Promise<void> {
+  async keep(
+    tv: UniOverTvRef,
+    tvId: string | null,
+    confirm: () => Promise<boolean> = () => Promise.resolve(false),
+  ): Promise<boolean> {
+    if (tvId && this.takesPlace(tv.id, tvId) && !(await this.confirmed(tv.id, confirm))) {
+      return false;
+    }
+    await this.save(tv, tvId);
+    return true;
+  }
+
+  private async save(tv: UniOverTvRef, tvId: string | null): Promise<void> {
     const links = this.links();
     // The TV of the account may have been another device here until now.
     const kept = Object.entries(links).filter(
@@ -517,21 +559,19 @@ export class PhoneTvs {
   }
 
   /**
-   * Takes the place of a TV that needed a new pairing. The app gives the id of a pairing it has only to a TV with the same
-   * certificate: for any other one, whatever it says it is, `confirm` asks the person. Without a yes the new pairing is
-   * forgotten, the old one stays, and the answer is `null`.
+   * Takes the place of a TV that needed a new pairing. Without a yes for another device the old pairing stays, and the
+   * answer is `null`.
    */
   async replace(
     old: PhoneTv,
     tv: UniOverTvRef,
     confirm: () => Promise<boolean>,
   ): Promise<string | null> {
-    if (this.recordOf(tv.id) !== old.tvId && !(await confirm())) {
-      void this.drop(tv.id);
+    if (this.takesPlace(tv.id, old.tvId, true) && !(await this.confirmed(tv.id, confirm))) {
       return null;
     }
     const tvId = isDeviceTv(old.tvId) ? null : old.tvId;
-    await this.keep(tv, tvId);
+    await this.save(tv, tvId);
     if (old.nativeId !== tv.id) {
       this.write(without(this.links(), old.nativeId));
       await this.drop(old.nativeId);

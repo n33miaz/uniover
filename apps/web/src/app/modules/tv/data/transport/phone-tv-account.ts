@@ -198,7 +198,8 @@ export class PhoneTvAccount {
     this.injector.get(TvPrefs).move(from, tv.id, fresh);
     // The settings of TV Livre of a TV without a PC live on this device. Without room they wait for `followJoined`.
     if (tv.appOnly) this.injector.get(LivrePhoneStore).join(from, tv.id);
-    this.phones.move(nativeId, tv.id);
+    // Proven: the server knew this device by its hash, or the person said it is the same TV.
+    this.phones.move(nativeId, tv.id, true);
     this.selection.replace(from, this.phones.dress([tv])[0]);
     if (account) this.keepAnswer(account, nativeId, null);
   }

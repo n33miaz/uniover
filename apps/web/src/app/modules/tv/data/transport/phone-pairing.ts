@@ -24,6 +24,7 @@ export class PhonePairing {
   private readonly phones = inject(PhoneTvs);
   private readonly ended = new Map<string, UniOverTvPairing>();
   private waiting: { id: string; done: (event: UniOverTvPairing) => void } | null = null;
+  private readonly abandoned = new Map<string, (tv: UniOverTvRef) => void>();
   private near: ((tv: UniOverTvRef) => void) | null = null;
   private listening = false;
 
@@ -62,6 +63,7 @@ export class PhonePairing {
   async start(foundId: string, of?: string): Promise<PhonePairMethod> {
     this.listen();
     this.ended.delete(foundId);
+    this.abandoned.delete(foundId);
     const options = of === undefined ? { id: foundId } : { id: foundId, of };
     return (await this.asked(this.plugin().pairStart(options))).method;
   }
@@ -76,9 +78,16 @@ export class PhonePairing {
     return event?.phase === 'done' ? (event.tv ?? null) : null;
   }
 
-  /** The person left: the TV may take the code or the question away. */
-  cancel(foundId: string): void {
+  /**
+   * The person left: the TV may take the code or the question away. `late` gets a TV that accepted anyway, before or after
+   * this.
+   */
+  cancel(foundId: string, late?: (tv: UniOverTvRef) => void): void {
     this.waiting = null;
+    if (late) {
+      this.abandoned.set(foundId, late);
+      this.handLate(foundId);
+    }
     this.phones
       .plugin()
       ?.pairCancel({ id: foundId })
@@ -105,10 +114,16 @@ export class PhonePairing {
     plugin.addListener('tvFound', (tv) => this.near?.(tv));
     plugin.addListener('tvPairing', (event) => {
       this.ended.set(event.id, event);
+      this.handLate(event.id);
       if (this.waiting?.id !== event.id) return;
       this.waiting.done(event);
       this.waiting = null;
     });
+  }
+
+  private handLate(foundId: string): void {
+    const tv = this.ended.get(foundId)?.tv;
+    if (tv) this.abandoned.get(foundId)?.(tv);
   }
 
   private async asked<T>(answer: Promise<T>): Promise<T> {

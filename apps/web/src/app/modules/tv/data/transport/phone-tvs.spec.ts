@@ -136,6 +136,39 @@ describe('PhoneTvs', () => {
     expect([...new Set(plugin.forget.mock.calls.map(([{ id }]) => id))]).toEqual(forgotten);
   });
 
+  const OTHER = { id: 'n2', family: 'android', name: 'Sala' };
+  const saved = async () => {
+    plugin.has('n1');
+    plugin.has('n2');
+    const phones = await create();
+    await phones.keep({ ...OTHER, id: 'n1' }, 'casa');
+    return phones;
+  };
+
+  it('keeps nothing of another device over a saved pairing without a confirmation', async () => {
+    const phones = await saved();
+    expect(await phones.keep(OTHER, 'casa')).toBe(false);
+    expect(phones.linked()).toEqual({ n1: 'casa' });
+    expect(plugin.forget).toHaveBeenCalledExactlyOnceWith({ id: 'n2' });
+  });
+
+  it('keeps another device over a saved pairing once the person confirms', async () => {
+    const phones = await saved();
+    expect(await phones.keep(OTHER, 'casa', () => Promise.resolve(true))).toBe(true);
+    expect(phones.linked()).toEqual({ n2: 'casa' });
+    expect(plugin.forget).toHaveBeenCalledExactlyOnceWith({ id: 'n1' });
+  });
+
+  it('moves another device over a saved pairing only with proof', async () => {
+    const phones = await saved();
+    await phones.keep(OTHER, null);
+    expect(phones.move('n2', 'casa')).toBe(false);
+    expect(phones.linked()).toEqual({ n1: 'casa', n2: null });
+    expect(plugin.forget).not.toHaveBeenCalled();
+    expect(phones.move('n2', 'casa', true)).toBe(true);
+    expect(phones.linked()).toEqual({ n2: 'casa' });
+  });
+
   it('never joins two TVs by the name', async () => {
     plugin.has('n1', 'TV casa');
     const phones = await create();
