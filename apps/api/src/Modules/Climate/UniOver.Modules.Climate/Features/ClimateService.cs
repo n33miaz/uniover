@@ -12,6 +12,9 @@ internal enum ClimateOutcome
     NotFound,
     TokenRefused,
 
+    /// <summary>The account has not accepted the terms of the maker.</summary>
+    TermsPending,
+
     /// <summary>The server has no key to protect a token with: nothing was sent to the maker nor stored.</summary>
     KeyUnavailable,
 
@@ -90,9 +93,11 @@ internal sealed class ClimateService(
     }
 
     /// <summary>Confere o token com o fabricante antes de o guardar: um token que não vale nunca é gravado.</summary>
-    public async Task<ClimateResult> ConnectAsync(Guid userId, string token, string country, CancellationToken cancellationToken)
+    /// <param name="countries">Where the account may be, in the order to try. Only a refusal leads to the next one.</param>
+    public async Task<ClimateResult> ConnectAsync(
+        Guid userId, string token, IReadOnlyList<string> countries, CancellationToken cancellationToken)
     {
-        if (!provider.CanServe(country))
+        if (!countries.Any(provider.CanServe))
         {
             return new(ClimateOutcome.TokenRefused);
         }
@@ -119,12 +124,17 @@ internal sealed class ClimateService(
         var now = time.GetUtcNow();
         var connection = await db.Connections.SingleOrDefaultAsync(c => c.UserId == userId, cancellationToken);
         var clientId = connection?.ClientId ?? $"uniover-{Guid.NewGuid()}";
-        var listed = await provider.ListAsync(new ClimateAccount(token, country, clientId), cancellationToken);
+        var (country, listed) = await FindAsync(token, countries, clientId, cancellationToken);
         if (listed.Status != ClimateStatus.Ok)
         {
             // O que já estava gravado continua valendo: a próxima leitura diz como a conta está.
             memory.FreshUntil = default;
-            return listed.Status == ClimateStatus.TokenRefused ? new(ClimateOutcome.TokenRefused) : Refusal(memory, listed.Status);
+            return listed.Status switch
+            {
+                ClimateStatus.TokenRefused => new(ClimateOutcome.TokenRefused),
+                ClimateStatus.TermsPending => new(ClimateOutcome.TermsPending),
+                _ => Refusal(memory, listed.Status),
+            };
         }
 
         if (connection is null)
@@ -139,6 +149,23 @@ internal sealed class ClimateService(
         await db.SaveChangesAsync(cancellationToken);
         memory.Forget();
         return new(ClimateOutcome.Done);
+    }
+
+    /// <summary>The first country whose answer is not a refusal; with none, the last refusal.</summary>
+    private async Task<(string Country, ClimateFetch<IReadOnlyList<ListedUnit>> Listed)> FindAsync(
+        string token, IReadOnlyList<string> countries, string clientId, CancellationToken cancellationToken)
+    {
+        var at = 0;
+        while (true)
+        {
+            var listed = await provider.ListAsync(new ClimateAccount(token, countries[at], clientId), cancellationToken);
+            if (listed.Status != ClimateStatus.TokenRefused || at == countries.Count - 1)
+            {
+                return (countries[at], listed);
+            }
+
+            at++;
+        }
     }
 
     public async Task DisconnectAsync(Guid userId, CancellationToken cancellationToken)

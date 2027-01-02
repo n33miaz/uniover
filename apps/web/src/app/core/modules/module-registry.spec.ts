@@ -2,13 +2,14 @@ import { TestBed } from '@angular/core/testing';
 import { signal } from '@angular/core';
 import { ModuleRegistry } from './module-registry';
 import { ClimateAvailability } from './climate-availability';
+import { VacuumAvailability } from './vacuum-availability';
 import { PcAvailability } from './pc-availability';
 import { SCOPED_MODULE_SLUGS } from './module-slugs';
 
 describe('ModuleRegistry', () => {
   const registry = () => TestBed.inject(ModuleRegistry);
 
-  it('lists TV, Treino, Compras and Vídeos first, Ar by what the API says, Aspirador by the app, then the planned modules in order', () => {
+  it('lists TV, Treino, Compras and Vídeos first, Ar by what the API says, Aspirador by the robots, then the planned modules in order', () => {
     expect(registry().modules.map((m) => [m.id, m.status])).toEqual([
       ['tv', 'available'],
       ['training', 'available'],
@@ -116,17 +117,22 @@ describe('ModuleRegistry', () => {
     expect(registry().path(climate)).toBe('/ar');
   });
 
-  it('opens the robot vacuums only in an app that controls them', () => {
-    const vacuum = registry().find('vacuum')!;
-    expect([vacuum.title, registry().statusOf(vacuum), registry().path(vacuum)]).toEqual([
-      'Aspirador',
-      'off',
-      null,
-    ]);
+  it('opens the robot vacuums only for who has one, in the app too', () => {
+    const hasRobot = signal(false);
+    TestBed.configureTestingModule({
+      providers: [{ provide: VacuumAvailability, useValue: { hasRobot } }],
+    });
     const app = window as { Capacitor?: unknown };
     app.Capacitor = { Plugins: { UniOverVacuum: { command: () => undefined } } };
     try {
-      expect(registry().path(vacuum)).toBe('/aspirador');
+      const vacuum = registry().find('vacuum')!;
+      expect(vacuum.title).toBe('Aspirador');
+      expect([registry().statusOf(vacuum), registry().path(vacuum)]).toEqual(['off', null]);
+      hasRobot.set(true);
+      expect([registry().statusOf(vacuum), registry().path(vacuum)]).toEqual([
+        'available',
+        '/aspirador',
+      ]);
     } finally {
       delete app.Capacitor;
     }

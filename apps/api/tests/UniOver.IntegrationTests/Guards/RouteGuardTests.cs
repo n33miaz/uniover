@@ -719,6 +719,11 @@ public sealed class RouteGuardTests(PostgresFixture postgres)
         "POST /api/v1/vacuum/robots",
         "PATCH /api/v1/vacuum/robots/{id:guid}",
         "DELETE /api/v1/vacuum/robots/{id:guid}",
+        "POST /api/v1/vacuum/robots/{id:guid}/carriers",
+        "PUT /api/v1/vacuum/robots/{id:guid}/carriers/{agentId}/key",
+        "DELETE /api/v1/vacuum/robots/{id:guid}/carriers/{agentId}",
+        "GET /api/v1/vacuum/robots/{id:guid}/state",
+        "POST /api/v1/vacuum/robots/{id:guid}/commands",
     ];
 
     [Theory]

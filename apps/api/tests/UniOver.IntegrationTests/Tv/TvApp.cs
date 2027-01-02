@@ -679,6 +679,17 @@ internal sealed class TvApp : IAsyncDisposable
     /// </summary>
     public void PassReconnectGrace() => Time.Advance(Presence.ReconnectGrace + TimeSpan.FromSeconds(1));
 
+    /// <summary>
+    /// Waits until the API has taken the agent's reply to its command: the audit row is written only after that. A test
+    /// that replied and still needs the clock calls this first, or <see cref="AdvanceWhilePendingAsync{T}"/> can run out
+    /// the command's limit while the reply is on its way.
+    /// </summary>
+    public Task ReplyTakenAsync() => WaitUntilAsync(async () =>
+    {
+        await using var db = Db();
+        return await db.CommandAudit.AnyAsync(TestContext.Current.CancellationToken);
+    }, "resposta do agente lida pela API");
+
     /// <summary>Anda o relógio enquanto a tarefa não termina (o prazo de espera do agente corre no relógio injetado).</summary>
     public async Task<T> AdvanceWhilePendingAsync<T>(Task<T> task)
     {

@@ -42,6 +42,9 @@ internal interface IReplyCorrelator
     /// </summary>
     bool TryComplete(string agentId, Guid commandId, AgentReply reply);
 
+    /// <summary>Whether the command left through the <paramref name="session"/> to this agent and its result is still awaited.</summary>
+    bool IsAwaitingOn(string agentId, Guid commandId, object session);
+
     /// <summary>
     /// O agente desconectou de vez: quem esperava resposta dele (enviada ou ainda esperando sessão) falha na hora em vez de
     /// esperar o tempo todo, e o que ainda não saiu não sai mais.
@@ -113,6 +116,11 @@ internal sealed class ReplyCorrelator(TimeProvider? time = null, IOptions<Device
 
         return false;
     }
+
+    public bool IsAwaitingOn(string agentId, Guid commandId, object session) =>
+        _pending.TryGetValue(commandId, out var pending)
+        && string.Equals(pending.AgentId, agentId, StringComparison.Ordinal)
+        && pending.IsAwaitingOn(session);
 
     public void FailAll(string agentId)
     {

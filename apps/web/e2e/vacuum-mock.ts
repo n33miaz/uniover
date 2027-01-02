@@ -1,8 +1,15 @@
 import type { BrowserContext, Page } from '@playwright/test';
 import type { UniOverVacuumControl } from '../src/app/core/native/native-plugins';
-import { robotControls } from '../src/app/modules/vacuum/vacuum-test-kit';
+import { ROBOT, robotControls } from '../src/app/modules/vacuum/vacuum-test-kit';
 
-export { CLEANING, robotControls } from '../src/app/modules/vacuum/vacuum-test-kit';
+export {
+  CLEANING,
+  HOLDER,
+  PC,
+  RECEIVED,
+  ROBOT,
+  robotControls,
+} from '../src/app/modules/vacuum/vacuum-test-kit';
 
 type Values = Parameters<typeof robotControls>[0];
 
@@ -102,4 +109,78 @@ export async function installFakeVacuum(context: BrowserContext, robots: FakeRob
       fails: robots.fails ?? {},
     },
   );
+}
+
+export interface FakePcWay {
+  /** What the account has; a number is the status of a refused list. */
+  robots: readonly object[] | number;
+  controls: UniOverVacuumControl[];
+  /** The code that the next readings and commands are refused with. */
+  refuse: string | null;
+  /** The access is over: the status of every reading and command. */
+  ended: 403 | 404 | null;
+  /** The next commands stay without an answer that says what happened. */
+  uncertain: boolean;
+  /** A reading that never ends. */
+  silent: boolean;
+  /** Each request, in order: `GET r1/state`. */
+  readonly requests: string[];
+}
+
+/** The API of the robots of the account, with a made-up PC that obeys at once. */
+export async function mockVacuumApi(
+  context: BrowserContext,
+  way: Partial<Omit<FakePcWay, 'requests'>> = {},
+): Promise<FakePcWay> {
+  const mock: FakePcWay = {
+    robots: [ROBOT],
+    controls: robotControls(),
+    refuse: null,
+    ended: null,
+    uncertain: false,
+    silent: false,
+    ...way,
+    requests: [],
+  };
+  await context.route('**/api/v1/vacuum/robots**', async (route) => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname.replace(/^.*\/vacuum\/robots\/?/, '');
+    mock.requests.push(`${request.method()} ${path}`.trim());
+    if (path === '')
+      return typeof mock.robots === 'number'
+        ? route.fulfill({ status: mock.robots })
+        : route.fulfill({ json: { robots: mock.robots } });
+    if (mock.ended)
+      return route.fulfill({
+        status: mock.ended,
+        contentType: 'application/problem+json',
+        body: JSON.stringify(
+          mock.ended === 403 ? { type: 'https://uniover.app/problems/forbidden' } : {},
+        ),
+      });
+    if (mock.refuse)
+      return route.fulfill({
+        status: 409,
+        contentType: 'application/problem+json',
+        body: JSON.stringify({
+          type: 'https://uniover.app/problems/vacuum-refused',
+          title: mock.refuse,
+          code: mock.refuse,
+        }),
+      });
+    if (path.endsWith('/state'))
+      return mock.silent ? undefined : route.fulfill({ json: { controls: mock.controls } });
+    if (mock.uncertain) return route.fulfill({ json: { outcome: 'uncertain' } });
+    const { control, value } = request.postDataJSON() as { control: string; value?: unknown };
+    const state = control === 'dock' ? 'returning' : value ? 'cleaning' : 'paused';
+    mock.controls = mock.controls.map((one) => {
+      if (one.id === control && value !== undefined)
+        return { ...one, value } as UniOverVacuumControl;
+      return one.id === 'state' && (control === 'dock' || control === 'cleaning')
+        ? { ...one, value: state }
+        : one;
+    });
+    return route.fulfill({ json: { outcome: 'done', controls: mock.controls } });
+  });
+  return mock;
 }

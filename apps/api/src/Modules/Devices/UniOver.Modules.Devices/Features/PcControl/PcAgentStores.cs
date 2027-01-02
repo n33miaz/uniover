@@ -89,8 +89,9 @@ internal sealed class PcVolumeStore : IAgentPresenceListener
 }
 
 /// <summary>
-/// O último "tocando agora" que cada agente avisou (<c>pc.media.state.v1</c>). Em memória e da instância, como o volume: o título é
-/// conteúdo da pessoa, nunca vai para o banco nem para o registro, e some quando o agente cai ou reconecta (era de outra sessão).
+/// What each agent last said is playing (<c>pc.media.state.v1</c>). In memory and of this instance, like the volume: the title is the
+/// person's content, never written to the database or the log. A new connection of the PC keeps it, because the reading that brought it
+/// may still be waiting for its result; it goes when the PC drops.
 /// </summary>
 internal sealed class PcMediaStates : IAgentPresenceListener
 {
@@ -116,7 +117,7 @@ internal sealed class PcMediaStates : IAgentPresenceListener
     public void OnPresenceChanged(AgentPresenceInfo info)
     {
         ArgumentNullException.ThrowIfNull(info);
-        if (!info.Connected || info.HelloAt is null)
+        if (!info.Connected)
         {
             lock (_gate)
             {
@@ -127,10 +128,10 @@ internal sealed class PcMediaStates : IAgentPresenceListener
 }
 
 /// <summary>
-/// O texto da área de transferência do PC que o agente acabou de mandar (<c>pc.clipboard.v1</c>), à espera do pedido que o leu. Pode ser
-/// uma senha: fica preso ao agente e ao <c>correlationId</c> daquele pedido (duas leituras ao mesmo tempo nunca trocam de texto), é entregue
-/// UMA vez (<see cref="Take"/> apaga), só vale por <see cref="Lifetime"/>, só existe em memória, nunca é registrado, e some quando o agente
-/// cai ou reconecta.
+/// The clipboard text the agent has just sent (<c>pc.clipboard.v1</c>), waiting for the request that read it. It may be a password: it is
+/// bound to the agent and the <c>correlationId</c> of that request (two readings at once never swap texts), handed out ONCE
+/// (<see cref="Take"/> erases it), valid for <see cref="Lifetime"/> at most, kept only in memory and never logged. It goes when the request
+/// ends or the PC drops. A new connection of the PC keeps it, because the one that took the request may still be answering.
 /// </summary>
 internal sealed class PcClipboardInbox(TimeProvider time) : IAgentPresenceListener
 {
@@ -235,7 +236,7 @@ internal sealed class PcClipboardInbox(TimeProvider time) : IAgentPresenceListen
     public void OnPresenceChanged(AgentPresenceInfo info)
     {
         ArgumentNullException.ThrowIfNull(info);
-        if (!info.Connected || info.HelloAt is null)
+        if (!info.Connected)
         {
             lock (_gate)
             {

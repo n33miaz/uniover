@@ -3,11 +3,16 @@ package br.uniover.app.vacuum;
 import android.content.Context;
 import android.net.wifi.WifiManager;
 import android.os.SystemClock;
+import br.uniover.app.R;
+import br.uniover.app.seal.CodeWindow;
+import br.uniover.app.seal.KeySeal;
+import br.uniover.app.seal.WrongCodes;
 import br.uniover.app.tv.core.AddressRules;
 import br.uniover.app.tv.core.AndroidNetwork;
 import br.uniover.app.tv.core.KeystoreVault;
 import br.uniover.app.tv.core.LocalWake;
 import br.uniover.app.tv.core.PairedTvs;
+import br.uniover.app.tv.core.TvError;
 import br.uniover.app.tv.core.UnitsPlugin;
 import br.uniover.app.vacuum.tuya.TuyaCloud;
 import br.uniover.app.vacuum.tuya.TuyaFamily;
@@ -19,22 +24,29 @@ import com.getcapacitor.annotation.CapacitorPlugin;
 import com.getcapacitor.annotation.Permission;
 import java.io.File;
 import java.util.List;
+import java.util.regex.Pattern;
 import org.json.JSONObject;
 
 /**
  * Lets the site control the robot vacuums of the current network. The page gives the key of a robot, or the access of the
- * project that knows it, once, to connect the robot, and no answer has them. Every refusal is a code of
+ * project that knows it, once, to connect the robot, and no answer has them, except sealed to a PC. Every refusal is a code of
  * {@link br.uniover.app.tv.core.TvError} or {@link VacuumCodes}.
  */
 @CapacitorPlugin(
     name = UniOverVacuum.NAME,
     permissions = @Permission(alias = UnitsPlugin.LOCAL_NETWORK, strings = { LocalWake.PERMISSION })
 )
-public class UniOverVacuum extends UnitsPlugin<VacuumUnits> {
+public class UniOverVacuum extends UnitsPlugin<VacuumUnits> implements CodeWindow.Owner {
 
     static final String NAME = "UniOverVacuum";
     /** Goes up when the page needs to know that a method changed. */
-    private static final int VERSION = 2;
+    private static final int VERSION = 3;
+
+    /** The form that {@code contracts} gives to the id of a robot in the API. */
+    private static final KeySeal.Purpose KEY = new KeySeal.Purpose(
+        "uniover-vacuum-key-v1",
+        Pattern.compile("[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}")
+    );
 
     interface Parts extends UnitsPlugin.Parts<VacuumUnits> {}
 
@@ -67,6 +79,24 @@ public class UniOverVacuum extends UnitsPlugin<VacuumUnits> {
         lock.acquire();
         return lock::release;
     }
+
+    /** Of the whole run of the app: another activity goes on with the same count. */
+    static WrongCodes wrongCodes = new WrongCodes(SystemClock::elapsedRealtime);
+
+    private final CodeWindow codeWindow = new CodeWindow(
+        this::getActivity,
+        new CodeWindow.Words(
+            R.string.vacuum_key_title,
+            R.string.vacuum_key_code,
+            R.string.vacuum_key_unnamed,
+            R.string.tv_access_wrong,
+            R.string.tv_access_cancel,
+            R.string.tv_access_confirm
+        ),
+        new VacuumLimits().keyMs,
+        wrongCodes,
+        this::execute
+    );
 
     @Override
     protected Parts parts() {
@@ -142,6 +172,35 @@ public class UniOverVacuum extends UnitsPlugin<VacuumUnits> {
         }
     }
 
+    /**
+     * Seals the key of the robot {@code id} to one PC: {@code sealed}, which only that PC opens, and only for this delivery. The
+     * person types the code of the PC in a window of the app, which the page neither fills nor reads. The window has the name that
+     * this phone keeps for the robot. {@code robotId}: the one of the API. The network is not used. A second call cancels the
+     * first.
+     */
+    @PluginMethod
+    public void giveKey(PluginCall call) {
+        if (refused(call)) {
+            return;
+        }
+        CodeWindow.Request window;
+        KeySeal seal;
+        try {
+            window = codeWindow.next();
+            seal = new KeySeal(
+                KEY,
+                call.getString("agentId"),
+                call.getString("robotId"),
+                call.getString("transferId"),
+                call.getString("publicKey")
+            );
+        } catch (TvError e) {
+            reject(call, e.code);
+            return;
+        }
+        answer(call, units.giveKey(call.getString("id"), seal, window), sealed -> new JSObject().put("sealed", sealed));
+    }
+
     // --- answers ------------------------------------------------------------------------------------
 
     private static JSObject shape(List<Control> controls) {
@@ -172,5 +231,30 @@ public class UniOverVacuum extends UnitsPlugin<VacuumUnits> {
 
     private static Object told(Object value) {
         return value == null ? JSONObject.NULL : value;
+    }
+
+    // --- life of the page and of the app ------------------------------------------------------------
+
+    @Override
+    public CodeWindow codeWindow() {
+        return codeWindow;
+    }
+
+    @Override
+    public void removeAllListeners() {
+        super.removeAllListeners();
+        codeWindow.leaveScreen();
+    }
+
+    @Override
+    protected void handleOnStop() {
+        super.handleOnStop();
+        codeWindow.cancel();
+    }
+
+    @Override
+    protected void handleOnDestroy() {
+        codeWindow.cancel();
+        super.handleOnDestroy();
     }
 }

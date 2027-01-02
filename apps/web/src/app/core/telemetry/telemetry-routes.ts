@@ -363,4 +363,9 @@ export const API_ROUTES: readonly string[] = [
   'tv/wake',
   'vacuum/robots',
   'vacuum/robots/:id',
+  'vacuum/robots/:id/carriers',
+  'vacuum/robots/:id/carriers/:id',
+  'vacuum/robots/:id/carriers/:id/key',
+  'vacuum/robots/:id/commands',
+  'vacuum/robots/:id/state',
 ].map((route) => `/api/v1/${route}`);

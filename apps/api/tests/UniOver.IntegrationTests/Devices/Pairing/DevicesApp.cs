@@ -127,7 +127,7 @@ internal sealed class DevicesApp : IAsyncDisposable
 
         // A aprovação com "Para quem" cria a TV no mesmo commit, então o schema do módulo TV precisa existir.
         var database = await postgres.CreateMigratedDatabaseAsync(
-            [IdentityApp.CreateContext, CreateContext, Tv.TvApp.CreateContext, .. options.MoreModules]);
+            [IdentityApp.CreateContext, CreateContext, Tv.TvApp.CreateContext, Training.TrainingApp.CreateVacuumContext, .. options.MoreModules]);
 
         var password = IdentityApp.NewPassword();
         var ownerEmail = "dono@uniover.test";

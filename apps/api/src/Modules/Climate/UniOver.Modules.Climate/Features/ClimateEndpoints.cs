@@ -134,7 +134,7 @@ internal static class ClimateEndpoints
     }
 
     private static async Task<IResult> ConnectAsync(
-        ClimateConnectionRequest request, HttpResponse response, ICurrentUser current, ClimateService climate, CancellationToken cancellationToken)
+        ClimateConnectionRequest request, HttpContext context, ICurrentUser current, ClimateService climate, CancellationToken cancellationToken)
     {
         if (current.UserId is not { } userId)
         {
@@ -148,14 +148,15 @@ internal static class ClimateEndpoints
             return ClimateProblems.Invalid("token", "Cole o token como o fabricante o mostrou.");
         }
 
-        var country = request.Country?.ToUpperInvariant() ?? string.Empty;
-        if (country.Length != 2 || !country.All(char.IsAsciiLetterUpper))
+        var country = request.Country?.ToUpperInvariant();
+        if (country is not null && (country.Length != 2 || !country.All(char.IsAsciiLetterUpper)))
         {
             return ClimateProblems.Invalid("country", "Use as duas letras do país da conta.");
         }
 
-        var result = await climate.ConnectAsync(userId, token, country, cancellationToken);
-        return result.Outcome == ClimateOutcome.Done ? TypedResults.NoContent() : ClimateProblems.Of(result, response);
+        IReadOnlyList<string> countries = country is null ? ClimateCountries.Of(context.Request.Headers.AcceptLanguage) : [country];
+        var result = await climate.ConnectAsync(userId, token, countries, cancellationToken);
+        return result.Outcome == ClimateOutcome.Done ? TypedResults.NoContent() : ClimateProblems.Of(result, context.Response);
     }
 
     private static async Task<IResult> DisconnectAsync(ICurrentUser current, ClimateService climate, CancellationToken cancellationToken)
@@ -192,7 +193,9 @@ internal static class ClimateProblems
         {
             ClimateOutcome.NotFound => Results.Problem(statusCode: StatusCodes.Status404NotFound, title: "Aparelho não encontrado."),
             ClimateOutcome.TokenRefused => Problem(
-                StatusCodes.Status422UnprocessableEntity, "climate-token-refused", "Não foi possível conectar com este token e este país."),
+                StatusCodes.Status422UnprocessableEntity, "climate-token-refused", "Não foi possível conectar com este token."),
+            ClimateOutcome.TermsPending => Problem(
+                StatusCodes.Status422UnprocessableEntity, "climate-terms-pending", "Falta aceitar os termos no aplicativo do fabricante."),
             ClimateOutcome.KeyUnavailable => Problem(
                 StatusCodes.Status503ServiceUnavailable, "climate-key-unavailable", "O servidor não consegue guardar um token agora."),
             ClimateOutcome.Offline => Problem(StatusCodes.Status409Conflict, "climate-unit-offline", "O aparelho está sem conexão."),

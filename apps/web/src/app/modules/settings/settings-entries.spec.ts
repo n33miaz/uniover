@@ -106,6 +106,21 @@ describe('settingsGroups', () => {
     expect(new Set(asked)).toEqual(new Set(['training']));
   });
 
+  it('offers to connect a robot vacuum only where there is none yet, to who may use it', () => {
+    expect(entry(OWNER, 'vacuum')).toBeUndefined();
+    expect(outline({ ...OWNER, connectsVacuum: true })).toEqual({
+      ...outline(OWNER),
+      devices: ['devices', 'install', 'vacuum'],
+    });
+    expect(entry({ ...GUEST, connectsVacuum: true }, 'vacuum')).toMatchObject({
+      link: '/aspirador',
+      title: 'Conectar Aspirador',
+      admin: false,
+    });
+    const bare = { ...account('guest', false, false), connectsVacuum: true };
+    expect(entry(bare, 'vacuum')).toBeUndefined();
+  });
+
   it('keeps the rows of an account with no module and no tour', () => {
     const bare = account('guest', false, false);
 

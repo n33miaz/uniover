@@ -8,7 +8,7 @@ script="$here/plan-api-parts.sh"
 failures=0
 total=0
 
-all_parts="training,training-b,identity,identity-b,identity-c,tv,tv-b,tv-c,tv-d,pc-control,pc-control-b,devices,devices-b,devices-c,shopping,agent-protocol,guards,rest"
+all_parts="training,training-b,identity,identity-b,identity-c,tv,tv-b,tv-c,tv-d,pc-control,pc-control-b,devices,devices-b,devices-c,shopping,agent-protocol,guards,edge,rest"
 
 work="$here/.tmp-plan-api-parts-test-$$"
 mkdir "$work"
@@ -100,15 +100,15 @@ check "pc-control,pc-control-b,agent-protocol,guards" "módulo único: PcControl
   "apps/api/tests/UniOver.IntegrationTests/Devices/PcControl/PcRtcTests.cs"
 check "devices,devices-b,devices-c" "módulo único: teste de integração de Beacons em Devices não puxa pc-control" \
   "apps/api/tests/UniOver.IntegrationTests/Devices/Beacons/BeaconTests.cs"
-check "rest" "parte rest isolada: teste de Edge" \
+check "edge" "parte edge isolada: teste de Edge" \
   "apps/api/tests/UniOver.IntegrationTests/Edge/RateLimitTests.cs"
-check "guards,rest" "parte guards isolada: teste de Guards" \
+check "guards,edge,rest" "parte guards isolada: teste de Guards" \
   "apps/api/tests/UniOver.IntegrationTests/Guards/RouteGuardTests.cs"
-check "guards,rest" "helper de Guards (GuardHost) roda guards e rest" \
+check "guards,edge,rest" "helper de Guards (GuardHost) roda guards, edge e rest" \
   "apps/api/tests/UniOver.IntegrationTests/Guards/GuardHost.cs"
-check "guards,rest" "helper novo em Guards roda guards e rest" \
+check "guards,edge,rest" "helper novo em Guards roda guards, edge e rest" \
   "apps/api/tests/UniOver.IntegrationTests/Guards/NovoHelper.cs"
-check "guards,rest" "teste de Guards roda guards e rest" \
+check "guards,edge,rest" "teste de Guards roda guards, edge e rest" \
   "apps/api/tests/UniOver.IntegrationTests/Guards/RouteGuardTests.cs"
 check "training,training-b,identity,identity-b,identity-c,guards" "mapa de permissões de Training roda training, identity e guards" \
   "apps/api/tests/UniOver.IntegrationTests/Training/TrainingPermissionMap.cs"
@@ -116,11 +116,14 @@ check "$all_parts" "fixture compartilhada de Identity (IdentityApp) roda todas a
   "apps/api/tests/UniOver.IntegrationTests/Identity/IdentityApp.cs"
 check "training,training-b,identity,identity-b,identity-c,tv,tv-b,tv-c,tv-d,guards" "mapa de permissões de TV roda identity, training, tv e guards" \
   "apps/api/tests/UniOver.IntegrationTests/Tv/TvPermissionMap.cs"
-check "guards,rest" "testes de Guards e Edge rodam guards e rest" \
+check "guards,edge,rest" "testes de Guards e Edge rodam guards, edge e rest" \
   "apps/api/tests/UniOver.IntegrationTests/Guards/RouteGuardTests.cs" \
   "apps/api/tests/UniOver.IntegrationTests/Edge/RateLimitTests.cs"
 check "tv,tv-b,tv-c,tv-d,agent-protocol,guards" "módulo único: arquivo do módulo TV roda a varredura de rotas" \
   "apps/api/src/Modules/Tv/UniOver.Modules.Tv/TvModule.cs"
+
+check "edge,rest" "helper de TestModule, usado por Edge, roda edge e rest" \
+  "apps/api/tests/UniOver.IntegrationTests/TestModule/TestModuleDbContext.cs"
 
 # Vários módulos
 check "training,training-b,tv,tv-b,tv-c,tv-d,agent-protocol,guards" "vários módulos: TV e Training em ordem canônica e sem repetição" \
@@ -143,7 +146,7 @@ check "$all_parts" "fixture compartilhada de Devices (FakeAgent) roda todas as p
 check "$all_parts" "fixture compartilhada de Devices (SseReader) roda todas as partes"   "apps/api/tests/UniOver.IntegrationTests/Devices/Transport/SseReader.cs"
 check "$all_parts" "padrão seguro: teste novo em pasta de Devices sem partição roda todas"   "apps/api/tests/UniOver.IntegrationTests/Devices/Novo/NovoTests.cs"
 check "devices,devices-b,devices-c" "teste na raiz de Devices continua só em devices"   "apps/api/tests/UniOver.IntegrationTests/Devices/AgentOutageTests.cs"
-check "agent-protocol,rest" "teste do contrato roda agent-protocol e o rest que usa RepositoryRoot" \
+check "agent-protocol,edge,rest" "teste do contrato roda agent-protocol, edge e rest, que usam RepositoryRoot" \
   "apps/api/tests/UniOver.IntegrationTests/AgentProtocol/OpenApiContractTests.cs"
 
 # Código compartilhado / infra da API -> todas as partes
@@ -161,7 +164,7 @@ check "$all_parts" "compartilhado: schema do agente embutido (envelope)" "contra
 check "$all_parts" "compartilhado: schema do agente embutido (mensagem)" "contracts/agent/messages/tv.state.v1.schema.json"
 check "$all_parts" "compartilhado: modules.json embutido no Host" "modules.json"
 check "agent-protocol" "paridade: openapi.json só roda agent-protocol" "contracts/http/openapi.json"
-check "rest" "paridade: boot-variants.json só roda rest" "contracts/boot-variants.json"
+check "edge,rest" "paridade: boot-variants.json roda edge e rest" "contracts/boot-variants.json"
 check "agent-protocol" "paridade: exemplos do agente só rodam agent-protocol" "contracts/agent/examples/valid/x.json"
 check "" "fora do escopo: asyncapi.yaml do agente" "contracts/agent/asyncapi.yaml"
 check "$all_parts" "compartilhado: api-partitions.json" ".github/scripts/api-partitions.json"

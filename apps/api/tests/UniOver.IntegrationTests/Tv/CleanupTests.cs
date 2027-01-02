@@ -260,6 +260,7 @@ public sealed class CleanupTests(PostgresFixture postgres)
         var request = app.PostAsync("/api/v1/tv/cleanup");
         var command = await TvApp.NextCommandAsync(agent);
         await TvApp.ReplyAsync(agent, command);
+        await app.ReplyTakenAsync();
         using var response = await app.AdvanceWhilePendingAsync(request);
 
         response.StatusCode.Should().Be(HttpStatusCode.BadGateway);
@@ -277,6 +278,7 @@ public sealed class CleanupTests(PostgresFixture postgres)
         var wrong = ReportBody(command);
         wrong["requestId"] = Guid.NewGuid().ToString();
         await ReportThenReplyAsync(agent, command, wrong);
+        await app.ReplyTakenAsync();
         using var response = await app.AdvanceWhilePendingAsync(request);
 
         response.StatusCode.Should().Be(HttpStatusCode.BadGateway);
@@ -297,6 +299,7 @@ public sealed class CleanupTests(PostgresFixture postgres)
         await intruder.SendTextAsync(intruder.Envelope("tv.cleanup.result.v1", ReportBody(command, closed: 99), command.GetProperty("id").GetGuid()));
         await TvApp.WaitUntilAsync(() => app.Presence.Get(other.Slug)?.LastMessageAt is not null, "mensagem do outro lida");
         await TvApp.ReplyAsync(agent, command);
+        await app.ReplyTakenAsync();
         using var response = await app.AdvanceWhilePendingAsync(request);
 
         response.StatusCode.Should().Be(HttpStatusCode.BadGateway, "o relatório do intruso não conta");

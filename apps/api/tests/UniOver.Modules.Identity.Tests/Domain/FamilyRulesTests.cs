@@ -31,6 +31,7 @@ public sealed class FamilyRulesTests
     [InlineData(Pc, "control,screen", "module:pc,pc:screen")]
     [InlineData(AccessPermissions.ShoppingModule, "use", "module:shopping")]
     [InlineData(ClimateAccess.Module, "use", "module:climate")]
+    [InlineData(VacuumAccess.Module, "use", "module:vacuum")]
     public void AShare_BringsItsModuleAndTheActionsOfItsScopes(string module, string scopes, string permissions) =>
         Only(From(shares: Family(module, scopes.Split(',')))).Permissions.Should().Equal(permissions.Split(','));
 

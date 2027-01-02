@@ -46,6 +46,9 @@ export function createFakeVacuumPlugin(...units: UniOverVacuumRef[]) {
     command: vi
       .fn<UniOverVacuumPlugin['command']>()
       .mockResolvedValue({ controls: robotControls() }),
+    accountHash: vi.fn<Required<UniOverVacuumPlugin>['accountHash']>(async ({ id }) => ({
+      hash: `h-${id}`,
+    })),
     forget: vi.fn<UniOverVacuumPlugin['forget']>(async ({ id }) => {
       kept.splice(0, kept.length, ...kept.filter((unit) => unit.id !== id));
       return {};

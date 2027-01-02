@@ -415,7 +415,7 @@ do canal direto.
 
 As mensagens `vacuum.*` ([ADR 0059](../adr/0059-aspirador-pelo-agente.md)) levam a chave de um robô do app ao PC, selada, e
 deixam o PC ler e comandar o robô. A capacidade é `vacuum.v1`, que o agente só declara depois de a API listá-la em
-`features`. Por enquanto existe só o contrato: nenhuma parte as envia nem as declara.
+`features`. A API já as envia a quem a declara; o agente a declara a partir da versão 0.78.0.
 
 | `type` | Direção | Corpo |
 |---|---|---|
@@ -439,7 +439,7 @@ eles não saem. Os corpos são fechados e não têm campo para a chave, para o i
   quando não há unidade.
 
 **`error.code`** do `command.result.v1`, que continua texto livre. `message` é uma frase fixa por código, nunca o texto de uma
-exceção. Valem também os códigos gerais do agente, como `agent_stopping`.
+exceção. Valem também os códigos gerais do agente, como `agent_stopping`. O app recebe o mesmo código quando o robô não recebeu o comando; num comando, `uncertain`, `agent_stopping` e um código de fora da tabela viram o resultado `uncertain`, e nos outros pedidos o de fora chega como `failed`.
 
 | `error.code` | Em qual pedido | Quando | O robô recebeu o comando? |
 |---|---|---|---|
@@ -454,6 +454,8 @@ exceção. Valem também os códigos gerais do agente, como `agent_stopping`.
 | `invalid` | `key.begin`, `command` | `control` ou `value` fora da tabela; ou um nono robô, com oito já guardados | Não |
 | `failed` | todos | Qualquer outra falha, inclusive a do cofre do PC | Não |
 | `uncertain` | `command` | O comando saiu e o robô não confirmou | Talvez |
+| `agent_starting` | todos | Geral: o agente ainda está assumindo o PC e recusa antes de tratar a mensagem | Não |
+| `invalid_message` | todos | Geral: a mensagem foi recusada antes de ser tratada | Não |
 
 ### A chave selada
 

@@ -5,8 +5,13 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
+using UniOver.BuildingBlocks.Messaging;
 using UniOver.BuildingBlocks.Persistence;
+using UniOver.BuildingBlocks.Web;
+using UniOver.Modules.Devices.Contracts.Agents;
+using UniOver.Modules.Devices.Contracts.Pairing;
 using UniOver.Modules.Identity.Contracts;
+using UniOver.Modules.Vacuum.Adapters;
 using UniOver.Modules.Vacuum.Audit;
 using UniOver.Modules.Vacuum.Features;
 using UniOver.Modules.Vacuum.Persistence;
@@ -15,8 +20,9 @@ using UniOver.SharedKernel.Audit;
 namespace UniOver.Modules.Vacuum;
 
 /// <summary>
-/// The robot vacuums of each account: a name and the hash that the app calculates. The key of a robot and its id at the maker never come
-/// here (ADR 0059). Off by default.
+/// The robot vacuums of each account and the ones it receives from the family: a name and the hash that the app calculates, and the PCs of
+/// the holder that keep their keys and command them. The
+/// key of a robot only passes sealed, and its id at the maker never comes here (ADR 0059). The <c>appsettings.json</c> of the Host turns it on.
 /// </summary>
 public static class VacuumModule
 {
@@ -30,15 +36,33 @@ public static class VacuumModule
         services.TryAddSingleton(TimeProvider.System);
         services.AddModuleDbContext<VacuumDbContext>(configuration, VacuumDbContext.SchemaName, typeof(VacuumDbContext).Assembly);
         services.AddOptions<VacuumModuleOptions>().Bind(configuration.GetSection(VacuumModuleOptions.SectionName));
+        services.AddIdempotencyStore<VacuumDbContext>();
+        services.AddScoped<IIdempotencyGateway<VacuumDbContext>, VacuumIdempotencyGateway>();
+        services.AddScoped<VacuumFamily>();
         services.AddScoped<VacuumRobots>();
+        services.AddScoped<VacuumCarriers>();
+        services.AddScoped<VacuumPcs>();
+        services.AddSingleton<VacuumPcTurns>();
+        services.AddSingleton<VacuumReplies>();
+        services.AddSingleton<IAgentMessageHandler>(sp => sp.GetRequiredService<VacuumReplies>());
+        services.AddSingleton<VacuumKeeper>();
+        services.AddSingleton<IAgentPresenceListener>(sp => sp.GetRequiredService<VacuumKeeper>());
 
         // Also with the module off: what was kept while it was on still leaves with the account and at the end of its time.
         services.AddScoped<IUserAccessListener, VacuumAccountListener>();
+        services.AddScoped<IIntegrationEventHandler<AgentRevoked>, VacuumAgentRevokedHandler>();
         services.AddAuditPurge<VacuumDbContext>(configuration, VacuumDbContext.SchemaName, "purge_audit", AuditRetentionPolicy.SecurityDays);
-        if (configuration.GetSection(VacuumModuleOptions.SectionName).GetValue<bool>(nameof(VacuumModuleOptions.Enabled)))
+        var options = configuration.GetSection(VacuumModuleOptions.SectionName).Get<VacuumModuleOptions>() ?? new VacuumModuleOptions();
+        if (options.Enabled)
         {
             // With the module off the page of activities does not name it.
             services.AddScoped<IAuditSource, VacuumAuditSource>();
+        }
+
+        if (options is { Enabled: true, Family: true })
+        {
+            // Without this line there is nothing to give and nobody receives a robot.
+            services.AddScoped<IShareableThings, VacuumThings>();
         }
 
         return services;

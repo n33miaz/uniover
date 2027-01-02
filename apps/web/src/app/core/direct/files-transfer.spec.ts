@@ -144,13 +144,27 @@ describe('sending a file to the PC', () => {
   it('waits for the PC when a whole window has no confirmation', async () => {
     const pipe = new Pipe();
     const long = FILES_WINDOW_BYTES + BLOCK;
-    const sending = sendFile(pipe, new Blob([new Uint8Array(long)]), options(long));
+    const window = FILES_WINDOW_BYTES / BLOCK;
+    const blob = new Blob([new Uint8Array(long)]);
+    const slice = vi.spyOn(blob, 'slice');
     const ends = () => pipe.sent.filter((frame) => frame.flags === FILES_FLAG.end).length;
-    await vi.waitFor(() => expect(ends()).toBe(FILES_WINDOW_BYTES / BLOCK));
+    // Resolves when the block leaves, however long reading and digesting it takes.
+    const left = (count: number) =>
+      new Promise<void>((resolve) => {
+        pipe.pc = () => {
+          if (ends() === count) resolve();
+        };
+      });
+    const full = left(window);
+    const sending = sendFile(pipe, blob, options(long));
+    await full;
+    // A sender that does not wait reads the next block before any timer runs.
     await new Promise((resolve) => setTimeout(resolve));
-    expect(ends()).toBe(FILES_WINDOW_BYTES / BLOCK);
+    expect(ends()).toBe(window);
+    expect(slice).toHaveBeenCalledTimes(window);
+    const next = left(window + 1);
     pipe.reply(ackFrame(TRANSFER, BLOCK));
-    await vi.waitFor(() => expect(ends()).toBe(FILES_WINDOW_BYTES / BLOCK + 1));
+    await next;
     pipe.reply(ackFrame(TRANSFER, long));
     await sending;
   });

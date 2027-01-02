@@ -3,13 +3,20 @@ import {
   ChangeDetectionStrategy,
   Component,
   DestroyRef,
+  ElementRef,
+  Injector,
+  afterNextRender,
   computed,
+  effect,
   inject,
   signal,
+  untracked,
+  viewChild,
 } from '@angular/core';
-import { RouterLink } from '@angular/router';
+import { Router, RouterLink } from '@angular/router';
 import { CardSheet } from '../../shared/ui/card-sheet';
 import { PressFx } from '../../shared/ui/press-fx';
+import { ReceivedFrom } from '../../shared/ui/received-from';
 import { LOADING_TIMING, LoadingFrame } from '../../shared/ui/skeleton/loading-frame';
 import { Skeleton } from '../../shared/ui/skeleton/skeleton';
 import { StatusDot } from '../../shared/ui/status-dot';
@@ -19,6 +26,7 @@ import { VacuumConnect } from './vacuum-connect';
 import { SEARCH, blankOf, type VacuumBlank } from './vacuum-errors';
 import { VacuumForget } from './vacuum-forget';
 import { VacuumIcon } from './vacuum-icon';
+import { VacuumPcSheet } from './vacuum-pc-sheet';
 import { VacuumRing } from './vacuum-ring';
 import { VacuumRows } from './vacuum-rows';
 import { VacuumStore } from './vacuum-store';
@@ -42,7 +50,7 @@ const READING_MS = 45_000;
 
 /**
  * "Aspirador": one robot at a time, in the shape of the TV and "Ar" remotes, commanded by the app of this phone with no server
- * between them. The state is read when the page opens and when it comes back to the front, and every command answers with it.
+ * between them, or by a PC of the account. The state is read when the page opens and when it comes back to the front, and every command answers with it.
  */
 @Component({
   selector: 'app-vacuum-page',
@@ -50,6 +58,7 @@ const READING_MS = 45_000;
     CardSheet,
     LoadingFrame,
     PressFx,
+    ReceivedFrom,
     RouterLink,
     Skeleton,
     StatusDot,
@@ -57,6 +66,7 @@ const READING_MS = 45_000;
     VacuumConnect,
     VacuumForget,
     VacuumIcon,
+    VacuumPcSheet,
     VacuumRing,
     VacuumRows,
     VacuumSwitchSheet,
@@ -68,6 +78,7 @@ const READING_MS = 45_000;
 })
 export class VacuumPage {
   protected readonly store = inject(VacuumStore);
+  private readonly injector = inject(Injector);
   protected readonly loading = $localize`:@@vacuum.loading:Lendo o robô…`;
   protected readonly moreTitle = $localize`:@@vacuum.more.title:Mais`;
   protected readonly stateText = stateText;
@@ -98,6 +109,10 @@ export class VacuumPage {
   );
   protected readonly switching = signal(false);
   protected readonly moreOpen = signal(false);
+  private readonly moreSheet = viewChild<CardSheet>('sheet');
+  private readonly wayOut = viewChild<ElementRef<HTMLButtonElement>>('wayOut');
+  /** The robot whose key the sheet gives to a PC. */
+  protected readonly usingPc = signal<VacuumUnit | null>(null);
   /** The robot that the window asks about. */
   protected readonly forgetting = signal<VacuumUnit | null>(null);
 
@@ -141,17 +156,37 @@ export class VacuumPage {
   protected readonly dock = computed(() => controlOf(this.unit(), 'dock'));
   protected readonly inSight = computed(() => controlsInSight(this.unit()));
   protected readonly more = computed(() => controlsInMore(this.unit()));
+  /** An own robot always has "Usar pelo PC"; without the app, a received one that does not answer has no row. */
+  protected readonly hasMenu = computed(() => {
+    const unit = this.shown();
+    return !!unit && (!unit.received || this.store.byPhone || this.more().length > 0);
+  });
+  private readonly lost = computed(() => !!this.shown()?.failure);
+  /** Whose a received robot is; nothing after the end of the access, which the page tells. */
+  protected readonly owner = computed(() => {
+    const unit = this.shown();
+    return unit?.failure === 'ended' ? null : this.store.holders()[unit?.sharedBy ?? ''];
+  });
+
+  /** A browser has nothing to show to an account without a robot, and nothing to look for one with. */
+  private readonly nothing = computed(
+    () => !this.store.byPhone && this.store.units()?.length === 0 && !this.store.failure(),
+  );
 
   protected readonly waiting = computed(() => {
     const unit = this.unit();
     if (unit) return !unit.controls && !unit.failure;
-    return this.store.units() === null && !this.store.failure();
+    return this.nothing() || (this.store.units() === null && !this.store.failure());
   });
   /** Why there is no control to show, or `null` with one. */
   protected readonly blank = computed<VacuumBlank | null>(() => {
-    const failure = this.unit() ? this.unit()?.failure : this.store.failure();
-    if (failure) return blankOf(failure);
-    if (this.unit()) return null;
+    const unit = this.unit();
+    const failure = unit ? unit.failure : this.store.failure();
+    if (failure) {
+      const way = unit?.way ?? (this.store.byPhone ? 'phone' : 'pc');
+      return blankOf(failure, way, unit?.received);
+    }
+    if (unit) return null;
     return {
       title: $localize`:@@vacuum.none.title:Nenhum Robô Conectado`,
       text: this.store.needsPermission()
@@ -170,6 +205,28 @@ export class VacuumPage {
     doc.addEventListener('visibilitychange', seen);
     inject(DestroyRef).onDestroy(() => doc.removeEventListener('visibilitychange', seen));
     void this.store.open();
+    const router = inject(Router);
+    effect(() => {
+      if (this.nothing()) void router.navigateByUrl('/', { replaceUrl: true });
+    });
+    effect(() => {
+      // The page says why the robot stopped answering, and nobody reads it behind the menu.
+      if (this.lost() || !this.hasMenu()) untracked(this.moreSheet)?.close();
+    });
+  }
+
+  /** The button that opened the menu is gone when its rows are: the keyboard goes on from the way out. */
+  protected closeMore(): void {
+    this.moreOpen.set(false);
+    if (this.hasMenu()) return;
+    // Without an animation the menu closes before the way out is drawn.
+    afterNextRender(() => this.wayOut()?.nativeElement.focus(), { injector: this.injector });
+  }
+
+  /** A PC may have the key now, or not any more. */
+  protected leavePcs(): void {
+    this.usingPc.set(null);
+    void this.store.refresh();
   }
 
   protected leave({ way }: VacuumBlank): void {

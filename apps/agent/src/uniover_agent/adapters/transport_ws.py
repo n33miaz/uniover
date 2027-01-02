@@ -307,6 +307,19 @@ class WebSocketTransport:
                 raise outcome from None
             raise TransportError("o canal fechou durante o envio") from None
 
+    def reply_path(self, command_id: str) -> Callable[[], bool]:
+        """Chamado quando o comando chega; diz depois se a conexão que o trouxe ainda está aqui
+        (a atual, ou a anterior de uma troca enquanto não fecha)."""
+        leaving = self._leaving
+        came_before = self._seen is not None and command_id not in self._seen
+        link = leaving._ws if leaving is not None and came_before else self._ws
+
+        def answerable() -> bool:
+            old = self._leaving
+            return link is not None and (link is self._ws or (old is not None and link is old._ws))
+
+        return answerable
+
     def _leaving_link(
         self, message: dict[str, Any]
     ) -> ClientConnection | ThreadedConnection | None:

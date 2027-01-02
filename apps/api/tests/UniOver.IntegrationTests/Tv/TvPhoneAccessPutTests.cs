@@ -164,9 +164,10 @@ public sealed class TvPhoneAccessPutTests(PostgresFixture postgres)
     [Fact]
     public async Task Put_OfADeliveryBeingTakenBack_IsExpired_AndNothingIsSent()
     {
-        await using var app = await TvApp.StartAsync(postgres);
+        var look = new LookAfterHello();
+        await using var app = await TvApp.StartAsync(postgres, new() { ConfigureServices = look.Watch });
         var scene = await TvPhoneAccessScene.SetAsync(app);
-        await using var agent = await scene.ConnectAsync();
+        await using var agent = await scene.ConnectAndBeLookedAtAsync(look);
         var transfer = await scene.OpenAsync(agent);
         var dropping = await scene.AddRowAsync(mayHold: true, dropping: true);
 

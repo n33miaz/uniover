@@ -43,6 +43,8 @@ const DATA_ERASED = 'data-erased';
 
 const LATE = Symbol('late');
 
+const invalidSession = () => new ApiProblem(401, 'unauthenticated', 'Sessão inválida ou expirada.');
+
 /** Espera por `run` só até o limite; o que está em voo não é cortado. */
 async function within<T>(run: Promise<T>, limitMs: number): Promise<T | typeof LATE> {
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -63,6 +65,8 @@ export type RenewOutcome = 'renewed' | 'unauthenticated' | 'unavailable';
 interface AuthorizedOptions {
   readonly stepUp?: boolean;
   readonly rereadOnForbidden?: boolean;
+  /** The account that made the request, for a caller that already asked for a token. */
+  readonly account?: string | null;
 }
 
 interface LogoutOptions {
@@ -318,6 +322,9 @@ export class AuthService {
    * Executa uma chamada autenticada: garante token válido, renova **uma** vez e repete se vier 401, e, se vier
    * 403 de confirmação pendente, pede a passkey e repete **uma** vez. Nunca entra em laço.
    *
+   * A repetição é só da conta que fez a primeira tentativa (`isSessionOf`): se a sessão saiu ou passou a ser de outra,
+   * nada é reenviado e quem chamou recebe a primeira recusa.
+   *
    * Um 403 de acesso (a conta não tem o papel ou a permissão da rota) também faz a conta ser relida em segundo plano
    * (`refreshUser('forbidden')`), para a tela parar de oferecer o que a API recusa; o erro sobe igual, sem esperar.
    */
@@ -331,7 +338,14 @@ export class AuthService {
         this.noteDenied(error, options);
         throw error;
       });
+    const asker = options.account ?? this.session.sessionAccountId();
     const token = await this.validToken();
+    // The renewal may bring the account another tab signed in: nothing is sent, and it reads as an ended session.
+    // Not `isSessionOf`: its stored hint changes only with `/me`, which would then refuse to read the new account.
+    if (asker !== null && this.session.sessionAccountId() !== asker) throw invalidSession();
+    const owner = this.session.sessionAccountId();
+    // Sem conta conhecida (token sem `sub` e `/me` por vir) não há com o que comparar.
+    const sameAccount = () => owner === null || this.session.isSessionOf(owner);
     try {
       return await call(token);
     } catch (error) {
@@ -341,8 +355,12 @@ export class AuthService {
       if (problem.status === 401) {
         // Outra chamada pode já ter renovado enquanto esta voava: então basta repetir com o token novo.
         const current = this.session.bearer();
-        if (current && current !== token) return final(call(current));
+        if (current && current !== token) {
+          if (!sameAccount()) throw error;
+          return final(call(current));
+        }
         const outcome = await this.renew();
+        if (!sameAccount()) throw error;
         const fresh = this.session.bearer();
         // Quem diz se a sessão acabou é a renovação: sem resposta dela, este 401 só quer dizer "ainda não sei".
         if (outcome === 'unavailable') throw networkProblem();
@@ -356,7 +374,10 @@ export class AuthService {
         const { action, target } = problem;
         if (!stepUp || !(await (target ? stepUp.confirm(action, target) : stepUp.confirm(action))))
           throw error;
-        return final(call(await this.validToken()));
+        // Antes e depois: o diálogo demora, e o token pedido agora pode vir de uma renovação que trouxe outra conta.
+        const again = sameAccount() ? await this.validToken() : null;
+        if (again === null || !sameAccount()) throw error;
+        return final(call(again));
       }
       this.noteDenied(error, options);
       throw error;
@@ -435,15 +456,13 @@ export class AuthService {
     const token = this.session.bearer(Date.now() + this.config.minLeadMs);
     if (token) return token;
     if (this.session.status() === 'anonymous') {
-      throw new ApiProblem(401, 'unauthenticated', 'Sessão inválida ou expirada.');
+      throw invalidSession();
     }
     const outcome = await this.renew();
     // Se a renovação falhou mas o token ainda dura alguns segundos, ele serve.
     const usable = this.session.bearer();
     if (usable) return usable;
-    throw outcome === 'unauthenticated'
-      ? new ApiProblem(401, 'unauthenticated', 'Sessão inválida ou expirada.')
-      : networkProblem();
+    throw outcome === 'unauthenticated' ? invalidSession() : networkProblem();
   }
 
   private async runInit(): Promise<void> {

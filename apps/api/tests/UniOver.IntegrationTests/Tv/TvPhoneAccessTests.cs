@@ -1,13 +1,17 @@
+using System.Data.Common;
 using System.Net;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.Extensions.DependencyInjection;
 using UniOver.IntegrationTests.Devices.Pairing;
 using UniOver.IntegrationTests.Devices.Transport;
 using UniOver.IntegrationTests.Identity.Guests;
 using UniOver.IntegrationTests.Infrastructure;
 using UniOver.Modules.Tv.Domain;
+using UniOver.Modules.Tv.Persistence;
 
 namespace UniOver.IntegrationTests.Tv;
 
@@ -47,6 +51,14 @@ internal sealed record TvPhoneAccessScene(TvApp App, GuestSession Owner, Guid Tv
     }
 
     public Task<FakeAgent> ConnectAsync() => TvSharedPc.ConnectAsync(App, Pc, Capable);
+
+    /// <summary>For a test that stores a pending drop next: the look of the hello can no longer send it.</summary>
+    public async Task<FakeAgent> ConnectAndBeLookedAtAsync(LookAfterHello look)
+    {
+        var agent = await ConnectAsync();
+        await look.Ended.WaitAsync(FakeAgent.Patience, Ct);
+        return agent;
+    }
 
     public Task<HttpResponseMessage> BeginAsync(string? slug = null, string? bearer = null) =>
         App.PostAsync(BeginUrl, new { agentSlug = slug ?? Pc.Slug }, bearer ?? Owner.Login.AccessToken);
@@ -167,6 +179,30 @@ internal sealed record TvPhoneAccessScene(TvApp App, GuestSession Owner, Guid Tv
     }
 }
 
+/// <summary>
+/// A hello starts a look at the permissions that nobody waits for. Its last query reads the pending drops of the PC: once that is
+/// answered, a drop stored later is not one the look sends.
+/// </summary>
+internal sealed class LookAfterHello : DbCommandInterceptor
+{
+    private readonly TaskCompletionSource _ended = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    public Task Ended => _ended.Task;
+
+    public void Watch(IServiceCollection services) => services.ConfigureDbContext<TvDbContext>(b => b.AddInterceptors(this));
+
+    public override ValueTask<DbDataReader> ReaderExecutedAsync(
+        DbCommand command, CommandExecutedEventData eventData, DbDataReader result, CancellationToken cancellationToken = default)
+    {
+        if (command.CommandText.Contains("drop_at IS NOT NULL", StringComparison.Ordinal))
+        {
+            _ended.TrySetResult();
+        }
+
+        return ValueTask.FromResult(result);
+    }
+}
+
 /// <summary>The first half of giving the permission of the phone to a PC (ADR 0062): who may, and what the app gets to compute the code.</summary>
 [Collection(PostgresGroup.Name)]
 public sealed class TvPhoneAccessTests(PostgresFixture postgres)
@@ -265,9 +301,10 @@ public sealed class TvPhoneAccessTests(PostgresFixture postgres)
     [Fact]
     public async Task Begin_WhileThePcStillHasToDropTheFormerOne_IsRefused()
     {
-        await using var app = await TvApp.StartAsync(postgres);
+        var look = new LookAfterHello();
+        await using var app = await TvApp.StartAsync(postgres, new() { ConfigureServices = look.Watch });
         var scene = await TvPhoneAccessScene.SetAsync(app);
-        await using var agent = await scene.ConnectAsync();
+        await using var agent = await scene.ConnectAndBeLookedAtAsync(look);
         var dropping = await scene.AddRowAsync(mayHold: true, dropping: true);
 
         var request = scene.BeginAsync();

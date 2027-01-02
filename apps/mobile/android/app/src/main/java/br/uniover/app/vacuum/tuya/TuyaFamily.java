@@ -27,6 +27,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Function;
 import java.util.function.Supplier;
 import java.util.regex.Pattern;
+import org.json.JSONObject;
 
 /** Robots of the Tuya platform: announcements over UDP, and messages over TCP encrypted with a key that the person gives. */
 public final class TuyaFamily implements VacuumFamily {
@@ -231,6 +232,25 @@ public final class TuyaFamily implements VacuumFamily {
     @Override
     public List<Control> read(PairedTv robot) throws TvError {
         return known(robot).controls(talk(robot, addressOf(robot), TuyaSession::read));
+    }
+
+    @Override
+    public String forPc(PairedTv robot) throws TvError {
+        known(robot);
+        String key = robot.data().get(KEY);
+        String device = identity(robot);
+        if (key == null || device == null || robot.address() == null) {
+            throw new TvError(TvError.NOT_PAIRED);
+        }
+        return new JSONObject(
+            Map.of(
+                "key", key,
+                "device", device,
+                "product", robot.data().get(TuyaAnnouncement.PRODUCT),
+                "version", robot.data().get(VERSION),
+                "address", robot.address()
+            )
+        ).toString();
     }
 
     /** Reads first: a robot that does not answer, or that has another key, gets no command. */

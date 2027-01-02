@@ -202,9 +202,10 @@ public sealed class TvFamilyTests(PostgresFixture postgres)
             {
                 ["Modules:Tv:Family"] = family.ToString(),
                 ["Modules:Devices:Family"] = pcs.ToString(),
-                // The tables of these two are not in this database.
+                // The tables of these three are not in this database.
                 ["Modules:Shopping:Family"] = "false",
                 ["Modules:Climate:Enabled"] = "false",
+                ["Modules:Vacuum:Family"] = "false",
             },
         });
         // A PC that is off is waited for only while it may be coming back.

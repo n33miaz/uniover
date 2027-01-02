@@ -1,3 +1,4 @@
+using System.Collections.Frozen;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.Extensions.DependencyInjection;
@@ -36,6 +37,35 @@ internal sealed partial class AgentHub(
     private const string KeepAliveCapability = "transport.keepalive.v1";
     private const string AgentKeepAliveType = "agent.keepalive.v1";
     private const string ApiKeepAliveType = "api.keepalive.v1";
+
+    /// <summary>
+    /// The messages that carry the content of a request and come before its result, with the <c>correlationId</c> of the command. Only these
+    /// may still come by a link that left by handover; every other type is an event, which speaks for the PC and needs the current link.
+    /// </summary>
+    internal static FrozenSet<string> PairedReplies { get; } = new[]
+    {
+        AgentMessageTypes.AgentLogsV1,
+        AgentMessageTypes.PcClipboardV1,
+        AgentMessageTypes.PcFilesAccessV1,
+        AgentMessageTypes.PcFilesGetReadyV1,
+        AgentMessageTypes.PcFilesListV1,
+        AgentMessageTypes.PcFilesPutReadyV1,
+        AgentMessageTypes.PcFilesRootsV1,
+        AgentMessageTypes.PcMediaStateV1,
+        AgentMessageTypes.PcPowerLidStateV1,
+        AgentMessageTypes.PcRtcAnswerV1,
+        AgentMessageTypes.PcUnlockCodesV1,
+        AgentMessageTypes.PcUnlockResultV1,
+        AgentMessageTypes.TvAccessOfferV1,
+        AgentMessageTypes.TvAppsV1,
+        AgentMessageTypes.TvAppsV2,
+        AgentMessageTypes.TvCleanupResultV1,
+        AgentMessageTypes.TvDiscoveryV1,
+        AgentMessageTypes.TvInputsV1,
+        AgentMessageTypes.TvLivreStateV1,
+        AgentMessageTypes.VacuumKeyOfferV1,
+        AgentMessageTypes.VacuumStateV1,
+    }.ToFrozenSet(StringComparer.Ordinal);
 
     /// <summary>O id opaco deste processo: vai no <c>api.restart.v1</c> e volta no <c>swapFrom</c> de quem ainda alcançou a instância que sai.</summary>
     public string InstanceId { get; } = Guid.NewGuid().ToString("N");
@@ -252,6 +282,16 @@ internal sealed partial class AgentHub(
             return true;
         }
 
+        if (!isCurrent && PairedReplies.Contains(envelope.Type) && envelope.CorrelationId is { } request
+            && connections.IsHandedOver(session) && !connections.IsRevoked(agentId)
+            && correlator.IsAwaitingOn(agentId, request, session))
+        {
+            // The content of a request that this link took, sent before its result: without it the caller would get a result with nothing in
+            // it. It is handled here, before the next frame is read, so the result still comes after the content.
+            await DeliverContentAsync(agentId, envelope, cancellationToken);
+            return true;
+        }
+
         if (!isCurrent)
         {
             // A sessão substituída ou revogada não pode entregar respostas nem disparar tratadores. A revogada fecha por
@@ -318,10 +358,6 @@ internal sealed partial class AgentHub(
                 await RecordDiagnosticsAsync(agentId, envelope, cancellationToken);
                 break;
 
-            case AgentMessageTypes.AgentLogsV1:
-                CompleteLogs(agentId, envelope);
-                break;
-
             case AgentKeepAliveType:
                 // A paridade lê o atraso do laço do mesmo lugar que a saúde: o batimento guardado (o de uma sessão
                 // substituída não é guardado nem contado).
@@ -337,11 +373,23 @@ internal sealed partial class AgentHub(
                 break;
 
             default:
-                await DispatchAsync(agentId, envelope, cancellationToken);
+                await DeliverContentAsync(agentId, envelope, cancellationToken);
                 break;
         }
 
         return true;
+    }
+
+    /// <summary>The log goes to who asked for it, kept by the hub itself; any other content goes to the handlers of its type.</summary>
+    private async Task DeliverContentAsync(string agentId, ValidatedEnvelope envelope, CancellationToken cancellationToken)
+    {
+        if (envelope.Type == AgentMessageTypes.AgentLogsV1)
+        {
+            CompleteLogs(agentId, envelope);
+            return;
+        }
+
+        await DispatchAsync(agentId, envelope, cancellationToken);
     }
 
     /// <summary>

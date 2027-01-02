@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.WebSockets;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -70,7 +71,8 @@ public sealed class TvPcSwitchTests(PostgresFixture postgres)
                     ["os"] = "Windows 11 (10.0.26200)",
                     ["tv"] = new JsonObject { ["kind"] = "android", ["host"] = TvAddress },
                 }));
-            await TvApp.WaitUntilAsync(() => App.Presence.Get(Current.Slug)?.Host?.TvHost == TvAddress, "hello");
+            // A PC that left keeps its host in the presence, so only a connected one counts.
+            await TvApp.WaitUntilAsync(() => App.Presence.Get(Current.Slug) is { Connected: true, Host.TvHost: TvAddress }, "hello");
             return agent;
         }
 
@@ -409,6 +411,9 @@ public sealed class TvPcSwitchTests(PostgresFixture postgres)
 
         app.Time.Advance(TimeSpan.FromMinutes(5));
         await using var again = await scene.ConnectSpareAsync();
+        // The connection still open already met that wait: the new one is in place when it replaces the old one.
+        (await spare.WaitForCloseAsync()).Status.Should().Be((WebSocketCloseStatus)4409);
+        await TvApp.WaitUntilAsync(() => app.Presence.Get(scene.Spare.Slug) is { HelloAt: not null }, "the new hello");
         await scene.UseAsync();
         await FindAsync(again);
     }

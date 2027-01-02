@@ -325,6 +325,19 @@ export interface UniOverVacuumPlugin {
     control: string;
     value?: boolean | string;
   }): Promise<{ readonly controls: readonly UniOverVacuumControl[] }>;
+  /** Which robot of `account` this is: a hash that is the same on every phone of it. An older app does not have it. */
+  accountHash?(options: { id: string; account: string }): Promise<{ readonly hash: string }>;
+  /**
+   * Seals the key of the robot to one PC, after the person types its code in a window of the app. `robotId`: the one of the API.
+   * Since `version` 3.
+   */
+  giveKey?(options: {
+    id: string;
+    robotId: string;
+    agentId: string;
+    transferId: string;
+    publicKey: string;
+  }): Promise<{ readonly sealed: string }>;
   forget(options: { id: string }): Promise<unknown>;
 }
 
@@ -396,6 +409,14 @@ export function readUniOverSchedule(win: Window): UniOverSchedulePlugin | null {
 export function readUniOverRest(win: Window): UniOverRestPlugin | null {
   const plugin = plugins(win)?.UniOverRest;
   return typeof plugin?.set === 'function' ? plugin : null;
+}
+
+/** Whether this version of the app gives the key of a robot to a PC. */
+export function givesVacuumKey(
+  plugin: UniOverVacuumPlugin,
+  version: number,
+): plugin is UniOverVacuumPlugin & Required<Pick<UniOverVacuumPlugin, 'giveKey' | 'accountHash'>> {
+  return [plugin.giveKey, plugin.accountHash].every((m) => typeof m === 'function') && version >= 3;
 }
 
 /** `null` in a browser and in an app version that does not control robot vacuums. */

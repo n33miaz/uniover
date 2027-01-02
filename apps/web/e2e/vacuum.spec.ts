@@ -1,9 +1,18 @@
 import type { Page } from '@playwright/test';
 import { mockIdentityApi } from './auth/identity-mock';
-import { expect, expectNoHorizontalScroll, test } from './fixtures';
+import { expect, expectNoHorizontalScroll, screenshot, test } from './fixtures';
 import { expectNoA11yViolations, settle, smallTargets } from './screens/screen-helpers';
 import { installFakeEventSource, mockTvApi } from './tv/tv-mock';
-import { CLEANING, OTHER, ROOM, calls, failWith, installFakeVacuum } from './vacuum-mock';
+import {
+  CLEANING,
+  OTHER,
+  ROOM,
+  calls,
+  failWith,
+  installFakeVacuum,
+  mockVacuumApi,
+  robotControls,
+} from './vacuum-mock';
 import { openModule } from './home/open-module';
 
 // The API is mocked by Playwright routes, which do not see what goes through the service worker.
@@ -34,6 +43,17 @@ async function open(page: Page) {
   await uncovered(page);
 }
 
+const connectRow = (page: Page) => page.getByRole('link', { name: 'Conectar Aspirador' });
+
+/** Counts in the page every card of the vacuum that appears, even one that leaves at once. */
+const countCards = (page: Page) =>
+  page.addInitScript(() => {
+    const counted = Object.assign(window, { vacuumCards: 0 });
+    new MutationObserver(() => {
+      if (document.querySelector('article[data-module="vacuum"]')) counted.vacuumCards += 1;
+    }).observe(document, { childList: true, subtree: true });
+  });
+
 /** Where each piece is: top and bottom, in pixels of the page. */
 const edges = (page: Page, selectors: readonly string[]) =>
   page.evaluate(
@@ -53,7 +73,7 @@ test('without the app there is no card and the address goes to Início', async (
 });
 
 test('the card of Início draws the robot of the page', async ({ context, page }) => {
-  await installFakeVacuum(context);
+  await installFakeVacuum(context, { units: [ROOM], fails: { state: 'unreachable' } });
   await page.goto('/');
   const card = page.locator('article[data-module="vacuum"] path.line');
   const drawing = (await card.getAttribute('d'))!;
@@ -62,10 +82,13 @@ test('the card of Início draws the robot of the page', async ({ context, page }
   expect(await robot.getAttribute('d')).toContain(drawing);
 });
 
-test('from the card of Início to a robot that cleans', async ({ context, page }) => {
+test('from the row of Configurações to a robot that cleans', async ({ context, page }) => {
   await installFakeVacuum(context);
+  await mockVacuumApi(context, { robots: [] });
   await page.goto('/');
-  await openModule(page, 'vacuum');
+  await expect(page.locator('article[data-module="tv"]')).toBeVisible();
+  await page.goto('/ajustes');
+  await connectRow(page).click();
   await expect(page).toHaveURL(/\/aspirador$/);
   await key(page, 'Procurar Robô').click();
   await expect(page.getByText('Ainda não funciona com este modelo')).toBeVisible();
@@ -109,6 +132,48 @@ test('from the card of Início to a robot that cleans', async ({ context, page }
     { id: 'n1', control: 'cleaning', value: true },
     { id: 'n1', control: 'dock' },
   ]);
+
+  await page.getByRole('link', { name: 'Voltar ao Início' }).click();
+  await expect(page.locator('article[data-module="vacuum"]')).toBeVisible();
+});
+
+for (const [width, height] of [
+  [360, 640],
+  [768, 1024],
+  [1280, 800],
+] as const) {
+  for (const colorScheme of ['light', 'dark'] as const) {
+    test(`without a robot only Configurações has it, ${width} ${colorScheme}`, async ({
+      context,
+      page,
+    }) => {
+      await page.emulateMedia({ colorScheme });
+      await page.setViewportSize({ width, height });
+      await installFakeVacuum(context);
+      await mockVacuumApi(context, { robots: [] });
+      await countCards(page);
+      await page.goto('/');
+      await expect(page.locator('article[data-module="tv"]')).toBeVisible();
+      await settle(page);
+      expect(await page.evaluate(() => (window as { vacuumCards?: number }).vacuumCards)).toBe(0);
+      await page.goto('/ajustes');
+      await expect(connectRow(page)).toBeVisible();
+      await settle(page);
+      await expectNoHorizontalScroll(page);
+      await expectNoA11yViolations(page);
+      await connectRow(page).scrollIntoViewIfNeeded();
+      await screenshot(page, `test-results/vacuum-row-${width}-${colorScheme}.png`);
+    });
+  }
+}
+
+test('with a robot Configurações does not offer to connect one', async ({ context, page }) => {
+  await installFakeVacuum(context, { units: [ROOM] });
+  await mockVacuumApi(context, { robots: [] });
+  await page.goto('/ajustes');
+  await expect(page.getByRole('link', { name: 'Dispositivos' })).toBeVisible();
+  await settle(page);
+  await expect(connectRow(page)).toHaveCount(0);
 });
 
 for (const [width, height] of [
@@ -324,4 +389,105 @@ test('with reduced motion nothing moves, and the state is still clear', async ({
   await page.getByRole('button', { name: 'Conectar Outro Robô' }).click();
   await expect(page.getByRole('heading', { name: 'Procurando o Robô' })).toBeVisible();
   expect(await moving()).toBe(0);
+});
+
+test.describe('by a PC, in a browser', () => {
+  /** What the browser asked of the robot, without the readings of the list. */
+  const asked = (requests: readonly string[]) => requests.filter((one) => one !== 'GET');
+
+  async function openByPc(page: Page) {
+    await page.goto('/aspirador');
+    await expect(title(page)).toHaveText('Robô da Sala');
+    await expect(page.locator('.state')).toBeVisible();
+    await uncovered(page);
+  }
+
+  test('commands from the card of Início, and offers nothing of the phone', async ({
+    context,
+    page,
+  }) => {
+    const pc = await mockVacuumApi(context);
+    await page.goto('/');
+    await openModule(page, 'vacuum');
+    await expect(page.locator('.state')).toHaveText('Carregando');
+    await key(page, 'Limpar').click();
+    await expect(page.locator('.state')).toHaveText('Limpando');
+    await expect(page.getByText('Confirmado pelo robô')).toBeVisible();
+    expect(asked(pc.requests)).toEqual(['GET r1/state', 'POST r1/commands']);
+    await page.getByRole('button', { name: 'Mais opções' }).click();
+    const menu = page.getByRole('dialog', { name: 'Mais' });
+    await expect(menu.getByRole('button', { name: 'Achar o Robô' })).toBeVisible();
+    await expect(menu.getByText(/Conectar Outro Robô|Esquecer Este Robô/)).toHaveCount(0);
+  });
+
+  test('an account without a robot goes to Início', async ({ context, page }) => {
+    await mockVacuumApi(context, { robots: [] });
+    await page.goto('/aspirador');
+    await expect(page).toHaveURL(/\/$/);
+    await expect(page.locator('article[data-module="tv"]')).toBeVisible();
+    await expect(page.locator('article[data-module="vacuum"]')).toHaveCount(0);
+  });
+
+  test('a robot that leaves the account takes the page to Início', async ({ context, page }) => {
+    const pc = await mockVacuumApi(context);
+    await openByPc(page);
+    pc.robots = [];
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+    await expect(page).toHaveURL(/\/$/);
+  });
+
+  test('a command without an answer is read again, and not sent again', async ({
+    context,
+    page,
+  }) => {
+    const pc = await mockVacuumApi(context, { uncertain: true });
+    await openByPc(page);
+    await key(page, 'Limpar').click();
+    await expect(page.getByRole('alert')).toContainText('O robô não confirmou');
+    pc.controls = robotControls(CLEANING);
+    await key(page, 'Ler de Novo').click();
+    await expect(page.locator('.state')).toHaveText('Limpando');
+    await expect(page.getByRole('alert')).toHaveCount(0);
+    expect(asked(pc.requests)).toEqual(['GET r1/state', 'POST r1/commands', 'GET r1/state']);
+  });
+
+  test('the keyboard goes back to the menu when the PC goes away', async ({ context, page }) => {
+    const pc = await mockVacuumApi(context);
+    await openByPc(page);
+    await page.getByRole('button', { name: 'Mais opções' }).press('Enter');
+    pc.refuse = 'agent_offline';
+    await page.getByRole('button', { name: 'Achar o Robô' }).press('Enter');
+    await expect(page.getByRole('alert')).toContainText('O PC está desligado.');
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Mais opções' })).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(page.getByRole('dialog').getByRole('listitem')).toHaveText(['Usar pelo PC']);
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    pc.refuse = null;
+    await key(page, 'Tentar de Novo').press('Enter');
+    await expect(page.locator('.state')).toHaveText('Carregando');
+  });
+
+  for (const colorScheme of ['light', 'dark'] as const)
+    for (const [width, height] of [
+      [360, 640],
+      [768, 1024],
+      [1280, 800],
+    ] as const)
+      test(`every state is readable, ${width} ${colorScheme}`, async ({ context, page }) => {
+        await page.emulateMedia({ colorScheme });
+        await page.setViewportSize({ width, height });
+        const pc = await mockVacuumApi(context);
+        await openByPc(page);
+        for (const code of [null, 'agent_offline', 'no_pc', 'not_paired', 'forbidden']) {
+          pc.refuse = code;
+          await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+          await expect(page.locator('.empty')).toHaveCount(code ? 1 : 0);
+          await settle(page);
+          await expectNoHorizontalScroll(page);
+          expect(await smallTargets(page)).toEqual([]);
+          await expectNoA11yViolations(page);
+        }
+      });
 });

@@ -38,6 +38,9 @@ A comparação dos caminhos sem custo está em [`docs/plans/air-conditioner.md`]
     sessões. Quando essa chave muda e a anterior está em `PreviousSigningKey`, a linha passa para a atual. Quando nenhuma abre a linha, o
     módulo **falha fechado**: não sorteia outra, não apaga nada, responde `climate-key-unavailable` a quem conecta e escreve o remédio no
     log. Com a chave de assinatura temporária, a linha nunca é criada nem aberta.
+11. **Ninguém informa o país.** `country` é opcional: sem ele, a API tenta o país do navegador (`Accept-Language`), o Brasil e um de
+    cada outra região do fabricante, e guarda o que respondeu. Só uma recusa leva ao próximo, e são no máximo quatro chamadas. O token
+    só vai aos endereços fixos do item 4. Quem manda `country` continua sendo atendido só nele.
 
 ## Consequências
 

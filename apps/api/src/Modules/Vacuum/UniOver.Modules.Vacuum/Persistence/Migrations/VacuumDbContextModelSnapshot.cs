@@ -23,6 +23,121 @@ namespace UniOver.Modules.Vacuum.Persistence.Migrations
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
+            modelBuilder.Entity("UniOver.BuildingBlocks.Persistence.IdempotencyRecord", b =>
+                {
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_id");
+
+                    b.Property<Guid>("Key")
+                        .HasColumnType("uuid")
+                        .HasColumnName("key");
+
+                    b.Property<DateTimeOffset?>("CompletedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("completed_at");
+
+                    b.Property<string>("ContentType")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("content_type");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<DateTimeOffset>("ExpiresAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("expires_at");
+
+                    b.Property<Guid>("Generation")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("generation")
+                        .HasDefaultValueSql("gen_random_uuid()");
+
+                    b.Property<string>("Location")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)")
+                        .HasColumnName("location");
+
+                    b.Property<string>("Method")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)")
+                        .HasColumnName("method");
+
+                    b.Property<byte[]>("RequestHash")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("bytea")
+                        .HasColumnName("request_hash");
+
+                    b.Property<string>("ResponseBody")
+                        .HasColumnType("text")
+                        .HasColumnName("response_body");
+
+                    b.Property<string>("Route")
+                        .IsRequired()
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)")
+                        .HasColumnName("route");
+
+                    b.Property<int?>("StatusCode")
+                        .HasColumnType("integer")
+                        .HasColumnName("status_code");
+
+                    b.HasKey("UserId", "Key")
+                        .HasName("pk_idempotency_keys");
+
+                    b.HasIndex("ExpiresAt")
+                        .HasDatabaseName("ix_idempotency_keys_expires_at");
+
+                    b.ToTable("idempotency_keys", "vacuum");
+                });
+
+            modelBuilder.Entity("UniOver.Modules.Vacuum.Domain.VacuumCarrier", b =>
+                {
+                    b.Property<Guid>("RobotId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("robot_id");
+
+                    b.Property<string>("AgentSlug")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("agent_slug");
+
+                    b.Property<DateTimeOffset>("Since")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("since");
+
+                    b.Property<string>("State")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("state");
+
+                    b.Property<Guid?>("TransferId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("transfer_id");
+
+                    b.Property<Guid?>("TransferSession")
+                        .HasColumnType("uuid")
+                        .HasColumnName("transfer_session");
+
+                    b.Property<DateTimeOffset?>("TransferUntil")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("transfer_until");
+
+                    b.HasKey("RobotId", "AgentSlug")
+                        .HasName("pk_carriers");
+
+                    b.HasIndex("AgentSlug")
+                        .HasDatabaseName("ix_carriers_agent_slug");
+
+                    b.ToTable("carriers", "vacuum");
+                });
+
             modelBuilder.Entity("UniOver.Modules.Vacuum.Domain.VacuumRobot", b =>
                 {
                     b.Property<Guid>("Id")
@@ -69,6 +184,11 @@ namespace UniOver.Modules.Vacuum.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("actor_user_id");
 
+                    b.Property<string>("Control")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("control");
+
                     b.Property<string>("Event")
                         .IsRequired()
                         .HasMaxLength(24)
@@ -78,6 +198,11 @@ namespace UniOver.Modules.Vacuum.Persistence.Migrations
                     b.Property<DateTimeOffset>("OccurredAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("occurred_at");
+
+                    b.Property<string>("Outcome")
+                        .HasMaxLength(24)
+                        .HasColumnType("character varying(24)")
+                        .HasColumnName("outcome");
 
                     b.Property<Guid>("RobotId")
                         .HasColumnType("uuid")
@@ -90,6 +215,16 @@ namespace UniOver.Modules.Vacuum.Persistence.Migrations
                         .HasDatabaseName("ix_robot_audit_occurred_at_id");
 
                     b.ToTable("robot_audit", "vacuum");
+                });
+
+            modelBuilder.Entity("UniOver.Modules.Vacuum.Domain.VacuumCarrier", b =>
+                {
+                    b.HasOne("UniOver.Modules.Vacuum.Domain.VacuumRobot", null)
+                        .WithMany()
+                        .HasForeignKey("RobotId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_carriers_robots_robot_id");
                 });
 #pragma warning restore 612, 618
         }

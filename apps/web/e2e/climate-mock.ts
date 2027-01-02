@@ -5,6 +5,7 @@ import {
   type ClimateOffAnswer,
   type ClimateUnit,
 } from '../src/app/modules/climate/climate-types';
+import type { ClimateEnergyAnswer } from '../src/app/modules/climate/climate-energy-store';
 
 const PROBLEM_BASE = 'https://uniover.app/problems/';
 
@@ -13,6 +14,7 @@ export interface ClimateMock {
   on: boolean;
   connection: 'none' | 'ok' | 'refused' | 'busy';
   units: ClimateUnit[];
+  energy: ClimateEnergyAnswer;
   /** The next command is refused with this problem. */
   failNext: { readonly status: number; readonly kind: string } | null;
   /** The units that do not turn off with the others. */
@@ -94,6 +96,7 @@ export async function mockClimateApi(context: BrowserContext): Promise<ClimateMo
     on: true,
     connection: 'ok',
     units: syntheticUnits(),
+    energy: { price: null, permission: null, units: [] },
     failNext: null,
     stubborn: [],
     requests: [],
@@ -114,6 +117,7 @@ export async function mockClimateApi(context: BrowserContext): Promise<ClimateMo
     mock.requests.push({ method, path, body });
     if (!mock.on) return route.fulfill({ status: 404 });
     if (path === 'units') return json(route, { connection: mock.connection, units: mock.units });
+    if (path === 'energy') return json(route, mock.energy);
     if (path === 'connection') {
       mock.connection = method === 'PUT' ? 'ok' : 'none';
       return route.fulfill({ status: 204 });
@@ -122,6 +126,10 @@ export async function mockClimateApi(context: BrowserContext): Promise<ClimateMo
       const { status, kind } = mock.failNext;
       mock.failNext = null;
       return problem(route, status, kind);
+    }
+    if (path === 'energy/price') {
+      mock.energy = { ...mock.energy, ...(body as { price: number | null }) };
+      return route.fulfill({ status: 204 });
     }
     if (path === 'units/off') {
       const units: ClimateOffAnswer['units'] = mock.units.map(({ id, online, state }) => {
