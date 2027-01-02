@@ -215,6 +215,8 @@ jobs:
         run: bash .github/scripts/dependabot-coauthor.test.sh
       - name: Test the browser install retry
         run: bash .github/scripts/install-playwright-browser.test.sh
+      - name: Test the test image download retry
+        run: bash .github/scripts/pull-test-images.test.sh
       - name: Testar a conferência de termos
         run: python3 .github/scripts/check-terms.test.py
       - name: Test the lock file cooldown
