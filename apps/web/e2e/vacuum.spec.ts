@@ -6,7 +6,6 @@ import { installFakeEventSource, mockTvApi } from './tv/tv-mock';
 import {
   CLEANING,
   OTHER,
-  ROBOT,
   ROOM,
   calls,
   failWith,
@@ -396,7 +395,7 @@ test.describe('by a PC, in a browser', () => {
     expect(asked(pc.requests)).toEqual(['GET r1/state', 'POST r1/commands', 'GET r1/state']);
   });
 
-  test('the keyboard reaches the way out when the PC goes away', async ({ context, page }) => {
+  test('the keyboard goes back to the menu when the PC goes away', async ({ context, page }) => {
     const pc = await mockVacuumApi(context);
     await openByPc(page);
     await page.getByRole('button', { name: 'Mais opções' }).press('Enter');
@@ -404,10 +403,13 @@ test.describe('by a PC, in a browser', () => {
     await page.getByRole('button', { name: 'Achar o Robô' }).press('Enter');
     await expect(page.getByRole('alert')).toContainText('O PC está desligado.');
     await expect(page.getByRole('dialog')).toHaveCount(0);
-    await expect(page.getByRole('button', { name: 'Mais opções' })).toHaveCount(0);
-    await expect(key(page, 'Tentar de Novo')).toBeFocused();
-    pc.refuse = null;
+    await expect(page.getByRole('button', { name: 'Mais opções' })).toBeFocused();
     await page.keyboard.press('Enter');
+    await expect(page.getByRole('dialog').getByRole('listitem')).toHaveText(['Usar pelo PC']);
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    pc.refuse = null;
+    await key(page, 'Tentar de Novo').press('Enter');
     await expect(page.locator('.state')).toHaveText('Carregando');
   });
 

@@ -10,11 +10,13 @@ import {
   effect,
   inject,
   signal,
+  untracked,
   viewChild,
 } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
 import { CardSheet } from '../../shared/ui/card-sheet';
 import { PressFx } from '../../shared/ui/press-fx';
+import { ReceivedFrom } from '../../shared/ui/received-from';
 import { LOADING_TIMING, LoadingFrame } from '../../shared/ui/skeleton/loading-frame';
 import { Skeleton } from '../../shared/ui/skeleton/skeleton';
 import { StatusDot } from '../../shared/ui/status-dot';
@@ -56,6 +58,7 @@ const READING_MS = 45_000;
     CardSheet,
     LoadingFrame,
     PressFx,
+    ReceivedFrom,
     RouterLink,
     Skeleton,
     StatusDot,
@@ -153,10 +156,17 @@ export class VacuumPage {
   protected readonly dock = computed(() => controlOf(this.unit(), 'dock'));
   protected readonly inSight = computed(() => controlsInSight(this.unit()));
   protected readonly more = computed(() => controlsInMore(this.unit()));
-  /** Without the app, a robot that does not answer leaves the menu without rows. */
-  protected readonly hasMenu = computed(
-    () => !!this.shown() && (this.store.byPhone || this.more().length > 0),
-  );
+  /** An own robot always has "Usar pelo PC"; without the app, a received one that does not answer has no row. */
+  protected readonly hasMenu = computed(() => {
+    const unit = this.shown();
+    return !!unit && (!unit.received || this.store.byPhone || this.more().length > 0);
+  });
+  private readonly lost = computed(() => !!this.shown()?.failure);
+  /** Whose a received robot is; nothing after the end of the access, which the page tells. */
+  protected readonly owner = computed(() => {
+    const unit = this.shown();
+    return unit?.failure === 'ended' ? null : this.store.holders()[unit?.sharedBy ?? ''];
+  });
 
   /** A browser has nothing to show to an account without a robot, and nothing to look for one with. */
   private readonly nothing = computed(
@@ -197,7 +207,8 @@ export class VacuumPage {
       if (this.nothing()) void router.navigateByUrl('/', { replaceUrl: true });
     });
     effect(() => {
-      if (!this.hasMenu()) this.moreSheet()?.close();
+      // The page says why the robot stopped answering, and nobody reads it behind the menu.
+      if (this.lost() || !this.hasMenu()) untracked(this.moreSheet)?.close();
     });
   }
 

@@ -85,3 +85,20 @@ export const ROBOT = {
   hash: 'h-n1',
   carriers: [PC],
 } as const;
+
+/** The account that shares the received robot. */
+export const HOLDER = '00000000-0000-4000-8000-000000000103';
+/** A robot received from the family, as the API tells it: without hash and without the PCs of the holder. */
+export const RECEIVED = { id: 'r9', name: 'Robô da Bia', owned: false, sharedBy: HOLDER } as const;
+/** The families of the account: the holder of the received robot is the owner of one. */
+export const FAMILIES = {
+  own: null,
+  others: [
+    {
+      members: [
+        { userId: 'a', displayName: 'Ana', isOwner: false },
+        { userId: HOLDER, displayName: 'Bia', isOwner: true },
+      ],
+    },
+  ],
+} as const;

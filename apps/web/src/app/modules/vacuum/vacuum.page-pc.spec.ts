@@ -77,7 +77,6 @@ describe('VacuumPage by the PC', () => {
 
   it('controls in a browser, where nothing of the phone is offered', async () => {
     await open(null);
-    expect(button('Mais opções')).toBeUndefined();
     await answer();
     expect([text('h1'), text('.state')]).toEqual(['Robô da Sala', 'Carregando']);
     await press('Mais opções');
@@ -94,14 +93,18 @@ describe('VacuumPage by the PC', () => {
     ['agent_outdated', 'Robô Indisponível', 'Atualize o UniOver no PC.'],
     ['unreachable', 'Robô sem Conexão', 'Veja se ele está ligado'],
     ['not_paired', 'A Chave Mudou', 'Entregue a chave de novo'],
-  ])('says what to do after %s, and offers no empty menu', async (code, title, words) => {
-    await open(null);
-    await answer(code);
-    expect(text('.empty h2')).toBe(title);
-    expect(text('.empty p')).toContain(words);
-    expect(all('.empty button')).toEqual(['Tentar de Novo']);
-    expect(button('Mais opções')).toBeUndefined();
-  });
+  ])(
+    'says what to do after %s, and still reaches the PCs of an own robot',
+    async (code, title, words) => {
+      await open(null);
+      await answer(code);
+      expect(text('.empty h2')).toBe(title);
+      expect(text('.empty p')).toContain(words);
+      expect(all('.empty button')).toEqual(['Tentar de Novo']);
+      await press('Mais opções');
+      expect(all('dialog .ui-row')).toEqual(['Usar pelo PC']);
+    },
+  );
 
   it('asks for the key when no PC has it', async () => {
     await open(null, [{ ...ROBOT, carriers: [{ ...PC, state: 'removing' }] }]);
@@ -111,13 +114,14 @@ describe('VacuumPage by the PC', () => {
   it('leaves the menu and the old state when the PC is gone at a press', async () => {
     await open(null);
     await answer();
+    button('Mais opções')!.focus();
     await press('Mais opções');
     await press('Achar o Robô');
     http.expectOne(`${ROBOTS}/r1/commands`).flush(...refusal('agent_offline'));
     await tick(1_000);
     expect(el.querySelector('dialog')).toBeNull();
     expect(text('.empty [role=alert]')).toContain('O PC está desligado.');
-    expect(document.activeElement).toBe(button('Tentar de Novo'));
+    expect(document.activeElement).toBe(button('Mais opções'));
     await press('Tentar de Novo');
     http.expectOne(ROBOTS).flush({ robots: [ROBOT] });
     await tick();

@@ -2,7 +2,14 @@ import type { BrowserContext, Page } from '@playwright/test';
 import type { UniOverVacuumControl } from '../src/app/core/native/native-plugins';
 import { ROBOT, robotControls } from '../src/app/modules/vacuum/vacuum-test-kit';
 
-export { CLEANING, PC, ROBOT, robotControls } from '../src/app/modules/vacuum/vacuum-test-kit';
+export {
+  CLEANING,
+  HOLDER,
+  PC,
+  RECEIVED,
+  ROBOT,
+  robotControls,
+} from '../src/app/modules/vacuum/vacuum-test-kit';
 
 type Values = Parameters<typeof robotControls>[0];
 
@@ -110,6 +117,8 @@ export interface FakePcWay {
   controls: UniOverVacuumControl[];
   /** The code that the next readings and commands are refused with. */
   refuse: string | null;
+  /** The access is over: the status of every reading and command. */
+  ended: 403 | 404 | null;
   /** The next commands stay without an answer that says what happened. */
   uncertain: boolean;
   /** A reading that never ends. */
@@ -127,6 +136,7 @@ export async function mockVacuumApi(
     robots: [ROBOT],
     controls: robotControls(),
     refuse: null,
+    ended: null,
     uncertain: false,
     silent: false,
     ...way,
@@ -140,6 +150,14 @@ export async function mockVacuumApi(
       return typeof mock.robots === 'number'
         ? route.fulfill({ status: mock.robots })
         : route.fulfill({ json: { robots: mock.robots } });
+    if (mock.ended)
+      return route.fulfill({
+        status: mock.ended,
+        contentType: 'application/problem+json',
+        body: JSON.stringify(
+          mock.ended === 403 ? { type: 'https://uniover.app/problems/forbidden' } : {},
+        ),
+      });
     if (mock.refuse)
       return route.fulfill({
         status: 409,

@@ -15,6 +15,12 @@ export interface VacuumUnit {
   readonly phone?: boolean;
   /** Who brought the state, or the failure, that is shown; absent until the first answer. */
   readonly way?: VacuumWay;
+  /** Another account shares it: only a PC of the holder commands it, and nothing of the holder is offered. */
+  readonly received?: boolean;
+  /** The account that shares a received robot. */
+  readonly sharedBy?: string | null;
+  /** The first instant without the access to a received robot; absent when it has no end. */
+  readonly until?: string | null;
 }
 
 /** One thing asked of a robot; an action has no `value`. */

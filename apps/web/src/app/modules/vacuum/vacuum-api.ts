@@ -1,7 +1,7 @@
 import { HttpClient } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import { type Observable, firstValueFrom, timeout } from 'rxjs';
-import { problemOf } from '../../core/auth/api-problem';
+import { isPermissionDenied, problemOf } from '../../core/auth/api-problem';
 import type { components } from '../../core/api/generated/schema';
 import { APP_CONFIG } from '../../core/config/app-config';
 import type { UniOverVacuumControl } from '../../core/native/native-plugins';
@@ -21,7 +21,19 @@ const PC_MS = 30_000;
 /** The key may wait for another request to the same PC before its own 20 seconds. */
 const KEY_MS = 45_000;
 
+const FAMILY = `${APP_CONFIG.apiBase}/v1/identity/household`;
+
 const rejection = (code: string) => Object.assign(new Error(code), { code });
+
+/** The API itself, and not a PC, says that the account does not reach what it asked for. */
+function isOutOfReach(error: unknown): boolean {
+  const problem = problemOf(error);
+  return !!problem && ((problem.status === 404 && !problem.code) || isPermissionDenied(problem));
+}
+
+/** What a rejection of `VacuumApi` says of that. */
+export const outOfReach = (error: unknown) =>
+  (error as { outOfReach?: boolean } | null)?.outOfReach === true;
 
 /** The code of a refusal: the one of the API, or what its status means. `null`: no answer that says anything. */
 function refusalCode(error: unknown): string | null {
@@ -48,6 +60,17 @@ export class VacuumApi {
       'no_server',
     );
     return robots;
+  }
+
+  /** The name of who shares each received robot, by the account: the robots tell only its id. */
+  async holders(): Promise<Readonly<Record<string, string>>> {
+    const { others } = await this.ask(
+      this.http.get<components['schemas']['HouseholdsResponse']>(FAMILY),
+      LIST_MS,
+      'no_server',
+    );
+    const holders = others.flatMap(({ members }) => members.filter(({ isOwner }) => isOwner));
+    return Object.fromEntries(holders.map(({ userId, displayName }) => [userId, displayName]));
   }
 
   async state(id: string): Promise<Controls> {
@@ -123,7 +146,9 @@ export class VacuumApi {
     try {
       return await firstValueFrom(request.pipe(timeout(ms)));
     } catch (error) {
-      throw rejection(refusalCode(error) ?? silent);
+      throw Object.assign(rejection(refusalCode(error) ?? silent), {
+        outOfReach: isOutOfReach(error),
+      });
     }
   }
 }

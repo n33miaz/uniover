@@ -10,7 +10,7 @@ import {
 import { canUseModule } from '../../core/auth/guest-home';
 import { VacuumAvailability } from '../../core/modules/vacuum-availability';
 import { SessionState } from '../../core/session/session-state';
-import { VacuumApi, type VacuumRobot } from './vacuum-api';
+import { VacuumApi, outOfReach, type VacuumRobot } from './vacuum-api';
 import { failureText, isLost, vacuumErrorCode } from './vacuum-errors';
 import {
   named,
@@ -37,6 +37,12 @@ const UNREAD: Reading = { controls: null, failure: null };
 
 /** The codes of the app after which nothing was sent and another way may work. */
 const PHONE_SENT_NOTHING = ['busy', 'rate_limited'];
+
+const isReceived = (robot: VacuumRobot | undefined) => robot?.owned === false;
+
+/** To who received a robot, one out of reach is the end of the access. */
+const codeOf = (error: unknown, robot: VacuumRobot | undefined) =>
+  isReceived(robot) && outOfReach(error) ? 'ended' : vacuumErrorCode(error);
 
 /** What connects a robot: its key, or the project of the person, which the app reads once. */
 export type VacuumAccess =
@@ -66,6 +72,11 @@ export class VacuumStore {
   private readonly robots = linkedSignal<string | null, readonly VacuumRobot[] | null>({
     source: () => this.session.accountId(),
     computation: () => null,
+  });
+  /** The name of who shares each received robot, by the account. */
+  readonly holders = linkedSignal<string | null, Readonly<Record<string, string>>>({
+    source: () => this.session.accountId(),
+    computation: () => ({}),
   });
   /** What the app calculated for each robot of this phone in this account, by its id in the phone. */
   private readonly hashes = linkedSignal<string | null, Readonly<Record<string, string>>>({
@@ -112,11 +123,13 @@ export class VacuumStore {
   readonly units = computed<readonly VacuumUnit[] | null>(() => {
     const lines = this.lines();
     if (!lines) return null;
-    return named(lines, $localize`:@@vacuum.nameless:Robô`).map(({ id, name, phone }) => {
+    return named(lines, $localize`:@@vacuum.nameless:Robô`).map(({ id, name, phone, robot }) => {
       const { controls, ...reading } = this.readings()[id] ?? UNREAD;
       const asked = this.asked()[id] ?? [];
       const shown = controls && asked.reduce(withCommand, controls);
-      return { id, name, phone, ...reading, controls: shown };
+      const { sharedBy, until } = robot ?? {};
+      const received = isReceived(robot);
+      return { id, name, phone, received, sharedBy, until, ...reading, controls: shown };
     });
   });
 
@@ -152,13 +165,19 @@ export class VacuumStore {
   private async listAccount(): Promise<void> {
     const { session } = this;
     const account = session.accountId();
-    if (!account || !canUseModule(session.role(), session.knownPermissions(), 'vacuum')) return;
+    if (!account) return;
+    if (!canUseModule(session.role(), session.knownPermissions(), 'vacuum')) {
+      this.dropReceived();
+      return;
+    }
     try {
       const robots = await this.api.robots();
       if (session.accountId() !== account) return;
       this.robots.set(robots);
       this.availability.tell(robots.length > 0);
       if (!this.app()) this.failure.set(null);
+      if (robots.some(({ sharedBy }) => sharedBy && !this.holders()[sharedBy]))
+        void this.readHolders();
     } catch (error) {
       if (session.accountId() !== account) return;
       const code = vacuumErrorCode(error);
@@ -167,8 +186,26 @@ export class VacuumStore {
         this.robots.set([]);
         this.availability.tell(false);
       }
-      if (!this.app()) this.failure.set(code === 'unknown_robot' ? null : code);
+      const over = code === 'unknown_robot' || (outOfReach(error) && this.dropReceived());
+      if (!this.app()) this.failure.set(over ? null : code);
     }
+  }
+
+  /** The account has nothing of the module any more. Tells whether that left it without a robot. */
+  private dropReceived(): boolean {
+    const robots = this.robots() ?? [];
+    const own = robots.filter((robot) => !isReceived(robot));
+    if (own.length === robots.length) return false;
+    this.robots.set(own);
+    this.availability.tell(own.length > 0);
+    return own.length === 0;
+  }
+
+  /** Without the names the robots work the same; the next reading asks again. */
+  private async readHolders(): Promise<void> {
+    const account = this.session.accountId();
+    const holders = await this.api.holders().catch(() => null);
+    if (holders && this.session.accountId() === account) this.holders.set(holders);
   }
 
   /** Which robots of this phone are the ones of the account. */
@@ -226,14 +263,15 @@ export class VacuumStore {
   }
 
   private async ask(id: string): Promise<void> {
-    const way = this.lineOf(id)?.phone ? 'phone' : 'pc';
+    const line = this.lineOf(id);
+    const way = line?.phone ? 'phone' : 'pc';
     try {
       const controls =
         way === 'phone' ? (await this.plugin().state({ id })).controls : await this.askPc(id);
       this.tell(id, controls, way);
       this.ways.set(id, way);
     } catch (error) {
-      this.lose(id, vacuumErrorCode(error), way);
+      this.lose(id, codeOf(error, line?.robot), way);
       if (way === 'phone') this.rescue(id);
     }
     // What was asked meanwhile has a line of its own.
@@ -277,9 +315,10 @@ export class VacuumStore {
     return this.lines()?.find((line) => line.id === id);
   }
 
-  /** A PC of the account has the key of this robot. */
+  /** A PC has the key of this robot. Of a received one only the API knows: it chooses the PC of the holder. */
   private hasPc(id: string): boolean {
-    return !!this.lineOf(id)?.robot?.carriers?.some(({ state }) => state === 'ready');
+    const robot = this.lineOf(id)?.robot;
+    return isReceived(robot) || !!robot?.carriers?.some(({ state }) => state === 'ready');
   }
 
   private wayOf(id: string): VacuumWay {
@@ -311,15 +350,16 @@ export class VacuumStore {
     if (this.wayOf(id) === 'pc') await this.rescues.get(id);
     for (let next; (next = this.asked()[id]?.[0]);) {
       const way = this.wayOf(id);
+      const robot = this.lineOf(id)?.robot;
       try {
         const controls =
           way === 'pc'
-            ? await this.api.command(this.lineOf(id)!.robot!.id, next)
+            ? await this.api.command(robot!.id, next)
             : (await this.plugin().command({ id, ...next })).controls;
         this.tell(id, controls, way);
         this.asked.update((all) => ({ ...all, [id]: all[id].slice(1) }));
       } catch (error) {
-        const code = vacuumErrorCode(error);
+        const code = codeOf(error, robot);
         this.asked.update((all) => ({ ...all, [id]: [] }));
         this.note.set({
           kind: 'failed',

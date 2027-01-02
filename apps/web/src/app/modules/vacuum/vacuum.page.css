@@ -75,6 +75,10 @@ app-vacuum-forget {
   color: var(--a-ink2);
   font-size: var(--fs-small);
 }
+/* Whose the robot is stays at the top when there is no control. */
+.strip.whose {
+  flex-grow: 0;
+}
 .notice {
   --level: var(--a-bad);
   display: flex;

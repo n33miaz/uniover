@@ -82,6 +82,11 @@
       </div>
     </app-loading-frame>
   } @else if (blank(); as blank) {
+    @if (owner()) {
+      <div class="strip whose">
+        <app-received-from [owner]="owner()" [until]="unit()?.until" />
+      </div>
+    }
     <div class="empty ui-rise">
       <app-vacuum-icon />
       <h2>{{ blank.title }}</h2>
@@ -94,6 +99,11 @@
     <div class="remote">
       <!-- The place of the notices, and of the line that says what happens to a command: nothing moves when they come or go. -->
       <div class="strip">
+        <app-received-from
+          [class.ui-visually-hidden]="notice()"
+          [owner]="owner()"
+          [until]="unit.until"
+        />
         @if (notice(); as notice) {
           <div class="notice" [class.warn]="notice.warn">
             <app-tv-icon name="info" />
@@ -151,6 +161,7 @@
     <app-vacuum-switch-sheet
       [units]="store.units() ?? []"
       [current]="unit.id"
+      [holders]="store.holders()"
       (picked)="chosen.set($event)"
       (closed)="switching.set(false)"
     />
@@ -161,31 +172,35 @@
         @if (more().length > 0) {
           <app-vacuum-rows [unit]="unit" [controls]="more()" [inSheet]="true" />
         }
-        <ul class="ui-group">
-          @if (store.byPhone) {
-            <li>
-              <button type="button" class="ui-row" (click)="sheet.close(); connecting.set(true)">
-                <span class="ui-row-title" i18n="@@vacuum.more.connect">Conectar Outro Robô</span>
-              </button>
-            </li>
-          }
-          <li>
-            <button type="button" class="ui-row" (click)="sheet.close(); usingPc.set(unit)">
-              <span class="ui-row-title" i18n="@@vacuum.pc.title">Usar pelo PC</span>
-            </button>
-          </li>
-          @if (unit.phone) {
-            <li>
-              <button
-                type="button"
-                class="ui-row forget"
-                (click)="sheet.close(); forgetting.set(unit)"
-              >
-                <span class="ui-row-title" i18n="@@vacuum.more.forget">Esquecer Este Robô</span>
-              </button>
-            </li>
-          }
-        </ul>
+        @if (store.byPhone || !unit.received) {
+          <ul class="ui-group">
+            @if (store.byPhone) {
+              <li>
+                <button type="button" class="ui-row" (click)="sheet.close(); connecting.set(true)">
+                  <span class="ui-row-title" i18n="@@vacuum.more.connect">Conectar Outro Robô</span>
+                </button>
+              </li>
+            }
+            @if (!unit.received) {
+              <li>
+                <button type="button" class="ui-row" (click)="sheet.close(); usingPc.set(unit)">
+                  <span class="ui-row-title" i18n="@@vacuum.pc.title">Usar pelo PC</span>
+                </button>
+              </li>
+            }
+            @if (unit.phone) {
+              <li>
+                <button
+                  type="button"
+                  class="ui-row forget"
+                  (click)="sheet.close(); forgetting.set(unit)"
+                >
+                  <span class="ui-row-title" i18n="@@vacuum.more.forget">Esquecer Este Robô</span>
+                </button>
+              </li>
+            }
+          </ul>
+        }
         @if (more().length > 0) {
           <p role="status">{{ progress() }}</p>
         }
