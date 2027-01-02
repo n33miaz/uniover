@@ -35,6 +35,7 @@ internal static class VacuumEndpoints
             .Produces<VacuumRobotResponse>()
             .ProducesProblem(StatusCodes.Status400BadRequest)
             .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status409Conflict)
             .ProducesProblem(StatusCodes.Status429TooManyRequests);
         group.MapPatch("/robots/{id:guid}", RenameAsync)
             .RequireAuthorization(VacuumAccess.Policy)
@@ -75,9 +76,16 @@ internal static class VacuumEndpoints
             return InvalidName();
         }
 
-        return VacuumRobot.IsHash(request.Hash)
-            ? TypedResults.Ok(VacuumRobotResponse.Of(await robots.AddAsync(userId, name, request.Hash!, cancellationToken)))
-            : Invalid("hash", "Informe o resumo que o app calculou para o robô.");
+        if (!VacuumRobot.IsHash(request.Hash))
+        {
+            return Invalid("hash", "Informe o resumo que o app calculou para o robô.");
+        }
+
+        return await robots.AddAsync(userId, name, request.Hash!, cancellationToken) is { } robot
+            ? TypedResults.Ok(VacuumRobotResponse.Of(robot))
+            : Results.Problem(
+                statusCode: StatusCodes.Status409Conflict,
+                title: $"Sua conta já tem {VacuumRobot.MaxPerAccount} robôs. Remova um para conectar outro.");
     }
 
     private static async Task<IResult> RenameAsync(
