@@ -1184,6 +1184,9 @@ Comportamentos que valem saber:
   não pode ligar a TV, ao contrário da tecla `POWER` comum com a TV fora da rede. Dentro dos 60 s de um Wake-on-LAN ou dos
   10 s de um `POWER` anterior, nenhuma tecla é enviada. Os dois tempos de espera acima são valores iniciais, a ajustar
   depois de medir na TV real; agente sem esta capacidade segue com o `POWER` de sempre.
+- **Desligar uma TV que o PC não controla agora** (`tv.power.off.target.v1`). Com `tvId`, o agente abre uma sessão curta
+  só com a permissão que aquela TV já deu e que ainda serve; sem ela nada é enviado (`tv_permission_needed`). Uma recusa
+  fica anotada e não é repetida, sem apagar a permissão. A Roku responde `failed`, como a controlada agora.
 - **Depois do `POWER`** a TV em standby derruba a sessão: se ela avisou antes (`power: off` com `connection: hot`)
   o estado sai assim; em seguida a sessão cai (`disconnected`, `power: unknown`) e o agente tenta reabrir com a
   espera de 1, 2 e 4 s, uma vez, sem laço. A reabertura em segundo plano acontece **uma vez por uso**: se a TV
