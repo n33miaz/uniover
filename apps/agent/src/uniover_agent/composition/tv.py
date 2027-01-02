@@ -222,9 +222,10 @@ def build_tv(  # noqa: PLR0913 - o relógio da chegada só com a faixa da TV à 
         settings, clock, transport, envelopes, secrets, arrival_progress, memories or TvMemories()
     )
     if setup is not None:
-        attach_discovery(setup, settings)
-        attach_tv_access(setup, settings, clock)
+        # First: it speaks of the TV driven now, and a request may name another one.
         attach_failure_cause(setup.handlers, settings)
+        attach_discovery(setup, settings, clock)
+        attach_tv_access(setup, settings, clock)
         if has_shared_light_file(installation_base()):
 
             async def claim() -> None:

@@ -82,6 +82,19 @@ def load_known_tvs(config: Path) -> list[TvRecord]:
     ]
 
 
+def parked_tvs(config: Path) -> list[TvRecord]:
+    """The TVs this PC knows and is not driving now, each with a kind, an address and an id."""
+    driven = current_tv(config)
+    return [
+        tv
+        for tv in load_known_tvs(config)
+        if tv.get("tv_kind") in {"android", "samsung", "roku"}
+        and tv.get("tv_host")
+        and tv_ids(tv)
+        and not _same_tv(tv, driven)
+    ]
+
+
 def name_of(config: Path, chosen: TvRecord) -> str | None:
     """The name `chosen` had when this PC drove it; `None` when no record says it."""
     known = (current_tv(config), *reversed(load_known_tvs(config)))

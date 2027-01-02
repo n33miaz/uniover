@@ -24,6 +24,7 @@ from uniover_agent.adapters.tv_nearby import (
 )
 from uniover_agent.composition.samsung_phone import driven_ids
 from uniover_agent.composition.system import EXIT_FAILURE, EXIT_OK
+from uniover_agent.composition.tv_parked import ParkedTvs, power_on_the_named_tv
 from uniover_agent.composition.tv_setup import TvSetup
 from uniover_agent.config import Settings, config_path
 from uniover_agent.core import (
@@ -35,8 +36,12 @@ from uniover_agent.core import (
 )
 from uniover_agent.core.tv.discovery import SELECT_CAPABILITY, tv_select_handler
 from uniover_agent.core.tv.locator import normalize_id
-from uniover_agent.core.tv.question_target import TARGET_CAPABILITY, only_for_this_tv
-from uniover_agent.ports import Transport
+from uniover_agent.core.tv.question_target import (
+    POWER_ON_TARGET_CAPABILITY,
+    TARGET_CAPABILITY,
+    only_for_this_tv,
+)
+from uniover_agent.ports import Clock, Transport
 
 
 @dataclass(frozen=True, slots=True)
@@ -84,7 +89,7 @@ def build_search(
     )
 
 
-def attach_discovery(setup: TvSetup, settings: Settings) -> None:
+def attach_discovery(setup: TvSetup, settings: Settings, clock: Clock) -> None:
     """Acrescenta `tv.discover.v1`: ao adicionar uma TV, o app mostra as que estão na rede."""
     search = build_search(settings.tv_host, setup.known, setup.transport, setup.envelopes)
     setup.handlers.update(search.handlers)
@@ -104,9 +109,21 @@ def attach_discovery(setup: TvSetup, settings: Settings) -> None:
         # A PC that is leaving this TV drives it no longer.
         setup.phone.is_this_tv = lambda tv_id: not search.switching() and is_this_tv(tv_id)
 
+    parked = ParkedTvs(config_path(), settings, clock, leaving=search.switching)
+    setup.closers.append(parked.aclose)
+    if settings.tv_parked_check_seconds > 0:
+        setup.background.append(parked.follow)
+    if "tv.power.on.v1" in setup.handlers:
+        setup.handlers["tv.power.on.v1"] = power_on_the_named_tv(
+            setup.handlers["tv.power.on.v1"], parked, search.switching, is_this_tv
+        )
+        setup.capabilities.append(POWER_ON_TARGET_CAPABILITY)
+
     asking = [name for name in ("tv.permission.request.v1", "tv.pair.v1") if name in setup.handlers]
     for name in asking:
-        setup.handlers[name] = only_for_this_tv(setup.handlers[name], search.switching, is_this_tv)
+        setup.handlers[name] = only_for_this_tv(
+            setup.handlers[name], search.switching, is_this_tv, parked.silent
+        )
     if asking:
         setup.capabilities.append(TARGET_CAPABILITY)
 
