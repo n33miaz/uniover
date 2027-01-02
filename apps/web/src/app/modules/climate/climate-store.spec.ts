@@ -218,17 +218,31 @@ describe('ClimateStore', () => {
   });
 
   it('connects with the token and reads the units, and says when the token is refused', async () => {
-    const refused = store.connect('synthetic-token', 'BR');
+    const refused = store.connect('synthetic-token');
     const put = http.expectOne('/api/v1/climate/connection');
-    expect(put.request.body).toEqual({ token: 'synthetic-token', country: 'BR' });
+    expect(put.request.body).toEqual({ token: 'synthetic-token' });
     await fail(put, 422, 'climate-token-refused');
-    expect(await refused).toBe('A marca recusou este token. Confira se copiou tudo ou crie outro.');
+    expect(await refused).toEqual({
+      kind: 'climate-token-refused',
+      text: 'A marca recusou este token. Confira se copiou tudo ou crie outro.',
+    });
 
-    const accepted = store.connect('synthetic-token', 'BR');
+    const accepted = store.connect('synthetic-token');
     http.expectOne('/api/v1/climate/connection').flush(null, { status: 204, statusText: 'x' });
     await settle();
     http.expectOne(UNITS).flush({ connection: 'ok', units: [] });
     expect(await accepted).toBeNull();
     expect(store.units()).toEqual([]);
+  });
+
+  it('says why the units were not read after connecting', async () => {
+    const connected = store.connect('synthetic-token');
+    http.expectOne('/api/v1/climate/connection').flush(null, { status: 204, statusText: 'x' });
+    await settle();
+    await fail(http.expectOne(UNITS), 502, 'climate-maker-failed');
+    expect(await connected).toEqual({
+      kind: '',
+      text: 'A marca do ar não respondeu. Tente de novo.',
+    });
   });
 });

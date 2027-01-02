@@ -132,13 +132,13 @@ export class ClimatePage {
   protected readonly switching = signal(false);
   protected readonly phaseOf = phaseOf;
   protected readonly stateLabel = stateLabel;
-  /** "Usar Outro Token" was touched; a new reading closes it. */
-  protected readonly otherToken = linkedSignal({
-    source: () => this.store.units(),
-    computation: () => false,
-  });
+  /**
+   * The steps to connect stay although the account is connected: "Usar Outro Token" was touched, or the last step waits for
+   * "Abrir o Controle". A new reading does not close them: the person goes to the site of the maker and comes back.
+   */
+  protected readonly connectHeld = signal(false);
   protected readonly connecting = computed(
-    () => this.otherToken() || ['none', 'refused'].includes(this.store.connection() ?? ''),
+    () => this.connectHeld() || ['none', 'refused'].includes(this.store.connection() ?? ''),
   );
   /** The unit the header speaks of: none while the account is not connected. */
   protected readonly shown = computed(() => (this.connecting() ? undefined : this.unit()));

@@ -80,7 +80,7 @@
   </header>
 
   @if (connecting()) {
-    <app-climate-connect />
+    <app-climate-connect [(held)]="connectHeld" />
   } @else if (waiting()) {
     <app-loading-frame [label]="loading" [reload]="false" (retried)="store.refresh()">
       <div class="remote wait">
@@ -151,7 +151,7 @@
             <button
               type="button"
               class="ui-btn"
-              (click)="otherToken.set(true)"
+              (click)="connectHeld.set(true)"
               i18n="@@climate.other-token"
             >
               Usar Outro Token

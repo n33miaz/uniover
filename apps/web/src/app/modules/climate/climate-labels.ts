@@ -206,6 +206,8 @@ export function failureText(error: unknown): string {
       return $localize`:@@climate.fail.maker:A marca do ar não respondeu. Tente de novo.`;
     case 'climate-token-refused':
       return $localize`:@@climate.fail.token:A marca recusou este token. Confira se copiou tudo ou crie outro.`;
+    case 'climate-terms-pending':
+      return $localize`:@@climate.fail.terms:Falta aceitar os termos no aplicativo da marca. Aceite e tente de novo.`;
     default:
       return $localize`:@@climate.fail.other:Não deu certo. Tente de novo.`;
   }

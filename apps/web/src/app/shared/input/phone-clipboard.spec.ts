@@ -36,7 +36,9 @@ describe('phone clipboard', () => {
   });
 
   it('returns null when reading is rejected', async () => {
-    setClipboard({ readText: vi.fn<() => Promise<string>>().mockRejectedValue(new Error('denied')) });
+    setClipboard({
+      readText: vi.fn<() => Promise<string>>().mockRejectedValue(new Error('denied')),
+    });
 
     await expect(readPhoneText()).resolves.toBeNull();
   });
