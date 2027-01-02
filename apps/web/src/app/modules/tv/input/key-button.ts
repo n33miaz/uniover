@@ -1,4 +1,13 @@
-import { DestroyRef, Directive, inject, input, output, signal } from '@angular/core';
+import {
+  DestroyRef,
+  Directive,
+  effect,
+  inject,
+  input,
+  output,
+  signal,
+  untracked,
+} from '@angular/core';
 import { TV_CONFIG } from '../data/tv-config';
 import { TvPrefs } from '../data/tv-prefs';
 import { TvStore } from '../data/tv-store';
@@ -39,6 +48,8 @@ export class KeyButton {
   readonly appKey = input.required<TvKey>();
   /** Segurar repete a tecla (setas e volume). */
   readonly repeat = input(false);
+  /** Where the button stays drawn out of use: a held key stops repeating and nothing is sent. */
+  readonly paused = input(false);
   /** Cada envio que terminou: `true` se a TV aceitou a tecla (o play/pause troca o desenho só então). */
   readonly keySent = output<boolean>();
 
@@ -59,6 +70,9 @@ export class KeyButton {
   private echoTimer: ReturnType<typeof setTimeout> | undefined;
 
   constructor() {
+    effect(() => {
+      if (this.paused()) untracked(() => this.onPointerEnd());
+    });
     inject(DestroyRef).onDestroy(() => {
       this.repeater.stop();
       clearTimeout(this.echoTimer);
@@ -98,6 +112,7 @@ export class KeyButton {
   }
 
   private send(): void {
+    if (this.paused()) return;
     vibrate(this.prefs.vibration());
     void this.store.sendKey(this.appKey()).then((ok) => {
       if (!ok) this.repeater.stop();

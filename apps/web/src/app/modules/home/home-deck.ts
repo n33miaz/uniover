@@ -73,6 +73,12 @@ interface Swipe {
 }
 
 /**
+ * Where the finger and the arrows are not for the cards: a window that the controls opened, which covers them, and a field
+ * in which they select and move through the text.
+ */
+export const OWN_GESTURES = 'dialog, input, textarea, select, [contenteditable]';
+
+/**
  * The large cards of the home, one at a time, with the edge of the next one on the right. The card follows the finger
  * sideways and slides to its place; up and down the page scrolls. Cards that are not the current one are `inert`.
  */
@@ -194,8 +200,7 @@ export class HomeDeck {
 
   private press(event: PointerEvent): void {
     this.swiped = false;
-    // A window that the controls opened covers the cards: what the finger does in it is not for them.
-    if ((event.target as Element).closest('dialog')) return;
+    if ((event.target as Element).closest(OWN_GESTURES)) return;
     if (this.swipe || event.button !== 0 || this.cards().length < 2) return;
     const track = this.track().nativeElement;
     const drawn = drawnAt(track);

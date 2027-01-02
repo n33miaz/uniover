@@ -17,6 +17,21 @@ const CONTROL = ['module:tv', 'tv:control', 'tv:power'];
 describe('TvHomeCard', () => {
   let store: FakeTvStore;
   const online = signal(true);
+  /** Every name of the API that somebody called: none while the card is not in front. */
+  let asked: string[];
+  const api = () =>
+    new Proxy(
+      {},
+      {
+        get: (_, name) =>
+          typeof name !== 'string' || name === 'then' || name === 'ngOnDestroy'
+            ? undefined
+            : () => {
+                asked.push(name);
+                return Promise.resolve(null);
+              },
+      },
+    );
   const slow = signal(false);
   const home = signal<HomeStatus>({} as HomeStatus);
 
@@ -47,10 +62,11 @@ describe('TvHomeCard', () => {
       agentLinked: true,
     });
     store = createFakeTvStore();
+    asked = [];
     TestBed.configureTestingModule({
       providers: [
         { provide: TvStore, useValue: store },
-        { provide: TvApi, useValue: {} },
+        { provide: TvApi, useFactory: api },
         { provide: HomeStatusPort, useValue: { status: home, loading: signal(false) } },
         { provide: ConnectivityService, useValue: { online, serverState: signal('ok') } },
         { provide: SlowCommandWatch, useValue: { isSlow: () => slow() } },
@@ -144,6 +160,48 @@ describe('TvHomeCard', () => {
     expect(store.release).toHaveBeenCalledTimes(1);
   });
 
+  it('keeps no key repeating, and sends none, once another card is in front', async () => {
+    const card = await render();
+    vi.useFakeTimers();
+    try {
+      const volume = card.button('Aumentar o volume');
+      volume.dispatchEvent(new PointerEvent('pointerdown', { pointerId: 1, pointerType: 'touch' }));
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(store.sendKey).toHaveBeenCalled();
+      card.fixture.componentRef.setInput('current', false);
+      card.fixture.detectChanges();
+      const sent = store.sendKey.mock.calls.length;
+      // The finger stays down: an inert card gets no `pointerup`.
+      await vi.advanceTimersByTimeAsync(2_000);
+      expect(store.sendKey.mock.calls.length).toBe(sent);
+      volume.click();
+      card.button('Mudo').click();
+      expect(store.sendKey.mock.calls.length).toBe(sent);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it.each<'owner' | 'guest'>(['guest', 'owner'])(
+    'asks the server for nothing until its card is in front (%s)',
+    async (role) => {
+      signIn(role, CONTROL);
+      const card = await render(false);
+      list([makeTv('a', { name: 'Sala', standardName: 'Sala' })]);
+      await card.settled();
+      expect(asked).toEqual([]);
+      card.fixture.componentRef.setInput('current', true);
+      await card.settled();
+      expect(asked).toContain('layout');
+      card.fixture.componentRef.setInput('current', false);
+      await card.settled();
+      asked.length = 0;
+      list([makeTv('a', { name: 'Sala', standardName: 'Sala' })]);
+      await card.settled();
+      expect(asked).toEqual([]);
+    },
+  );
+
   it('lets the TV go when the home closes, in the way that lets the remote take it', async () => {
     (await render()).fixture.destroy();
     expect(store.release).toHaveBeenCalledTimes(1);
@@ -156,6 +214,29 @@ describe('TvHomeCard', () => {
     await card.settled();
     expect(card.el.querySelector('app-power-sheet')).not.toBeNull();
     card.fixture.componentRef.setInput('current', false);
+    await card.settled();
+    expect(card.el.querySelector('app-power-sheet')).toBeNull();
+  });
+
+  const openPower = async () => {
+    const card = await render();
+    card.button('Desligar a TV').click();
+    await card.settled();
+    expect(card.el.querySelector('app-power-sheet')).not.toBeNull();
+    return card;
+  };
+
+  it('closes the power window when another TV takes the place of the one it opened for', async () => {
+    const card = await openPower();
+    list([makeTv('b', { name: 'Quarto', standardName: 'Quarto' })]);
+    await card.settled();
+    expect(card.el.querySelector('app-power-sheet')).toBeNull();
+    expect(store.powerOff).not.toHaveBeenCalled();
+  });
+
+  it('closes the power window when the card has no power control any more', async () => {
+    const card = await openPower();
+    store.status.set('tv-off');
     await card.settled();
     expect(card.el.querySelector('app-power-sheet')).toBeNull();
   });

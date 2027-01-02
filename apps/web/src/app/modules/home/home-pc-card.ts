@@ -39,6 +39,9 @@ export class HomePcCard {
     computation: () => false,
   });
 
+  /** The read of this account ended and the app has no state of the PC to show. */
+  readonly failed = computed(() => this.settled() && !this.availability.status());
+
   /** Há um computador com o controle ligado? `null` enquanto a leitura corre e nem a lembrança desta conta responde. */
   readonly available = computed<boolean | null>(() => {
     const status = this.availability.status();
