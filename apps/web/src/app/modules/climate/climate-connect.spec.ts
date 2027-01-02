@@ -1,133 +1,68 @@
-import { signal, type WritableSignal } from '@angular/core';
-import { ComponentFixture, TestBed } from '@angular/core/testing';
-import { UnsavedWork } from '../../core/pwa/unsaved-work';
+import { signal } from '@angular/core';
+import { TestBed } from '@angular/core/testing';
 import { ClimateConnect } from './climate-connect';
-import { ClimateStore } from './climate-store';
+import { ClimateStore, type ClimateFailure } from './climate-store';
+import { makeUnit } from './climate-test-kit';
+import type { ClimateUnit } from './climate-types';
 
 describe('ClimateConnect', () => {
-  let fixture: ComponentFixture<ClimateConnect>;
-  let store: {
-    connection: WritableSignal<string>;
-    connect: ReturnType<typeof vi.fn<(token: string, country: string) => Promise<string | null>>>;
-  };
-  let work: UnsavedWork;
+  const units = signal<readonly ClimateUnit[]>([]);
+  const connection = signal('none');
+  const connect = vi.fn<(token: string) => Promise<ClimateFailure | null>>();
 
-  const screen = () => fixture.nativeElement as HTMLElement;
-  const input = (id: string) => screen().querySelector<HTMLInputElement>(`#${id}`)!;
-  const submit = () => {
-    const event = new Event('submit', { cancelable: true });
-    screen().querySelector('form')!.dispatchEvent(event);
+  function open() {
+    const fixture = TestBed.createComponent(ClimateConnect);
     fixture.detectChanges();
-    return event;
-  };
-  const type = (id: string, value: string) => {
-    input(id).value = value;
-    input(id).dispatchEvent(new Event('input'));
-    fixture.detectChanges();
-  };
-  const button = () => screen().querySelector<HTMLButtonElement>('button[type="submit"]')!;
+    const send = (fixture.componentInstance as unknown as { connect: typeof connect }).connect;
+    return { fixture, send, el: fixture.nativeElement as HTMLElement };
+  }
 
   beforeEach(() => {
-    store = {
-      connection: signal('ok'),
-      connect: vi
-        .fn<(token: string, country: string) => Promise<string | null>>()
-        .mockResolvedValue(null),
-    };
+    units.set([]);
+    connection.set('none');
+    connect.mockReset().mockResolvedValue(null);
     TestBed.configureTestingModule({
       imports: [ClimateConnect],
-      providers: [{ provide: ClimateStore, useValue: store }],
+      providers: [{ provide: ClimateStore, useValue: { connection, units, connect } }],
     });
-    work = TestBed.inject(UnsavedWork);
-    fixture = TestBed.createComponent(ClimateConnect);
-    fixture.detectChanges();
   });
 
-  it('keeps the token private and enables submission only for a token and a two-letter country', () => {
-    expect(input('climate-token').type).toBe('password');
-    expect(input('climate-country').value).toBe('BR');
-    expect(button().disabled).toBe(true);
-
-    type('climate-token', '  private-token  ');
-    expect(button().disabled).toBe(false);
-    type('climate-country', 'U');
-    expect(button().disabled).toBe(true);
-    type('climate-country', 'USA');
-    expect(button().disabled).toBe(true);
-    type('climate-country', '  us  ');
-    expect(button().disabled).toBe(false);
-    type('climate-token', '   ');
-    expect(button().disabled).toBe(true);
+  it('holds the steps from the sending on, so the last one is seen', async () => {
+    const { fixture, send } = open();
+    let held = false;
+    connect.mockImplementation(async () => {
+      held = fixture.componentInstance.held();
+      units.set([makeUnit('Sala')]);
+      return null;
+    });
+    await send('synthetic-token');
+    expect(connect).toHaveBeenCalledExactlyOnceWith('synthetic-token');
+    expect(held).toBe(true);
+    expect(fixture.componentInstance.held()).toBe(true);
   });
 
-  it('sends trimmed values with an uppercase country and clears the token after success', async () => {
-    type('climate-token', '  my-token  ');
-    type('climate-country', ' us ');
-    submit();
-
-    expect(store.connect).toHaveBeenCalledWith('my-token', 'US');
-    expect(button().disabled).toBe(true);
-    await fixture.whenStable();
-    fixture.detectChanges();
-    expect(input('climate-token').value).toBe('');
-    expect(button().disabled).toBe(true);
+  it('lets the page speak when the account has no unit', async () => {
+    const { fixture, send } = open();
+    await send('synthetic-token');
+    expect(fixture.componentInstance.held()).toBe(false);
   });
 
-  it('keeps the token and shows a returned failure, then clears the failure on retry', async () => {
-    store.connect.mockResolvedValueOnce('Token inválido.').mockResolvedValueOnce(null);
-    type('climate-token', 'still-here');
-    submit();
-    await fixture.whenStable();
-    fixture.detectChanges();
-
-    expect(input('climate-token').value).toBe('still-here');
-    expect(screen().querySelector('[role="alert"]')?.textContent?.trim()).toBe('Token inválido.');
-    submit();
-    expect(screen().querySelector('[role="alert"]')).toBeNull();
-    await fixture.whenStable();
-    fixture.detectChanges();
-    expect(input('climate-token').value).toBe('');
+  it.each([false, true])('goes back to what it was after a failure (held: %s)', async (held) => {
+    const failure = { kind: 'climate-token-refused', text: 'x' };
+    connect.mockResolvedValue(failure);
+    const { fixture, send } = open();
+    fixture.componentInstance.held.set(held);
+    expect(await send('synthetic-token')).toBe(failure);
+    expect(fixture.componentInstance.held()).toBe(held);
   });
 
-  it('shows the refused-token banner when there is no form error', () => {
-    store.connection.set('refused');
-    fixture.detectChanges();
-
-    expect(screen().querySelector('[role="alert"]')?.textContent).toContain(
-      'A marca não aceita mais o token guardado.',
+  it('starts at the brand, or where a token is made when the saved one was refused', () => {
+    expect(open().el.querySelector('h2')?.textContent?.trim()).toBe('Qual É a Marca?');
+    connection.set('refused');
+    const { el } = open();
+    expect(el.querySelector('h2')?.textContent?.trim()).toBe('Crie um Token');
+    expect(el.querySelector('[role=alert]')?.textContent?.trim()).toBe(
+      'A marca não aceita mais o token guardado. Crie outro.',
     );
-  });
-
-  it('registers a nonempty token as unsaved work and unregisters it when destroyed', () => {
-    expect(work.hasUnsaved()).toBe(false);
-    type('climate-token', 'token');
-    expect(work.reasons()).toEqual(['form']);
-    type('climate-token', '');
-    expect(work.hasUnsaved()).toBe(false);
-
-    type('climate-token', 'token');
-    fixture.destroy();
-    expect(work.hasUnsaved()).toBe(false);
-  });
-
-  it('ignores submission while busy and does not call the store for invalid values', async () => {
-    type('climate-token', 'valid-token');
-    type('climate-country', 'x');
-    submit();
-    expect(store.connect).not.toHaveBeenCalled();
-
-    type('climate-country', 'BR');
-    let finish: (failure: string | null) => void = () => undefined;
-    store.connect.mockImplementation(
-      () => new Promise<string | null>((resolve) => (finish = resolve)),
-    );
-    submit();
-    submit();
-    expect(store.connect).toHaveBeenCalledTimes(1);
-    expect(button().disabled).toBe(true);
-    finish(null);
-    await fixture.whenStable();
-    fixture.detectChanges();
-    expect(input('climate-token').value).toBe('');
   });
 });

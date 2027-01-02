@@ -80,7 +80,7 @@
   </header>
 
   @if (connecting()) {
-    <app-climate-connect />
+    <app-climate-connect [(held)]="connectHeld" />
   } @else if (waiting()) {
     <app-loading-frame [label]="loading" [reload]="false" (retried)="store.refresh()">
       <div class="remote wait">
@@ -151,7 +151,7 @@
             <button
               type="button"
               class="ui-btn"
-              (click)="otherToken.set(true)"
+              (click)="connectHeld.set(true)"
               i18n="@@climate.other-token"
             >
               Usar Outro Token
@@ -275,7 +275,7 @@
         <!-- First: it arrives after the sheet, which grows upwards, so nothing moves under the finger. -->
         <app-climate-energy-row
           [unit]="unit"
-          (renewed)="moreOpen.set(false); otherToken.set(true)"
+          (renewed)="moreOpen.set(false); connectHeld.set(true)"
         />
         @for (group of more(); track group[0].place) {
           <app-climate-controls

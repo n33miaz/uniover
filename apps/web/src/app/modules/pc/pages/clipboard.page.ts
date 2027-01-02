@@ -14,7 +14,7 @@ import { PcStore } from '../data/pc-store';
 import { PC_CLIPBOARD_MAX, PC_FILES_CAPABILITY, clipboardTextFits } from '../data/pc-types';
 import { takePendingPcText } from '../data/pending-pc-text';
 import { tick } from '../input/haptics';
-import { canReadPhoneText, readPhoneText } from '../input/phone-clipboard';
+import { canReadPhoneText, readPhoneText } from '../../../shared/input/phone-clipboard';
 import { PressFx } from '../../../shared/ui/press-fx';
 import { PcFilesSection } from '../ui/files-section';
 
