@@ -76,6 +76,14 @@ export const appConfig: ApplicationConfig = {
       provide: GIVEN_CARD_CONTROLS,
       useValue: {
         tv: () => import('./modules/tv/home-card/tv-home-card').then((m) => m.TvHomeCard),
+        training: () =>
+          import('./modules/training/home-card/training-home-card').then((m) => m.TrainingHomeCard),
+        shopping: () =>
+          import('./modules/shopping/home-card/shopping-home-card').then((m) => m.ShoppingHomeCard),
+        climate: () =>
+          import('./modules/climate/home-card/climate-home-card').then((m) => m.ClimateHomeCard),
+        vacuum: () =>
+          import('./modules/vacuum/home-card/vacuum-home-card').then((m) => m.VacuumHomeCard),
       },
     },
     // No app Android, completa as funções de celular que o WebView não faz (compartilhar, tela acesa, colar).

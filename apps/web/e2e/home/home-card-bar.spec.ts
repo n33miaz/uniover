@@ -311,9 +311,11 @@ test('the slides move only with transform and opacity', async ({ page }) => {
       note(animation.effect);
       return animation;
     };
-    document.addEventListener('animationstart', ({ target }) =>
-      (target as Element).getAnimations({ subtree: true }).forEach(({ effect }) => note(effect)),
-    );
+    document.addEventListener('animationstart', ({ target }) => {
+      // The shine of a card that is still loading is not part of a slide.
+      if ((target as Element).matches('.ui-skeleton')) return;
+      (target as Element).getAnimations({ subtree: true }).forEach(({ effect }) => note(effect));
+    });
     document.addEventListener('transitionrun', ({ target, propertyName }) => {
       // The light of a pressed button or link is not part of a slide.
       const light = propertyName === 'filter' && (target as Element).matches('a, button');
@@ -666,11 +668,11 @@ for (const size of [SIZES[0], SIZES[1], SIZES[3], SIZES[4]]) {
       ['.bs-home-bar', 'app-home-module-bar .bar'],
       ['.bs-home-arrow', 'app-home-deck .arrow.next'],
       // The drawing does not know which card comes: it has the icon and the button of one without controls.
-      ['.bs-home-card .bs-app', 'article.card.current[data-module="training"] .ico'],
-      ['.bs-home-open', 'article.card.current[data-module="training"] .card-link'],
+      ['.bs-home-card .bs-app', 'article.card.current[data-module="videos"] .ico'],
+      ['.bs-home-open', 'article.card.current[data-module="videos"] .card-link'],
     ] as const) {
       if (bone === '.bs-home-card .bs-app') {
-        await bringModule(page, 'training');
+        await bringModule(page, 'videos');
         await settle(page);
       }
       const bones = drawing.locator(`#boot-skeleton ${bone}`);
