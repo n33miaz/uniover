@@ -248,9 +248,9 @@ export function forbiddenMessage(): string {
 
 /**
  * O que se estava fazendo: a limpeza leva até ~25 s, e o desligamento com leitura espera a TV confirmar, então "tempo
- * esgotado" não quer dizer "não aconteceu".
+ * esgotado" não quer dizer "não aconteceu". `power-on-parked`: turning on a TV whose PC is on another one.
  */
-export type TvFailureContext = 'cleanup' | 'power-off';
+export type TvFailureContext = 'cleanup' | 'power-off' | 'power-on-parked';
 
 /** Traduz a falha de uma chamada do controle na mensagem da tela; nenhuma delas é repetida sozinha. */
 export function describeFailure(error: unknown, context?: TvFailureContext): TvFailure {
@@ -370,6 +370,15 @@ export function describeFailure(error: unknown, context?: TvFailureContext): TvF
       }
       // A kind this version does not know: the reason of another refusal would be a wrong one.
       return make('refused', $localize`:@@help.unknown.message:Não deu certo.`, null, 'unknown');
+    case 422:
+      // The PC that left the TV is too old to turn it on by name, or is no longer hers.
+      if (context !== 'power-on-parked') break;
+      return make(
+        'agent-outdated',
+        $localize`:@@tv.error.power-on-parked:O PC desta TV não consegue ligá-la agora. Atualize o UniOver no PC ou ligue a TV pelo controle dela.`,
+        null,
+        'unknown',
+      );
     case 429: {
       const seconds = problem.retryAfterSeconds;
       return make(
@@ -446,12 +455,11 @@ export function describeFailure(error: unknown, context?: TvFailureContext): TvF
         null,
         'timeout',
       );
-    default:
-      return make(
-        'unknown',
-        $localize`:@@tv.error.unknown:Não foi possível falar com a TV agora.`,
-        null,
-        'unknown',
-      );
   }
+  return make(
+    'unknown',
+    $localize`:@@tv.error.unknown:Não foi possível falar com a TV agora.`,
+    null,
+    'unknown',
+  );
 }

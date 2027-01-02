@@ -220,7 +220,8 @@ export class TvApi {
    * `uncertain`), ou `null` no 202 de um agente que ainda não sabe ligar: ele fez só o que {@link wake} faz.
    */
   async powerOn(): Promise<string | null> {
-    if (this.onlyPhone) return null;
+    // A TV whose PC is on another one is turned on by that PC.
+    if (this.onlyPhone && !this.selection.selected()?.away) return null;
     const answer = await this.joined.send(
       this.http.post<components['schemas']['TvPowerOnOk'] | null>(
         `${BASE}/power/on`,

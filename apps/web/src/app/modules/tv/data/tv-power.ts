@@ -26,6 +26,16 @@ export function powerSilentText(): string {
   return $localize`:@@tv.power.silent:A TV não respondeu. O controle dela funciona.`;
 }
 
+/**
+ * The PC sent the signal to a TV it does not control now, and the TV did not turn on. Only a Samsung tells that PC whether it
+ * is on: the text for the others claims nothing.
+ */
+export function parkedSilentText(kind: TvKind | null | undefined): string {
+  return kind === 'samsung'
+    ? $localize`:@@tv.power.parked-silent:A TV não ligou. Ligue-a uma vez pelo controle dela e confira se ela está no mesmo Wi-Fi.`
+    : $localize`:@@tv.power.parked-unread:Se a TV não ligou, ligue-a uma vez pelo controle dela e confira se ela está no mesmo Wi-Fi.`;
+}
+
 /** The TV itself said that it is on: nothing less than that leads here. */
 export function poweredOnText(): string {
   return $localize`:@@tv.power.on:TV ligada`;
