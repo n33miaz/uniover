@@ -12,6 +12,8 @@ export interface SettingsAccount {
   readonly hasTours: boolean;
   /** Tem `people` em `manages`: abre as telas de pessoas sem ser o dono. */
   readonly managesPeople?: boolean;
+  /** This app connects robot vacuums and there is none yet: with one, the way in is the card of Início. */
+  readonly connectsVacuum?: boolean;
 }
 
 /** Uma opção dentro de uma tela: a busca a acha pelo nome e pelas palavras do dia a dia, e abre a tela já nela. */
@@ -200,6 +202,14 @@ const GROUPS: readonly GroupSource[] = [
         glyph: 'download',
         title: SETTINGS_TITLES.install,
         words: $localize`:@@settings.words.install:baixar aplicativo atalho tela de início android iphone atualizar ter o app no celular ou no computador`,
+      },
+      {
+        id: 'vacuum',
+        link: '/aspirador',
+        glyph: 'vacuum',
+        title: $localize`:@@settings.vacuum.link:Conectar Aspirador`,
+        words: $localize`:@@settings.words.vacuum:robô limpar limpeza casa parear adicionar`,
+        when: (account) => account.connectsVacuum === true && account.canUse('vacuum'),
       },
     ],
   },

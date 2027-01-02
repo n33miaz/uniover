@@ -1,10 +1,11 @@
-import { Component } from '@angular/core';
+import { Component, signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { Router, provideRouter } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
 import { networkProblem } from '../../core/auth/api-problem';
 import { AuthApi } from '../../core/auth/auth-api';
 import { AuthService } from '../../core/auth/auth.service';
+import { VacuumAvailability } from '../../core/modules/vacuum-availability';
 import { INSTALL_ENV } from '../../core/pwa/install-hint.service';
 import { THEME_PREFERENCE_KEY } from '../../core/session/appearance.service';
 import { SessionState } from '../../core/session/session-state';
@@ -100,6 +101,25 @@ describe('SettingsPage (a list of screens)', () => {
       expect(name(row)).toBe('Instalar o UniOver');
       // One entry, not two that look the same.
       expect(el.querySelector('app-install-hint-row')).toBeNull();
+    });
+  });
+
+  describe('the way to connect a robot vacuum', () => {
+    const connect = (el: HTMLElement) =>
+      el.querySelector('section[aria-labelledby="devices-title"] a[href="/aspirador"]');
+
+    it('is a row of the devices group while there is no robot', async () => {
+      const canConnect = signal(false);
+      TestBed.overrideProvider(VacuumAvailability, {
+        useValue: { hasRobot: signal(false), canConnect },
+      });
+      const { fixture, el } = await render();
+      expect(connect(el)).toBeNull();
+      canConnect.set(true);
+      await fixture.whenStable();
+      expect(name(connect(el)!)).toBe('Conectar Aspirador');
+      await type(fixture, 'robo');
+      expect(rows(el)).toEqual([{ title: 'Conectar Aspirador', href: '/aspirador' }]);
     });
   });
 

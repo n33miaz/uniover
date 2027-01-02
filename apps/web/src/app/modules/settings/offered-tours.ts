@@ -27,7 +27,7 @@ const TOURS: readonly ListedTour[] = [
   { module: 'vacuum', glyph: 'vacuum', title: $localize`:@@tours.vacuum:Controle do Aspirador` },
 ];
 
-/** The tours this account can see now: only of modules it may use and that already open (the PC needs a computer, the vacuum the app). */
+/** The tours this account can see now: only of modules it may use and that already open (the PC needs a computer, the vacuum a robot). */
 export function offeredTours(): Signal<readonly OfferedTour[]> {
   const { enabled } = inject(TOUR_CONFIG);
   const session = inject(SessionState);

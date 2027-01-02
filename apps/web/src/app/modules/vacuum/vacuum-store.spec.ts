@@ -1,4 +1,5 @@
 import { TestBed } from '@angular/core/testing';
+import { VacuumAvailability } from '../../core/modules/vacuum-availability';
 import { createFakeVacuumPlugin, nativeError, type FakeVacuumPlugin } from './fake-vacuum-plugin';
 import { failureText } from './vacuum-errors';
 import { VacuumStore } from './vacuum-store';
@@ -287,6 +288,14 @@ describe('VacuumStore', () => {
     it('drops the robot from the list', async () => {
       expect(await store.forget('n1')).toBeNull();
       expect(store.units()?.map(({ id }) => id)).toEqual(['n2']);
+    });
+
+    it('tells the rest of the app when the last robot goes', async () => {
+      const { hasRobot } = TestBed.inject(VacuumAvailability);
+      await store.forget('n1');
+      expect(hasRobot()).toBe(true);
+      await store.forget('n2');
+      expect(hasRobot()).toBe(false);
     });
 
     it('drops a robot that the app no longer knows', async () => {
