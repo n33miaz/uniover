@@ -121,6 +121,18 @@ export function offAt(unit: ClimateUnit, now: number): Date | null {
   return timerAt(unit, unit.state.offInMinutes, now);
 }
 
+export interface ClimateTimerLimits {
+  /** In minutes, as `step`: a unit that only counts whole hours has a step of 60. */
+  readonly max: number;
+  readonly step: number;
+}
+
+/** What the timer of the unit accepts; without its control, what every timer does. */
+export function timerLimits(unit: ClimateUnit): ClimateTimerLimits {
+  const { max = 1440, step = 1 } = controlOf(unit, 'offTimer') ?? {};
+  return { max, step };
+}
+
 export function controlOf(unit: ClimateUnit | undefined, id: string): ClimateControl | undefined {
   return unit?.controls?.find((control) => control.id === id);
 }
