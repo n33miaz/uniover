@@ -26816,7 +26816,7 @@ export interface components {
     VacuumKeyRequest: {
       sealed: null | string;
       /** Format: uuid */
-      transferId: string;
+      transferId: null | string;
     };
     VacuumOptionResponse: {
       id: string;
