@@ -272,6 +272,11 @@
   @if (moreOpen() && hasMore() && unit(); as unit) {
     <app-climate-sheet [heading]="moreTitle" (closed)="moreOpen.set(false)">
       <div class="more">
+        <!-- First: it arrives after the sheet, which grows upwards, so nothing moves under the finger. -->
+        <app-climate-energy-row
+          [unit]="unit"
+          (renewed)="moreOpen.set(false); otherToken.set(true)"
+        />
         @for (group of more(); track group[0].place) {
           <app-climate-controls
             [unit]="unit"
