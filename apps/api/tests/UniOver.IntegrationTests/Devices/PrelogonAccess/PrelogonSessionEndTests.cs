@@ -1,6 +1,10 @@
 using System.Data.Common;
 using System.Net;
+using System.Net.WebSockets;
 using AwesomeAssertions;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
@@ -160,7 +164,47 @@ public sealed class PrelogonSessionEndTests(PostgresFixture postgres)
         }
 
         await using var next = ending is "replaced" or "disconnected" ? await ReadyAsync(app) : null;
+        if (ending == "replaced")
+        {
+            (await service.WaitForCloseAsync()).Should().Be(4409);
+        }
+
         await SetUpAsync(app, next ?? service, seed);
+    }
+
+    /// <summary>A channel that the server replaced may be gone before the PC answers or closes it.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AChannelThatTheServerAlreadyDropped_IsClosedAndDisposedWithoutFailing(bool closedFirst)
+    {
+        var dropped = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var builder = WebApplication.CreateSlimBuilder();
+        builder.WebHost.UseTestServer();
+        await using var server = builder.Build();
+        server.UseWebSockets();
+        server.Run(async context =>
+        {
+            var socket = await context.WebSockets.AcceptWebSocketAsync();
+            if (closedFirst)
+            {
+                await socket.CloseOutputAsync((WebSocketCloseStatus)4409, "replaced", CancellationToken.None);
+            }
+
+            socket.Dispose();
+            dropped.SetResult();
+        });
+        await server.StartAsync(Ct);
+        var socket = await server.GetTestServer().CreateWebSocketClient().ConnectAsync(new Uri("wss://localhost/"), Ct);
+        await using var service = new FakePrelogonService("pc", socket);
+        await dropped.Task.WaitAsync(FakeAgent.Patience, Ct);
+
+        if (closedFirst)
+        {
+            (await service.WaitForCloseAsync()).Should().Be(4409);
+        }
+
+        await service.DisposeAsync();
     }
 
     [Fact]
