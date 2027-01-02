@@ -69,7 +69,7 @@ internal sealed partial class NearbyTvIds(TvDbContext db, NearbyTvChoices choice
 
     /// <summary>
     /// The PC that turns <paramref name="tv"/> on, and the id to send. A TV without a PC is turned on by the one that left it for another
-    /// TV, while that PC is still of the account that owns the TV and its agent takes the id. Null when no PC serves.
+    /// TV, while its agent takes the id. Null when no PC serves.
     /// </summary>
     public async Task<PowerOnPc?> ForPowerOnAsync(TvTarget tv, CancellationToken cancellationToken)
     {
@@ -78,12 +78,23 @@ internal sealed partial class NearbyTvIds(TvDbContext db, NearbyTvChoices choice
             return new PowerOnPc(tv.AgentSlug, await ForRequestAsync(tv, cancellationToken, TvCapabilities.PowerOnTargetV1));
         }
 
+        return await ParkedPcAsync(tv, cancellationToken) is { } pc && Declares(pc.AgentSlug, TvCapabilities.PowerOnTargetV1)
+            ? new PowerOnPc(pc.AgentSlug, pc.TvId)
+            : null;
+    }
+
+    /// <summary>
+    /// The PC that left a TV without a PC for another TV, while it is still of the account that owns the TV, and the id by which it knows
+    /// that TV. Null when there is none. Who calls checks that its agent takes the id.
+    /// </summary>
+    public async Task<ParkedPc?> ParkedPcAsync(TvTarget tv, CancellationToken cancellationToken)
+    {
         var parked = await db.Tvs.Where(t => t.Id == tv.Id && t.AgentSlug == null)
             .Select(t => new { t.ParkedOn, t.NearbyId, t.OwnerId }).SingleOrDefaultAsync(cancellationToken);
         return parked is { ParkedOn: { } slug, NearbyId: { } id, OwnerId: { } ownerId }
-            && Declares(slug, TvCapabilities.PowerOnTargetV1) && OpaqueId().IsMatch(id)
+            && OpaqueId().IsMatch(id)
             && await linked.IsLinkedAsync(ownerId, slug, cancellationToken)
-                ? new PowerOnPc(slug, id)
+                ? new ParkedPc(slug, id)
                 : null;
     }
 
@@ -105,3 +116,8 @@ internal sealed partial class NearbyTvIds(TvDbContext db, NearbyTvChoices choice
 /// <param name="AgentSlug">Empty only when the installation has no TV.</param>
 /// <param name="TvId">Null: the agent turns on the TV it drives, which is the one asked.</param>
 internal sealed record PowerOnPc(string AgentSlug, string? TvId);
+
+/// <summary>The PC that serves a TV without a PC.</summary>
+/// <param name="AgentSlug">The one that left the TV for another.</param>
+/// <param name="TvId">The id by which its agent knows the TV.</param>
+internal sealed record ParkedPc(string AgentSlug, string TvId);

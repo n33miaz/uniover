@@ -58,8 +58,9 @@ internal static class TvMessages
     /// O desligamento com leitura: o agente lê a energia da TV, aperta <c>POWER</c> só se ela estiver ligada e confirma. A
     /// API só o manda a agente que declarou a capacidade <c>tv.power.off.v1</c>.
     /// </summary>
-    public static TvMessage PowerOff() =>
-        new(AgentMessageTypes.TvPowerOffV1, BodyOf(new TvPowerOffV1Message { Body = new TvPowerOffV1Body() }.ToJson()));
+    /// <param name="tvId">The opaque id of the TV, only for an agent with <c>tv.power.off.target.v1</c>; null: the TV it drives.</param>
+    public static TvMessage PowerOff(string? tvId = null) =>
+        new(AgentMessageTypes.TvPowerOffV1, BodyOf(new TvPowerOffV1Message { Body = new TvPowerOffV1Body { TvId = tvId } }.ToJson()));
 
     /// <summary>Liga a TV a pedido de uma pessoa. A API só o manda a agente que declarou a capacidade <c>tv.power.on.v1</c>.</summary>
     /// <param name="tvId">The opaque id of the TV, only for an agent with <c>tv.power.on.target.v1</c>; null: the TV it drives.</param>

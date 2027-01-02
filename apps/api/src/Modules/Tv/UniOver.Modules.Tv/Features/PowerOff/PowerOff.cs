@@ -9,6 +9,8 @@ using UniOver.Modules.Devices.Contracts.Agents;
 using UniOver.Modules.Tv.Adapters;
 using UniOver.Modules.Tv.Domain;
 using UniOver.Modules.Tv.Features.Commands;
+using UniOver.Modules.Tv.Features.Nearby;
+using UniOver.Modules.Tv.Features.Selection;
 using UniOver.Modules.Tv.Ports;
 
 namespace UniOver.Modules.Tv.Features.PowerOff;
@@ -65,14 +67,16 @@ internal static class PowerOffValidator
 }
 
 internal sealed class PowerOffHandler(
-    TvCommandRunner runner, IAgentPresenceReader presence, ITvAgentPresence liveness, IOptions<TvModuleOptions> options)
+    TvCommandRunner runner, NearbyTvIds nearbyIds, IAgentPresenceReader presence, ITvAgentPresence liveness,
+    IOptions<TvModuleOptions> options)
 {
     /// <summary>Código de falha de quem exigiu o desligamento com leitura (<see cref="PowerOffCommand.RequireSafe"/>) e o agente não o conhece.</summary>
     public const string UnsafePowerOffCode = "power_off_unsafe";
 
     /// <summary>
     /// Resultado do pedido: o que o agente respondeu e o desfecho para a tela. <c>already_off</c> chega do agente como
-    /// falha de comando (ele não apertou nada), mas para a tela é um resultado, e não um erro.
+    /// falha de comando (ele não apertou nada), mas para a tela é um resultado, e não um erro. A TV whose PC is on another one is turned
+    /// off by that PC, only with the message that names it: never with the <c>POWER</c> key, which would reach the TV the PC drives.
     /// </summary>
     public async Task<(TvSendOutcome Send, string Outcome)> HandleAsync(PowerOffCommand command, CancellationToken cancellationToken)
     {
@@ -81,20 +85,43 @@ internal sealed class PowerOffHandler(
         // O desligamento com leitura vale para todo agente que o declara, mesmo que o corpo do pedido venha vazio (um app
         // antigo em cache, uma chamada direta): a tecla POWER avulsa é um interruptor e ligaria uma TV desligada.
         var target = await runner.ResolveTargetAsync(cancellationToken);
-        var capabilities = KnownCapabilities(target.AgentSlug);
-        if (capabilities is null && !string.IsNullOrWhiteSpace(target.AgentSlug))
+        ParkedPc? parked = null;
+        if (target.IsAppOnly)
+        {
+            parked = await nearbyIds.ParkedPcAsync(target, cancellationToken);
+            if (parked is null)
+            {
+                return (target.WithoutPc, PowerOffOutcomes.Sent);
+            }
+        }
+
+        var agentSlug = parked?.AgentSlug ?? target.AgentSlug;
+        // One reading of the agent: what decides that it takes the id is what decides what it is sent.
+        var session = string.IsNullOrWhiteSpace(agentSlug) ? null : presence.Get(agentSlug);
+        if (parked is not null && session is { Capabilities.Count: > 0 }
+            && !session.Capabilities.Contains(TvCapabilities.PowerOffTargetV1, StringComparer.Ordinal))
+        {
+            return (target.WithoutPc, PowerOffOutcomes.Sent);
+        }
+
+        // Sem sessão (a janela de reconexão: ele pode voltar já atualizado, com outras capacidades) ou sem hello (a lista
+        // vazia) ainda não se sabe o que o agente declara. Um agente que já falou sempre declara alguma capacidade.
+        var capabilities = session is { Connected: true, Capabilities: { Count: > 0 } known } ? known : null;
+        var parkedOn = parked?.AgentSlug;
+        if (capabilities is null && !string.IsNullOrWhiteSpace(agentSlug))
         {
             // Sem capacidade conhecida (a API acabou de subir e o hello do agente ainda não chegou, ou o agente está na janela
             // de reconexão e pode voltar já atualizado) não dá para saber se existe o desligar seguro: mandar POWER agora
             // seria um palpite. A tela diz "reconectando" e o pedido pode ser repetido.
             var unknown = TvSendOutcome.Failed(
                 TvSendStatus.AgentOffline,
-                liveness.IsOfflineBeyondReconnectGrace(target.AgentSlug) ? AgentErrors.OfflineCode : TvCommandRunner.AgentReconnectingCode);
-            await runner.RecordAsync(command.Origin, TvCommandNames.PowerOff, "POWER", unknown);
+                liveness.IsOfflineBeyondReconnectGrace(agentSlug) ? AgentErrors.OfflineCode : TvCommandRunner.AgentReconnectingCode);
+            await runner.RecordAsync(command.Origin, TvCommandNames.PowerOff, "POWER", unknown, parkedOn);
             return (unknown, PowerOffOutcomes.Sent);
         }
 
-        var safe = capabilities?.Contains(TvCapabilities.PowerOffV1, StringComparer.Ordinal) == true;
+        // The message that names a TV is always the one that reads the power first.
+        var safe = parked is not null || capabilities?.Contains(TvCapabilities.PowerOffV1, StringComparer.Ordinal) == true;
         if (command.RequireSafe && !safe)
         {
             return (TvSendOutcome.Failed(TvSendStatus.CommandFailed, UnsafePowerOffCode), PowerOffOutcomes.Sent);
@@ -102,9 +129,12 @@ internal sealed class PowerOffHandler(
 
         // Com "power" a TV sai da rede e só o infravermelho a religa (ela não tem botão físico). O dono decidiu que
         // desligar não pede a passkey: o freio é o limite de comandos e a trilha, que guarda este comando com nome próprio.
+        var tvId = parked?.TvId
+            ?? (safe ? await nearbyIds.ForRequestAsync(target, cancellationToken, TvCapabilities.PowerOffTargetV1) : null);
         var send = safe
             ? await runner.RunAsync(
-                command.Origin, TvCommandNames.PowerOff, "POWER", TvMessages.PowerOff(), waitForReply: true, cancellationToken, options.Value.PowerOffTimeout)
+                command.Origin, TvCommandNames.PowerOff, "POWER", TvMessages.PowerOff(tvId), waitForReply: true, cancellationToken,
+                options.Value.PowerOffTimeout, parkedOn: parkedOn)
             : await runner.RunAsync(
                 command.Origin, TvCommandNames.PowerOff, "POWER", TvMessages.Key(TvKeyV3BodyKey.Power), waitForReply: true, cancellationToken);
 
@@ -117,14 +147,6 @@ internal sealed class PowerOffHandler(
             ? (send, PowerOffOutcomes.AlreadyOff)
             : (send, PowerOffOutcomes.Off);
     }
-
-    /// <summary>
-    /// As capacidades que o agente declarou no <c>hello</c> da sessão atual, ou nulo se ainda não se sabe: sem presença,
-    /// sem sessão (a janela de reconexão: ele pode voltar já atualizado, com outras capacidades) ou sem <c>hello</c>
-    /// (a lista vazia). Um agente que já falou sempre declara alguma capacidade.
-    /// </summary>
-    private IReadOnlyList<string>? KnownCapabilities(string agentSlug) =>
-        !string.IsNullOrWhiteSpace(agentSlug) && presence.Get(agentSlug) is { Connected: true, Capabilities: { Count: > 0 } known } ? known : null;
 }
 
 internal static class PowerOffEndpoint
@@ -132,6 +154,7 @@ internal static class PowerOffEndpoint
     public static void MapPowerOff(this IEndpointRouteBuilder group) =>
         group.MapPost("/power/off", HandleAsync).RequireAuthorization(TvAuth.Power)
             .RequireRateLimiting(RateLimitPolicies.Commands)
+            .ServeTvWithoutPc()
             .Produces<TvPowerOffOk>()
             .ProducesProblem(StatusCodes.Status400BadRequest)
             .ProducesProblem(StatusCodes.Status401Unauthorized)
