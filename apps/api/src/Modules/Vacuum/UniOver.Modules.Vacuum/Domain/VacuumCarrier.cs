@@ -6,6 +6,9 @@ public sealed class VacuumCarrier
     /// <summary>As many robots as a PC keeps (<c>vacuum.keep.v1</c>).</summary>
     public const int MaxPerPc = 8;
 
+    /// <summary>The PC ends a delivery after this long (<c>contracts/README.md</c>).</summary>
+    public static readonly TimeSpan DeliveryTime = TimeSpan.FromMinutes(5);
+
     public Guid RobotId { get; set; }
 
     /// <summary>The slug, which is the <c>agentId</c> of the messages. A slug is never of another PC later.</summary>
@@ -15,6 +18,15 @@ public sealed class VacuumCarrier
     public DateTimeOffset Since { get; set; }
 
     public string State { get; set; } = VacuumCarrierStates.Waiting;
+
+    /// <summary>The delivery that waits for the key; null when there is none or it was already used.</summary>
+    public Guid? TransferId { get; set; }
+
+    /// <summary>The connection on which that delivery began, the only one that it may use.</summary>
+    public Guid? TransferSession { get; set; }
+
+    /// <summary>When that delivery ends.</summary>
+    public DateTimeOffset? TransferUntil { get; set; }
 }
 
 public static class VacuumCarrierStates

@@ -19,6 +19,8 @@ internal static class VacuumOutcomes
 internal static class VacuumCodes
 {
     public const string AgentOutdated = "agent_outdated";
+    public const string Busy = "busy";
+    public const string Expired = "expired";
     public const string Invalid = "invalid";
     public const string NotPaired = "not_paired";
     public const string Failed = "failed";
@@ -26,7 +28,7 @@ internal static class VacuumCodes
     /// <summary>The codes of the agent that say that the robot received no command.</summary>
     public static readonly FrozenSet<string> NothingSent = new[]
     {
-        "busy", "expired", "no_screen", "sealed_invalid", "unreachable", NotPaired, "not_known", "unknown_robot", Invalid, Failed,
+        Busy, Expired, "no_screen", "sealed_invalid", "unreachable", NotPaired, "not_known", "unknown_robot", Invalid, Failed,
     }.ToFrozenSet(StringComparer.Ordinal);
 
     /// <summary>The codes of the agent that say that it may have received it.</summary>
@@ -37,7 +39,8 @@ internal static class VacuumCodes
 /// <param name="Refusal">Null when the PC did it.</param>
 /// <param name="Body">The body of the message that came with the answer, when one was expected and came.</param>
 /// <param name="PerhapsSent">Whether the PC may have done it in spite of the refusal.</param>
-internal sealed record VacuumPcAnswer(string? Refusal, JsonElement? Body = null, bool PerhapsSent = false);
+/// <param name="SessionId">The connection that answered.</param>
+internal sealed record VacuumPcAnswer(string? Refusal, JsonElement? Body = null, bool PerhapsSent = false, Guid? SessionId = null);
 
 /// <summary>
 /// One message to one PC, once. The message only goes by the connection that is up when it is asked for: when it falls, the gateway does
@@ -51,25 +54,32 @@ internal sealed class VacuumPcs(IAgentGateway gateway, IAgentPresenceReader pres
     private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(20);
 
     /// <summary>Connected and with its <c>hello</c> received: before that nobody knows what it can do.</summary>
-    public static bool IsConnected(AgentPresenceInfo? pc) => pc is { Connected: true, HelloAt: not null };
+    public static bool IsConnected(AgentPresenceInfo? pc) => pc is { Connected: true, HelloAt: not null, SessionId: not null };
 
     public static bool Speaks(AgentPresenceInfo? pc) => IsConnected(pc) && pc!.Capabilities.Contains(Capability, StringComparer.Ordinal);
 
     public bool IsConnected(string slug) => IsConnected(presence.Get(slug));
 
+    /// <summary>Why nothing can be sent to this PC now; null when it can.</summary>
+    public string? WhyNot(string slug) => WhyNot(presence.Get(slug));
+
+    private static string? WhyNot(AgentPresenceInfo? pc) =>
+        !IsConnected(pc) ? AgentErrors.OfflineCode : Speaks(pc) ? null : VacuumCodes.AgentOutdated;
+
     /// <param name="reply">The type of the message that comes before the result; null when there is none.</param>
+    /// <param name="session">The only connection that it may go by; null is the one that is up now.</param>
     public async Task<VacuumPcAnswer> AskAsync<TBody>(
-        string slug, string type, TBody body, string? reply, CancellationToken cancellationToken)
+        string slug, string type, TBody body, string? reply, CancellationToken cancellationToken, Guid? session = null)
     {
         var pc = presence.Get(slug);
-        if (!IsConnected(pc))
+        if (WhyNot(pc) is { } reason)
         {
-            return new VacuumPcAnswer(AgentErrors.OfflineCode);
+            return new VacuumPcAnswer(reason);
         }
 
-        if (!Speaks(pc))
+        if (session is not null && session != pc!.SessionId)
         {
-            return new VacuumPcAnswer(VacuumCodes.AgentOutdated);
+            return new VacuumPcAnswer(VacuumCodes.Expired);
         }
 
         var message = new OutboundMessage(type, JsonSerializer.SerializeToElement(body, JsonSerializerOptions.Web), AgentDelivery.Immediate)
@@ -88,15 +98,37 @@ internal sealed class VacuumPcs(IAgentGateway gateway, IAgentPresenceReader pres
         if (result.Value.Ok)
         {
             // Done without what the contract sends before the result: there is nothing to show.
-            return reply is not null && expected.Body is null
+            var answer = expected.Body;
+            return reply is not null && answer is null
                 ? new VacuumPcAnswer(VacuumCodes.Failed, PerhapsSent: true)
-                : new VacuumPcAnswer(null, expected.Body);
+                : new VacuumPcAnswer(null, answer, SessionId: pc.SessionId);
         }
 
         // The code is free text in the contract: only the known ones go on. The message of the agent never does.
         var code = result.Value.Error?.Code ?? VacuumCodes.Failed;
         return VacuumCodes.NothingSent.Contains(code) ? new VacuumPcAnswer(code)
             : new VacuumPcAnswer(VacuumCodes.PerhapsSent.Contains(code) ? code : VacuumCodes.Failed, PerhapsSent: true);
+    }
+}
+
+/// <summary>
+/// One key or one list for each PC at a time, in this instance, which is the one with its connection. A list read before a key was given
+/// does not have its robot: if it arrived after the key, the PC would erase it.
+/// </summary>
+internal sealed class VacuumPcTurns
+{
+    private readonly ConcurrentDictionary<string, SemaphoreSlim> _turns = new(StringComparer.Ordinal);
+
+    public async Task<IDisposable> EnterAsync(string slug, CancellationToken cancellationToken)
+    {
+        var turn = _turns.GetOrAdd(slug, _ => new SemaphoreSlim(1, 1));
+        await turn.WaitAsync(cancellationToken);
+        return new Turn(turn);
+    }
+
+    private sealed class Turn(SemaphoreSlim turn) : IDisposable
+    {
+        public void Dispose() => turn.Release();
     }
 }
 
@@ -120,7 +152,7 @@ internal sealed class VacuumReplies : IAgentMessageHandler
             && _expected.TryGetValue((message.AgentId, request), out var expected)
             && expected.Type == message.Type)
         {
-            expected.Body = message.Body.Clone();
+            expected.Keep(message.Body.Clone());
         }
 
         return Task.CompletedTask;
@@ -128,9 +160,15 @@ internal sealed class VacuumReplies : IAgentMessageHandler
 
     internal sealed class Expected(string? type, Action forget) : IDisposable
     {
+        /// <summary>Boxed, so that the connection writes it and the request reads it whole.</summary>
+        private object? _body;
+
         public string? Type { get; } = type;
 
-        public JsonElement? Body { get; set; }
+        public JsonElement? Body => Volatile.Read(ref _body) as JsonElement?;
+
+        /// <summary>Only the first one counts.</summary>
+        public void Keep(JsonElement body) => Interlocked.CompareExchange(ref _body, body, null);
 
         public void Dispose() => forget();
     }

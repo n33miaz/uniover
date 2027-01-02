@@ -1,4 +1,3 @@
-using System.Linq.Expressions;
 using Microsoft.EntityFrameworkCore;
 using UniOver.Modules.Identity.Contracts;
 using UniOver.Modules.Vacuum.Audit;
@@ -28,9 +27,8 @@ internal sealed class VacuumRobots(VacuumDbContext db, VacuumKeeper keeper, Time
     public async Task<VacuumRobot?> AddAsync(Guid ownerId, string name, string hash, CancellationToken cancellationToken)
     {
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
-        // One add of the account at a time: requests that arrive together cannot pass the limit.
-        var key = $"vacuum.robots:{ownerId}";
-        await db.Database.ExecuteSqlInterpolatedAsync($"select pg_advisory_xact_lock(hashtextextended({key}, 0))", cancellationToken);
+        // Requests that arrive together cannot pass the limit.
+        await LockAccountAsync(ownerId, cancellationToken);
         var own = db.Robots.AsNoTracking().Where(r => r.OwnerId == ownerId);
         if (await own.SingleOrDefaultAsync(r => r.Hash == hash, cancellationToken) is { } known)
         {
@@ -65,20 +63,29 @@ internal sealed class VacuumRobots(VacuumDbContext db, VacuumKeeper keeper, Time
     /// <returns>False when the account has no such robot.</returns>
     public async Task<bool> RemoveAsync(Guid ownerId, Guid id, CancellationToken cancellationToken)
     {
-        var pcs = await PcsOfAsync(r => r.Id == id && r.OwnerId == ownerId, cancellationToken);
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        var held = await db.Database.SqlQuery<Guid>(
+            $"""SELECT id AS "Value" FROM vacuum.robots WHERE id = {id} AND owner_id = {ownerId} FOR UPDATE""").ToListAsync(cancellationToken);
+        var pcs = await TakeCarriersAsync(held, cancellationToken);
         var removed = await ChangeAsync(ownerId, id, robot =>
         {
             db.Robots.Remove(robot);
             Record(VacuumAuditActions.RobotRemove, robot);
         }, cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
         pcs.ForEach(keeper.Queue);
         return removed;
     }
 
     public async Task ForgetAccountAsync(Guid ownerId, CancellationToken cancellationToken)
     {
-        var pcs = await PcsOfAsync(r => r.OwnerId == ownerId, cancellationToken);
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        await LockAccountAsync(ownerId, cancellationToken);
+        var held = await db.Database.SqlQuery<Guid>(
+            $"""SELECT id AS "Value" FROM vacuum.robots WHERE owner_id = {ownerId} ORDER BY id FOR UPDATE""").ToListAsync(cancellationToken);
+        var pcs = await TakeCarriersAsync(held, cancellationToken);
         await db.Robots.Where(r => r.OwnerId == ownerId).ExecuteDeleteAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
         pcs.ForEach(keeper.Queue);
     }
 
@@ -97,11 +104,23 @@ internal sealed class VacuumRobots(VacuumDbContext db, VacuumKeeper keeper, Time
         return db.SaveChangesAsync(CancellationToken.None);
     }
 
-    private Task<List<string>> PcsOfAsync(Expression<Func<VacuumRobot, bool>> robots, CancellationToken cancellationToken) =>
-        db.Robots.Where(robots)
-            .Join(db.Carriers, r => r.Id, c => c.RobotId, (_, c) => c.AgentSlug)
-            .Distinct()
-            .ToListAsync(cancellationToken);
+    /// <summary>
+    /// Deletes the rows of these robots and tells whose they were. The caller holds the robots: a delivery that arrives meanwhile was
+    /// already written, and is here, or waits and finds no robot.
+    /// </summary>
+    private async Task<List<string>> TakeCarriersAsync(List<Guid> robotIds, CancellationToken cancellationToken)
+    {
+        var slugs = await db.Database.SqlQuery<string>(
+            $"""DELETE FROM vacuum.carriers WHERE robot_id = ANY ({robotIds}) RETURNING agent_slug AS "Value" """).ToListAsync(cancellationToken);
+        return [.. slugs.Distinct(StringComparer.Ordinal)];
+    }
+
+    /// <summary>One change of the list of robots of the account at a time, until the end of the transaction.</summary>
+    private Task<int> LockAccountAsync(Guid ownerId, CancellationToken cancellationToken)
+    {
+        var key = $"vacuum.robots:{ownerId}";
+        return db.Database.ExecuteSqlAsync($"select pg_advisory_xact_lock(hashtextextended({key}, 0))", cancellationToken);
+    }
 
     private async Task<bool> ChangeAsync(Guid ownerId, Guid id, Action<VacuumRobot> change, CancellationToken cancellationToken)
     {

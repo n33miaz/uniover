@@ -26,8 +26,8 @@ internal sealed record VacuumResult<T>(T? Value, string? Refusal = null)
 /// exist. The sealed text only passes: it is in no table, log or answer.
 /// </summary>
 internal sealed partial class VacuumCarriers(
-    VacuumDbContext db, VacuumRobots robots, IAgentDirectory agents, VacuumPcs pcs, VacuumKeeper keeper, TimeProvider time,
-    ILogger<VacuumCarriers> logger)
+    VacuumDbContext db, VacuumRobots robots, IAgentDirectory agents, VacuumPcs pcs, VacuumPcTurns turns, VacuumKeeper keeper,
+    TimeProvider time, ILogger<VacuumCarriers> logger)
 {
     /// <summary>The PCs with the key of each robot, oldest first. Only the ones that the holder still has.</summary>
     public async Task<ILookup<Guid, VacuumCarrierResponse>> ListAsync(Guid ownerId, CancellationToken cancellationToken)
@@ -51,10 +51,10 @@ internal sealed partial class VacuumCarriers(
             return VacuumResult<VacuumDeliveryResponse>.NotFound;
         }
 
-        var kept = db.Carriers.Where(c => c.AgentSlug == slug && c.RobotId != robotId && c.State != VacuumCarrierStates.Removing);
-        if (await kept.CountAsync(cancellationToken) >= VacuumCarrier.MaxPerPc)
+        // Asked before the PC shows a code for nothing, and again when the delivery is written.
+        if (await WhyNotAsync(robotId, slug, cancellationToken) is { } reason)
         {
-            return new(null, VacuumCodes.Invalid);
+            return new(null, reason);
         }
 
         var transferId = Guid.CreateVersion7();
@@ -71,25 +71,61 @@ internal sealed partial class VacuumCarriers(
             return new(null, VacuumCodes.Failed);
         }
 
-        // A key that already works goes on working until another one replaces it.
-        var now = time.GetUtcNow();
         try
         {
-            await db.Database.ExecuteSqlAsync(
-                $"""
-                INSERT INTO vacuum.carriers (robot_id, agent_slug, since, state) VALUES ({robotId}, {slug}, {now}, {VacuumCarrierStates.Waiting})
-                ON CONFLICT (robot_id, agent_slug) DO UPDATE SET since = excluded.since, state = excluded.state
-                WHERE carriers.state IN ({VacuumCarrierStates.Waiting}, {VacuumCarrierStates.Removing})
-                """,
-                CancellationToken.None);
+            return await StoreAsync(robotId, slug, transferId, answer.SessionId!.Value) is { } refused
+                ? new(null, refused)
+                : new(new VacuumDeliveryResponse(transferId, offer.GetProperty("publicKey").GetString()!));
         }
         catch (PostgresException ex) when (ex.SqlState == PostgresErrorCodes.ForeignKeyViolation)
         {
             // The robot was removed while the PC answered.
             return VacuumResult<VacuumDeliveryResponse>.NotFound;
         }
+    }
 
-        return new(new VacuumDeliveryResponse(transferId, offer.GetProperty("publicKey").GetString()!));
+    /// <summary>Why this PC takes no delivery of this robot now; null when it does.</summary>
+    private async Task<string?> WhyNotAsync(Guid robotId, string slug, CancellationToken cancellationToken)
+    {
+        if (await Row(robotId, slug).AnyAsync(c => c.State == VacuumCarrierStates.Removing, cancellationToken))
+        {
+            // The list that erases the key may have been lost: it goes again.
+            keeper.Queue(slug);
+            return VacuumCodes.Busy;
+        }
+
+        var others = db.Carriers.Where(c => c.AgentSlug == slug && c.RobotId != robotId && c.State != VacuumCarrierStates.Removing);
+        return await others.CountAsync(cancellationToken) >= VacuumCarrier.MaxPerPc ? VacuumCodes.Invalid : null;
+    }
+
+    /// <summary>Writes the delivery that the PC opened. It replaces the one that was open for this robot in this PC.</summary>
+    /// <returns>Why not, when something changed while the PC answered.</returns>
+    private async Task<string?> StoreAsync(Guid robotId, string slug, Guid transferId, Guid session)
+    {
+        await using var transaction = await db.Database.BeginTransactionAsync(CancellationToken.None);
+        // One delivery of the PC at a time: two that arrive together cannot pass the limit.
+        var key = $"vacuum.carriers:{slug}";
+        await db.Database.ExecuteSqlAsync($"select pg_advisory_xact_lock(hashtextextended({key}, 0))", CancellationToken.None);
+        if (await WhyNotAsync(robotId, slug, CancellationToken.None) is { } reason)
+        {
+            return reason;
+        }
+
+        // A key that already works goes on working until another one replaces it, and one that is leaving goes on leaving.
+        var now = time.GetUtcNow();
+        var until = now + VacuumCarrier.DeliveryTime;
+        var written = await db.Database.ExecuteSqlAsync(
+            $"""
+            INSERT INTO vacuum.carriers (robot_id, agent_slug, since, state, transfer_id, transfer_session, transfer_until)
+            VALUES ({robotId}, {slug}, {now}, {VacuumCarrierStates.Waiting}, {transferId}, {session}, {until})
+            ON CONFLICT (robot_id, agent_slug) DO UPDATE SET
+                since = CASE WHEN carriers.state = {VacuumCarrierStates.Waiting} THEN excluded.since ELSE carriers.since END,
+                transfer_id = excluded.transfer_id, transfer_session = excluded.transfer_session, transfer_until = excluded.transfer_until
+            WHERE carriers.state <> {VacuumCarrierStates.Removing}
+            """,
+            CancellationToken.None);
+        await transaction.CommitAsync(CancellationToken.None);
+        return written == 1 ? null : VacuumCodes.Busy;
     }
 
     /// <summary>Hands the sealed key to the PC. A null refusal with a value means that it opened the key, read the robot and kept it.</summary>
@@ -104,9 +140,20 @@ internal sealed partial class VacuumCarriers(
             return VacuumResult<string>.NotFound;
         }
 
+        if (pcs.WhyNot(slug) is { } reason)
+        {
+            return new(null, reason);
+        }
+
+        if (await UseAsync(carrier, transferId, cancellationToken) is not { } session)
+        {
+            return new(null, VacuumCodes.Expired);
+        }
+
         // From here on the caller may leave: what the PC keeps has to be written.
+        using var turn = await turns.EnterAsync(slug, CancellationToken.None);
         var answer = await pcs.AskAsync(
-            slug, AgentMessageTypes.VacuumKeyPutV1, new { transferId, robotId, @sealed = sealedKey }, reply: null, CancellationToken.None);
+            slug, AgentMessageTypes.VacuumKeyPutV1, new { transferId, robotId, @sealed = sealedKey }, reply: null, CancellationToken.None, session);
         if (answer.Refusal is { } refusal)
         {
             return new(null, refusal);
@@ -122,6 +169,16 @@ internal sealed partial class VacuumCarriers(
         }
 
         return new(slug);
+    }
+
+    /// <summary>Uses the delivery up, before anything leaves: of two requests, also on two instances, only one goes on.</summary>
+    /// <returns>The connection on which it began; null when it is not open for this robot in this PC.</returns>
+    private async Task<Guid?> UseAsync(IQueryable<VacuumCarrier> carrier, Guid transferId, CancellationToken cancellationToken)
+    {
+        var now = time.GetUtcNow();
+        var open = carrier.Where(c => c.TransferId == transferId && c.TransferUntil > now);
+        var session = await open.Select(c => c.TransferSession).SingleOrDefaultAsync(cancellationToken);
+        return await open.ExecuteUpdateAsync(set => set.SetProperty(c => c.TransferId, (Guid?)null), cancellationToken) == 1 ? session : null;
     }
 
     /// <returns>False when the account has no such robot, or the PC has no key of it.</returns>
@@ -188,8 +245,15 @@ internal sealed partial class VacuumCarriers(
             .Where(c => c.RobotId == robot.Id && c.State == VacuumCarrierStates.Ready)
             .OrderBy(c => c.Since).ThenBy(c => c.AgentSlug)
             .ToListAsync(cancellationToken);
-        if (ready.Find(c => pcs.IsConnected(c.AgentSlug)) is not { } chosen
-            || !await HasPcAsync(robot.OwnerId, chosen.AgentSlug, cancellationToken))
+        ready.RemoveAll(c => !pcs.IsConnected(c.AgentSlug));
+        if (ready.Count == 0)
+        {
+            return new VacuumPcAnswer(AgentErrors.OfflineCode);
+        }
+
+        // One that left the account may still have its row and its connection for an instant.
+        var own = (await agents.ListActivePairedByAsync(robot.OwnerId, cancellationToken)).Select(a => a.Slug).ToHashSet(StringComparer.Ordinal);
+        if (ready.Find(c => own.Contains(c.AgentSlug)) is not { } chosen)
         {
             return new VacuumPcAnswer(AgentErrors.OfflineCode);
         }
@@ -203,7 +267,10 @@ internal sealed partial class VacuumCarriers(
                 .ExecuteUpdateAsync(set => set.SetProperty(c => c.State, VacuumCarrierStates.KeyChanged), CancellationToken.None);
         }
 
-        return answer;
+        // The state of another robot is not an answer to this request.
+        return answer.Body is { } state && state.GetProperty("robotId").GetGuid() != robot.Id
+            ? new VacuumPcAnswer(VacuumCodes.Failed, PerhapsSent: true)
+            : answer;
     }
 
     /// <summary>The command already ended: a trail that fails is told in the log and does not change the answer.</summary>

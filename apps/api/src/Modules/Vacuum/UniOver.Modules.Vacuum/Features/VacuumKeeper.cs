@@ -16,7 +16,7 @@ namespace UniOver.Modules.Vacuum.Features;
 /// list is always whole, so one that was lost is made good by the next. With the module off nothing is sent.
 /// </summary>
 internal sealed partial class VacuumKeeper(
-    IServiceScopeFactory scopes, IOptions<VacuumModuleOptions> options, ILogger<VacuumKeeper> logger) : IAgentPresenceListener
+    IServiceScopeFactory scopes, VacuumPcTurns turns, IOptions<VacuumModuleOptions> options, ILogger<VacuumKeeper> logger) : IAgentPresenceListener
 {
     private readonly object _gate = new();
 
@@ -91,6 +91,8 @@ internal sealed partial class VacuumKeeper(
             return;
         }
 
+        // Read and sent in the same turn: no key reaches the PC between the two.
+        using var turn = await turns.EnterAsync(slug, CancellationToken.None);
         var carriers = await db.Carriers.AsNoTracking().Where(c => c.AgentSlug == slug).ToListAsync();
         var gone = carriers.Where(c => c.State == VacuumCarrierStates.Removing).Select(c => c.RobotId).ToList();
         var answer = await pcs.AskAsync(

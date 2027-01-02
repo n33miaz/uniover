@@ -81,13 +81,13 @@ public sealed class VacuumCarriersTests(PostgresFixture postgres)
     {
         await using var app = await VacuumPcApp.StartAsync(postgres);
         var pc = kept ? await app.ReadyPcAsync() : await app.NewPcAsync();
-        var body = new { transferId = await app.BeginAsync(pc), @sealed = VacuumPcApp.Sealed() };
         var before = pc.Received(Put).Count;
         string[] codes = ["busy", "expired", "sealed_invalid", "unreachable", "not_paired", "not_known", "failed"];
 
         foreach (var code in codes)
         {
             pc.Answers[Put] = PcAnswer.Refuse(code);
+            var body = new { transferId = await app.BeginAsync(pc), @sealed = VacuumPcApp.Sealed() };
             (await app.RefusalAsync(HttpMethod.Put, app.KeyUrl(pc.Slug), body)).Should().Be((HttpStatusCode.Conflict, code));
             (await app.CarriersAsync()).Should().Equal(
                 [(pc.Slug, kept ? "ready" : "waiting")], $"{code}: the key that was there is only changed by another that works");
@@ -157,6 +157,9 @@ public sealed class VacuumCarriersTests(PostgresFixture postgres)
         foreach (var (method, url, body, field) in new (HttpMethod, string, object, string)[]
         {
             (HttpMethod.Post, app.CarriersUrl(), new { }, "agentId"),
+            (HttpMethod.Put, app.KeyUrl(pc.Slug), new { @sealed = VacuumPcApp.Sealed() }, "transferId"),
+            (HttpMethod.Put, app.KeyUrl(pc.Slug), new { transferId = (Guid?)null, @sealed = VacuumPcApp.Sealed() }, "transferId"),
+            (HttpMethod.Put, app.KeyUrl(pc.Slug), new { transferId = Guid.Empty, @sealed = VacuumPcApp.Sealed() }, "transferId"),
             (HttpMethod.Put, app.KeyUrl(pc.Slug), new { transferId }, "sealed"),
             (HttpMethod.Put, app.KeyUrl(pc.Slug), new { transferId, @sealed = new string('A', 127) }, "sealed"),
             (HttpMethod.Put, app.KeyUrl(pc.Slug), new { transferId, @sealed = new string('A', 2049) }, "sealed"),
@@ -290,6 +293,7 @@ public sealed class VacuumCarriersTests(PostgresFixture postgres)
         revoked.StatusCode.Should().Be(HttpStatusCode.NoContent);
         (await app.CountAsync("vacuum.carriers")).Should().Be(0);
         (await app.CountAsync("vacuum.robots")).Should().Be(0);
+        await TransportApp.WaitUntilAsync(() => Kept(pc)[^1].Length == 0, "the PC that stays connected hears the empty list");
     }
 
     [Fact]
@@ -324,7 +328,7 @@ public sealed class VacuumCarriersTests(PostgresFixture postgres)
         ActivitySource.AddActivityListener(listener);
         await using var app = await VacuumPcApp.StartAsync(postgres);
         var pc = await app.NewPcAsync();
-        var body = new { transferId = await app.BeginAsync(pc), @sealed = VacuumPcApp.Sealed(mark) };
+        var body = new { transferId = Guid.Empty, @sealed = VacuumPcApp.Sealed(mark) };
         var answers = new List<string>();
 
         foreach (var answer in new[]
@@ -333,6 +337,7 @@ public sealed class VacuumCarriersTests(PostgresFixture postgres)
         })
         {
             pc.Answers[Put] = answer;
+            body = body with { transferId = await app.BeginAsync(pc) };
             using var response = await app.SendWhileTimePassesAsync(HttpMethod.Put, app.KeyUrl(pc.Slug), body, Guid.NewGuid());
             answers.Add($"{response.Headers} {await response.Content.ReadAsStringAsync(Ct)}");
             if (answer.Act == PcAct.Fall)
