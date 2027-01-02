@@ -183,10 +183,15 @@ public final class RokuFamily implements TvFamily {
     }
 
     /** Its address went to another Roku. */
-    private boolean isAnotherAt(PairedTv tv, TimeLeft left) {
+    @Override
+    public boolean isAnotherAt(PairedTv tv, TimeLeft left) {
+        String known = identity(tv);
+        if (known == null) {
+            return false;
+        }
         try {
             String serial = RokuInfo.read(http(InetAddress.getByName(tv.address())).within(left)).serial();
-            return serial != null && !serial.equals(identity(tv));
+            return serial != null && !serial.equals(known);
         } catch (TvError | UnknownHostException e) {
             return false;
         }
