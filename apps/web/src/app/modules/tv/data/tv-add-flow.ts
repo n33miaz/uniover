@@ -602,7 +602,10 @@ export class TvAddFlowState implements OnDestroy {
     if (outcome !== 'asked' && outcome !== 'busy') {
       this.lease.drop();
       this.fail(
-        outcome === 'unreachable' || outcome === 'unsupported' || outcome === 'timeout'
+        outcome === 'unreachable' ||
+          outcome === 'standby' ||
+          outcome === 'unsupported' ||
+          outcome === 'timeout'
           ? outcome
           : 'failed',
       );
