@@ -39,6 +39,7 @@ import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -226,14 +227,17 @@ public class SamsungFamilyTest {
 
     @Test
     public void aRefusalAndAQuestionTheTvGaveUpEndThePairing() throws Exception {
-        for (FakeSamsungTv.Allow answer : List.of(
+        for (Map.Entry<FakeSamsungTv.Allow, String> end : Map.of(
             FakeSamsungTv.Allow.REFUSE,
+            TvError.REFUSED_AT_ONCE,
             FakeSamsungTv.Allow.GIVE_UP,
-            FakeSamsungTv.Allow.CUT
-        )) {
-            tv.allow = answer;
+            TvError.NO_ANSWER,
+            FakeSamsungTv.Allow.CUT,
+            TvError.UNREACHABLE
+        ).entrySet()) {
+            tv.allow = end.getKey();
             try (TvPairing pairing = family.pair(here())) {
-                assertEquals(TvError.PAIR_CLOSED, code(() -> pairing.finish(null)));
+                assertEquals(end.getValue(), code(() -> pairing.finish(null)));
             }
         }
     }
@@ -243,7 +247,7 @@ public class SamsungFamilyTest {
         tv.allow = FakeSamsungTv.Allow.SILENCE;
         limits.pairWaitMs = 200;
         try (TvPairing pairing = family.pair(here())) {
-            assertEquals(TvError.PAIR_CLOSED, code(() -> pairing.finish(null)));
+            assertEquals(TvError.NO_ANSWER, code(() -> pairing.finish(null)));
         }
     }
 

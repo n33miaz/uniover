@@ -20,6 +20,14 @@ public final class TvError extends Exception {
     /** The TV found is not the one whose pairing is being renewed. Nothing was asked on its screen. */
     public static final String ANOTHER_TV = "another_tv";
     public static final String PAIR_CLOSED = "pair_closed";
+    /** Somebody refused this phone on the screen of the TV. */
+    public static final String REFUSED = "refused";
+    /** The TV refused this phone too soon for a person to have answered: nothing was on its screen. */
+    public static final String REFUSED_AT_ONCE = "refused_at_once";
+    /** The question of the TV ended without anybody answering it. */
+    public static final String NO_ANSWER = "no_answer";
+    /** The TV is on the network and says that it is off: it asks nobody. */
+    public static final String TV_OFF = "tv_off";
     public static final String RATE_LIMITED = "rate_limited";
     public static final String BUSY = "busy";
     public static final String HIDDEN = "hidden";

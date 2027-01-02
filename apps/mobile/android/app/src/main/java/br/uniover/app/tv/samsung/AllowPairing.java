@@ -23,6 +23,7 @@ final class AllowPairing implements TvPairing {
     private final SamsungInfo info;
     private final PairAgain pairAgain;
     private final TvLimits limits;
+    private final SamsungOptions options;
     private RemoteChannel channel;
     /** What {@link #channel} was opened with, or {@code null}. */
     private String known;
@@ -36,7 +37,8 @@ final class AllowPairing implements TvPairing {
         InetAddress address,
         SamsungInfo info,
         PairAgain pairAgain,
-        TvLimits limits
+        TvLimits limits,
+        SamsungOptions options
     ) {
         this.channel = channel;
         this.known = known;
@@ -45,6 +47,7 @@ final class AllowPairing implements TvPairing {
         this.info = info;
         this.pairAgain = pairAgain;
         this.limits = limits;
+        this.options = options;
     }
 
     @Override
@@ -55,21 +58,24 @@ final class AllowPairing implements TvPairing {
     @Override
     public PairedTv finish(String code) throws TvError {
         RemoteChannel channel = opened();
+        boolean tokenRefused = false;
         if (known != null) {
             // A TV that turns the token down at once asked nobody. After that, the question may be on the screen.
             RemoteChannel.Answer first = channel.answer(Math.min(limits.connectMs, limits.pairWaitMs));
             if (first != RemoteChannel.Answer.ACCEPTED && first != RemoteChannel.Answer.SILENT) {
+                tokenRefused = first == RemoteChannel.Answer.REFUSED;
                 channel = askAnew();
             }
         }
         RemoteChannel.Answer answer = channel.answer(limits.pairWaitMs);
         // The session that follows opens a connection of its own, with the token.
         channel.close();
-        if (answer == RemoteChannel.Answer.REFUSED) {
+        // A new question that was refused says nothing of the token of an earlier pairing, which stays in use.
+        if (answer == RemoteChannel.Answer.REFUSED && (tokenRefused || known != null)) {
             pairAgain.add(channel.certificate());
         }
         if (answer != RemoteChannel.Answer.ACCEPTED) {
-            throw new TvError(TvError.PAIR_CLOSED);
+            throw new TvError(why(channel, answer));
         }
         String token = channel.token() == null ? known : channel.token();
         if (token == null) {
@@ -85,6 +91,20 @@ final class AllowPairing implements TvPairing {
             Map.of(PairedTv.CERTIFICATE, channel.certificate(), SamsungFamily.TOKEN, token)
         );
         return info.device() == null ? paired : paired.with(SamsungFamily.DEVICE, info.device());
+    }
+
+    private String why(RemoteChannel channel, RemoteChannel.Answer answer) {
+        synchronized (this) {
+            if (closed) {
+                return TvError.PAIR_CLOSED;
+            }
+        }
+        return switch (answer) {
+            case REFUSED -> channel.refusedWithin(options.refusedAtOnceMs) ? TvError.REFUSED_AT_ONCE : TvError.REFUSED;
+            case GAVE_UP, SILENT -> TvError.NO_ANSWER;
+            case CUT -> TvError.UNREACHABLE;
+            case FAILED, ACCEPTED -> TvError.FAILED;
+        };
     }
 
     private synchronized RemoteChannel opened() throws TvError {
