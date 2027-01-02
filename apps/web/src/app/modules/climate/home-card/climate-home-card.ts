@@ -9,6 +9,7 @@ import {
   input,
   linkedSignal,
   untracked,
+  viewChildren,
 } from '@angular/core';
 import { ClimateAvailability } from '../../../core/modules/climate-availability';
 import { TvIcon } from '../../../shared/ui/tv-icon';
@@ -118,6 +119,7 @@ export class ClimateHomeCard {
   readonly current = input(false);
 
   protected readonly store = inject(ClimateStore);
+  private readonly keys = viewChildren(ClimateHoldKey);
   protected readonly turnOn = $localize`:@@home-card.climate.on:Ligar`;
   protected readonly turnOff = $localize`:@@home-card.climate.off:Desligar`;
 
@@ -218,14 +220,18 @@ export class ClimateHomeCard {
       this.store.account();
       untracked(() => {
         if (current) void this.store.refresh();
-        // The degrees that waited for the finger to rest leave with the card.
-        else this.store.flush();
+        else {
+          // A key still held stops here. The degrees that waited for the finger to rest leave with the card.
+          for (const key of this.keys()) key.stop();
+          this.store.flush();
+        }
       });
     });
   }
 
   /** Reads the unit again: a second quick touch may come before the card is drawn. */
   protected nudge(direction: 1 | -1): void {
+    if (!this.current()) return;
     const [unit, limits] = [this.unit(), this.limits()];
     if (!unit || !limits || this.switching()) return;
     const next = nudgedTarget(unit, limits, direction);

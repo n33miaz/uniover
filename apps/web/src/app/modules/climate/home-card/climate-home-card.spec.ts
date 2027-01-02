@@ -207,6 +207,28 @@ describe('ClimateHomeCard', () => {
     http.expectOne(STATE).flush(makeUnit('Sala'));
   });
 
+  it('stops a held key when another card comes, even if the finger never leaves it', async () => {
+    await open([makeUnit('Sala')]);
+    const down = new Event('pointerdown', { bubbles: true });
+    Object.defineProperty(down, 'button', { value: 0 });
+    el.querySelector('[aria-label="Mais um grau"]')!.dispatchEvent(down);
+    await tick(400);
+    expect(text('.degrees')).toBe('24°');
+    bring(false);
+    http.expectOne(STATE).flush(makeUnit('Sala', { state: { target: 24 } }));
+    await tick(2000);
+    http.expectNone(STATE);
+    expect(text('.degrees')).toBe('24°');
+    bring(true);
+    http.expectOne(UNITS).flush({
+      connection: 'ok',
+      units: [makeUnit('Sala', { state: { target: 24 } })],
+    });
+    await tick(2000);
+    http.expectNone(STATE);
+    expect(text('.degrees')).toBe('24°');
+  });
+
   describe('when another account comes in place', () => {
     const as = (id: string) =>
       TestBed.inject(SessionState).setUser({ id, email: '', displayName: id, role: 'owner' });
