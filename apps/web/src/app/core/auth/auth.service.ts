@@ -43,6 +43,8 @@ const DATA_ERASED = 'data-erased';
 
 const LATE = Symbol('late');
 
+const invalidSession = () => new ApiProblem(401, 'unauthenticated', 'Sessão inválida ou expirada.');
+
 /** Espera por `run` só até o limite; o que está em voo não é cortado. */
 async function within<T>(run: Promise<T>, limitMs: number): Promise<T | typeof LATE> {
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -63,6 +65,8 @@ export type RenewOutcome = 'renewed' | 'unauthenticated' | 'unavailable';
 interface AuthorizedOptions {
   readonly stepUp?: boolean;
   readonly rereadOnForbidden?: boolean;
+  /** The account that made the request, for a caller that already asked for a token. */
+  readonly account?: string | null;
 }
 
 interface LogoutOptions {
@@ -334,7 +338,11 @@ export class AuthService {
         this.noteDenied(error, options);
         throw error;
       });
+    const asker = options.account ?? this.session.sessionAccountId();
     const token = await this.validToken();
+    // The renewal may bring the account another tab signed in: nothing is sent, and it reads as an ended session.
+    // Not `isSessionOf`: its stored hint changes only with `/me`, which would then refuse to read the new account.
+    if (asker !== null && this.session.sessionAccountId() !== asker) throw invalidSession();
     const owner = this.session.sessionAccountId();
     // Sem conta conhecida (token sem `sub` e `/me` por vir) não há com o que comparar.
     const sameAccount = () => owner === null || this.session.isSessionOf(owner);
@@ -448,15 +456,13 @@ export class AuthService {
     const token = this.session.bearer(Date.now() + this.config.minLeadMs);
     if (token) return token;
     if (this.session.status() === 'anonymous') {
-      throw new ApiProblem(401, 'unauthenticated', 'Sessão inválida ou expirada.');
+      throw invalidSession();
     }
     const outcome = await this.renew();
     // Se a renovação falhou mas o token ainda dura alguns segundos, ele serve.
     const usable = this.session.bearer();
     if (usable) return usable;
-    throw outcome === 'unauthenticated'
-      ? new ApiProblem(401, 'unauthenticated', 'Sessão inválida ou expirada.')
-      : networkProblem();
+    throw outcome === 'unauthenticated' ? invalidSession() : networkProblem();
   }
 
   private async runInit(): Promise<void> {

@@ -63,6 +63,8 @@ export const authInterceptor: HttpInterceptorFn = (request, next) => {
     return next(withClientHeader(request));
   }
 
+  // Read before the token is asked for: that may renew the session into another account.
+  const account = session.sessionAccountId();
   return from(auth.accessToken()).pipe(
     switchMap((token) => {
       // Sem token utilizável (sessão pendente sem rede): segue sem ele e deixa o servidor ou a rede responderem.
@@ -71,15 +73,13 @@ export const authInterceptor: HttpInterceptorFn = (request, next) => {
           catchError((error: unknown) => throwError(() => unconfirmed(error, session))),
         );
       }
-      return from(
-        auth.authorized((fresh) =>
-          lastValueFrom(
-            next(
-              withClientHeader(request.clone({ setHeaders: { Authorization: `Bearer ${fresh}` } })),
-            ),
+      const send = (fresh: string) =>
+        lastValueFrom(
+          next(
+            withClientHeader(request.clone({ setHeaders: { Authorization: `Bearer ${fresh}` } })),
           ),
-        ),
-      ).pipe(
+        );
+      return from(auth.authorized(send, { account })).pipe(
         catchError((error: unknown) => {
           // Só numa recusa: as outras respostas não têm o que dizer sobre o tempo.
           if (error instanceof HttpErrorResponse && error.status === 403) {
