@@ -47,11 +47,17 @@ android {
         versionName repoVersion
         testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
         manifestPlaceholders = [siteHost: new URI(appConfig.siteOrigin).host]
+        // Gives the permission of a TV to a PC of the same account without the code of the PC. Off: the code is what stops a taken
+        // API from reading that permission (ADR 0062). A fixed value on purpose: no property, page or answer of the API changes it.
+        buildConfigField 'boolean', 'TV_PERMISSION_WITHOUT_CODE', 'false'
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
              // Default: https://android.googlesource.com/platform/frameworks/base/+/282e181b58cf72b6ca770dc7ca5f91f135444502/tools/aapt/AaptAssets.cpp#61
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
+    }
+    buildFeatures {
+        buildConfig = true
     }
     signingConfigs {
         if (customStore) {

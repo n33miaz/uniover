@@ -17,6 +17,7 @@ import android.view.WindowManager;
 import android.webkit.WebView;
 import android.widget.EditText;
 import androidx.webkit.WebMessageCompat;
+import br.uniover.app.BuildConfig;
 import br.uniover.app.MainActivity;
 import br.uniover.app.MainActivityPasskeysTest;
 import br.uniover.app.seal.KeySealTest;
@@ -83,6 +84,8 @@ public class UniOverTvPermissionTest {
     private SamsungBench bench;
     private ActivityController<MainActivity> controller;
     private UniOverTv plugin;
+    /** What the build says. Only the tests of the way without the code change it. */
+    private boolean withoutCode = BuildConfig.TV_PERMISSION_WITHOUT_CODE;
 
     @Before
     public void setUp() throws Exception {
@@ -121,6 +124,11 @@ public class UniOverTvPermissionTest {
             @Override
             public boolean asksPermission() {
                 return false;
+            }
+
+            @Override
+            public boolean permissionWithoutCode() {
+                return withoutCode;
             }
         };
         open();
@@ -555,6 +563,118 @@ public class UniOverTvPermissionTest {
         ShadowSystemClock.simulateDeepSleep(LIFE);
         type(window, code(0));
         assertEquals(TvError.CANCELLED, give.outcome());
+    }
+
+    // --- without the code, which the build has off ------------------------------------------------------
+
+    /** A delivery to a PC that the page says to be of the account of the person. */
+    private FakeCall giveToOwnPc(String id) throws Exception {
+        return give(id, "sameAccount", true);
+    }
+
+    private static void noWindow() {
+        idle();
+        assertNull(ShadowAlertDialog.getLatestAlertDialog());
+    }
+
+    @Test
+    public void theBuildAsksForTheCode() throws Exception {
+        assertFalse(BuildConfig.TV_PERMISSION_WITHOUT_CODE);
+        assertFalse("the one that ships", realParts.permissionWithoutCode());
+        FakeCall info = new FakeCall("info", new JSObject());
+        plugin.info(info);
+        assertFalse(info.done().value.getBoolean("permissionWithoutCode"));
+    }
+
+    @Test
+    public void noValueOfThePageTurnsTheCodeOff() throws Exception {
+        AlertDialog window = null;
+        for (String field : List.of("sameAccount", "permissionWithoutCode", "withoutCode")) {
+            FakeCall give = give(SamsungBench.ID, field, true);
+            window = window(window);
+            assertTrue(field, give.answers.isEmpty());
+            window.getButton(AlertDialog.BUTTON_NEGATIVE).performClick();
+            idle();
+            assertEquals(field, TvError.CANCELLED, give.outcome());
+        }
+    }
+
+    @Test
+    public void withItOnAPcOfTheAccountGetsThePermissionWithoutAWindow() throws Exception {
+        withoutCode = true;
+        byte[] before = stored();
+        FakeCall info = new FakeCall("info", new JSObject());
+        plugin.info(info);
+        assertTrue(info.done().value.getBoolean("permissionWithoutCode"));
+        FakeCall give = giveToOwnPc(SamsungBench.ID);
+        assertEquals("ok", withoutAWindow(give));
+        noWindow();
+        controlsTheTv(before);
+    }
+
+    @Test
+    public void withItOnOnlyThePcOfTheOfferOpensThePermission() throws Exception {
+        withoutCode = true;
+        FakeCall give = giveToOwnPc(SamsungBench.ID);
+        for (int i = 0; i < 5_000 && give.answers.isEmpty() && give.errors.isEmpty(); i++) {
+            idle();
+            LockSupport.parkNanos(1_000_000);
+        }
+        JSObject answer = give.done().value;
+        assertEquals("nothing else leaves the app", 1, answer.length());
+        JSONObject content = new JSONObject(KeySealTest.open(KeySealTest.vector(0), answer.getString("sealed")));
+        Map<String, String> data = bench.tvs().get(SamsungBench.ID).data();
+        for (String field : List.of("token", "device", "certificate")) {
+            assertEquals(data.get(field), content.getString(field));
+        }
+    }
+
+    @Test
+    public void withItOnAnyOtherPcStillNeedsTheCode() throws Exception {
+        withoutCode = true;
+        AlertDialog window = null;
+        for (Object said : new Object[] { null, false, "true", 1 }) {
+            FakeCall give = give(SamsungBench.ID, "sameAccount", said);
+            window = window(window);
+            assertTrue(String.valueOf(said), give.answers.isEmpty());
+            type(window, code(0));
+            assertEquals("ok", give.outcome());
+        }
+    }
+
+    @Test
+    public void withItOnTheOtherRefusalsStay() throws Exception {
+        withoutCode = true;
+        PairedTv tv = bench.tvs().get(SamsungBench.ID);
+        bench.tvs().put(new PairedTv("no-token", tv.family(), "Sala", tv.address(), null, tv.without("token").data()));
+        assertEquals(TvError.NOT_PAIRED, withoutAWindow(giveToOwnPc("no-token")));
+        assertEquals(TvError.UNKNOWN_TV, withoutAWindow(giveToOwnPc("outra")));
+        controller.pause().stop();
+        assertEquals(TvError.HIDDEN, withoutAWindow(giveToOwnPc(SamsungBench.ID)));
+        controller.start().resume();
+        noWindow();
+    }
+
+    @Test
+    public void withItOnADeliveryRefusedByItsCodesStaysRefused() throws Exception {
+        withoutCode = true;
+        FakeCall typed = give(SamsungBench.ID);
+        AlertDialog window = window(null);
+        for (int i = 0; i < 5; i++) {
+            type(window, code(1));
+        }
+        assertEquals(TvError.CODE_REFUSED, typed.outcome());
+        assertEquals(TvError.CODE_REFUSED, withoutAWindow(giveToOwnPc(SamsungBench.ID)));
+    }
+
+    @Test
+    public void withItOnAPageThatLeftGetsNothing() throws Exception {
+        withoutCode = true;
+        FakeCall give = giveToOwnPc(SamsungBench.ID);
+        // The main thread, which has the last word, did not run yet.
+        plugin.removeAllListeners();
+        assertEquals(TvError.CANCELLED, give.outcome());
+        noWindow();
     }
 
     // --- what leaves the window -------------------------------------------------------------------------
