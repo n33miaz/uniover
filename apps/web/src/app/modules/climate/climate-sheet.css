@@ -3,8 +3,8 @@ dialog {
   box-sizing: border-box;
   width: min(100% - 2 * var(--gutter), 32rem);
   max-width: none;
-  max-height: calc(100dvh - 2 * var(--gutter) - var(--safe-bottom));
-  margin: auto auto calc(var(--gutter) + var(--safe-bottom));
+  max-height: calc(100dvh - 2 * var(--gutter) - var(--safe-bottom) - var(--kb-inset));
+  margin: auto auto calc(var(--gutter) + var(--safe-bottom) + var(--kb-inset));
   padding: var(--space-2) 18px 18px;
   border: 1px solid var(--a-line);
   border-radius: var(--radius-xl);

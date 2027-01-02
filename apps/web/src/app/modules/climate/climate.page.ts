@@ -22,6 +22,8 @@ import { TvIcon } from '../../shared/ui/tv-icon';
 import { ClimateConnect } from './climate-connect';
 import { ClimateControls } from './climate-controls';
 import { ClimateDial } from './climate-dial';
+import { ClimateEnergyRow } from './climate-energy-row';
+import { ClimateEnergyStore } from './climate-energy-store';
 import { ClimateHoldKey } from './climate-hold-key';
 import { ClimateIcon } from './climate-icon';
 import {
@@ -80,6 +82,7 @@ interface Blank {
     ClimateConnect,
     ClimateControls,
     ClimateDial,
+    ClimateEnergyRow,
     ClimateHoldKey,
     ClimateIcon,
     ClimateOffSheet,
@@ -99,6 +102,7 @@ interface Blank {
   ],
   providers: [
     ClimateStore,
+    ClimateEnergyStore,
     // The number and the arc are what moves with a touch on plus or minus: the keys only light.
     { provide: TV_PRESS_STILL, useValue: new Set(['more', 'clock', 'plus', 'minus']) },
   ],

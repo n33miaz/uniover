@@ -72,6 +72,8 @@ describe('ClimatePage controls', () => {
   });
   afterEach(() => {
     fixture.destroy();
+    // "Mais" reads the energy, which is not what is tested here.
+    http.match('/api/v1/climate/energy');
     http.verify();
     vi.useRealTimers();
     localStorage.clear();
@@ -342,6 +344,8 @@ describe('ClimatePage turning everything off', () => {
   });
   afterEach(() => {
     fixture.destroy();
+    // "Mais" reads the energy, which is not what is tested here.
+    http.match('/api/v1/climate/energy');
     http.verify();
     vi.useRealTimers();
   });
