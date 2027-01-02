@@ -3,6 +3,7 @@ const MODULES: readonly (readonly [permission: string, name: string])[] = [
   ['module:tv', $localize`:@@family.module.tv:TVs`],
   ['module:pc', $localize`:@@family.module.pc:PCs`],
   ['module:climate', $localize`:@@family.module.climate:Ar`],
+  ['module:vacuum', $localize`:@@family.module.vacuum:Aspirador`],
   ['module:shopping', $localize`:@@family.module.shopping:Compras`],
 ];
 

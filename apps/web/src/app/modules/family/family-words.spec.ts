@@ -4,6 +4,7 @@ import { moduleName } from './family-words';
 describe('the name of a module', () => {
   it.each([
     ['module:tv', 'TVs'],
+    ['module:vacuum', 'Aspirador'],
     ['module:videos', ''],
   ])('names %s as "%s"', (module, name) => {
     expect(moduleName(module)).toBe(name);

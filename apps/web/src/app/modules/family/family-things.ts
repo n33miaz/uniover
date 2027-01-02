@@ -16,6 +16,10 @@ const LABELS: Record<string, { readonly all: string; readonly pick: string }> = 
     all: $localize`:@@family.all.climate:Todos os ares`,
     pick: $localize`:@@family.pick.climate:Escolher ares`,
   },
+  'module:vacuum': {
+    all: $localize`:@@family.all.vacuum:Todos os aspiradores`,
+    pick: $localize`:@@family.pick.vacuum:Escolher aspiradores`,
+  },
 };
 
 const OPTIONS: Record<string, string> = {
