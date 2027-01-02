@@ -148,8 +148,8 @@ class ConnectionStartup:
             and previous.outcome != "clean"
         ):
             # A antiga NÃO saiu de forma ordenada (foi derrubada ou morreu): ela não soltou o que
-            # apertou. Numa saída ordenada ela mesma solta tudo, e o que está apertado agora pode
-            # ser de uma pessoa de verdade. Solto no laço da entrada, antes do primeiro comando.
+            # apertou. Numa saída ordenada ela mesma solta tudo. Só sai o que ela anotou: o resto
+            # pode ser de uma pessoa de verdade. No laço da entrada, antes do primeiro comando.
             pc.on_lane(pc.release_orphans)
         if pc is not None and pc.resume_power is not None:
             pc.resume_power()  # a contagem de energia que a antiga deixou é desta execução

@@ -105,10 +105,9 @@ class PcInput(Protocol):
         ...
 
     def release_orphans(self) -> None:
-        """Solta todo modificador (Shift, Ctrl, Alt, Win) e todo botão do mouse que o sistema dá por
-        apertado, mesmo os que este processo não apertou (a execução anterior do agente saiu
-        segurando um). Só envia o que está apertado de verdade; sem nenhum, não faz nada. Nunca
-        levanta erro."""
+        """Solta os modificadores (Shift, Ctrl, Alt, Win) e os botões do mouse que a execução
+        anterior do agente anotou que segurava, e só esses. Só envia o que está apertado de verdade;
+        sem anotação válida, não faz nada. Nunca levanta erro."""
         ...
 
 

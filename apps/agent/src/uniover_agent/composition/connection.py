@@ -724,6 +724,14 @@ async def _serve(  # noqa: PLR0912, PLR0913, PLR0915 - composição
     )
     if pc is not None:
         pc.start(owner=not handover)
+        if (
+            not handover
+            and pc.release_orphans is not None
+            and await asyncio.to_thread(run_state.previous_left_running)
+        ):
+            # A anterior foi derrubada: o que ela anotou que segurava é solto antes do primeiro
+            # comando. Na passagem sem queda isto espera a posse (`ConnectionStartup.take_over`).
+            pc.on_lane(pc.release_orphans)
     # A diferença entre o relógio da API e o monotônico deste agente, medida pelos batimentos da
     # API: uma só, a do PC quando há PC. As teclas da TV também contam a idade por ela, desde o
     # envio, e não desde a chegada (um agente que volta de uma parada não aperta teclas presas).

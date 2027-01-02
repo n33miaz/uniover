@@ -100,11 +100,6 @@ async def test_a_killed_program_is_served_again_by_the_next_one_without_a_touch(
     print(f"without the program for {second['at'] - first['ended']:.2f} s")
 
 
-@pytest.mark.xfail(
-    raises=AssertionError,
-    strict=True,
-    reason="defeito conhecido: só a passagem sem queda solta o que o programa derrubado segurava",
-)
 async def test_the_next_program_lets_go_of_what_the_killed_one_held(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

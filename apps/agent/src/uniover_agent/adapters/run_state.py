@@ -340,6 +340,10 @@ class RunState:
             "(processo encerrado à força, travado ou sem energia)"
         )
 
+    def previous_left_running(self) -> bool:
+        """A anterior não saiu de forma ordenada? Só vale antes do `begin()` desta."""
+        return self._load().get("state") == "running"
+
     def end(self, reason: str) -> None:
         """Marca esta execução como encerrada de forma ordenada. Só a primeira chamada vale."""
         if self._ended:

@@ -20,6 +20,7 @@ from functools import partial
 from typing import Any, Final, NoReturn, Protocol
 
 from uniover_agent.adapters import pc_inputs
+from uniover_agent.adapters.pc_held_record import HeldRecord
 from uniover_agent.adapters.pc_input_guard import GUARD, InputGuard
 from uniover_agent.adapters.pc_input_refusal import (
     INTEGRITY_HIGH,
@@ -317,6 +318,9 @@ class WindowsPcInput:
         guard: InputGuard = GUARD,
     ) -> None:
         self._guard = guard
+        # Onde a próxima execução acha o que esta segurava, ligado por quem monta o agente; `None`
+        # não anota nem solta o de outra.
+        self.held_record: HeldRecord | None = None
         self._send = send or (_send_input if sys.platform == "win32" else _refuse_unsupported)
         self._layout = layout or _read_layout
         self._elevated_at = elevated_at or _elevated_at
@@ -452,27 +456,49 @@ class WindowsPcInput:
             self._sync_timer()
 
     def release_orphans(self) -> None:
-        """Solta os modificadores e os botões do mouse que o Windows dá por apertados e que este
-        processo não apertou (os de uma execução anterior do agente, que saiu segurando uma tecla).
+        """Solta os modificadores e os botões do mouse que a execução anterior do agente anotou como
+        segurados por ela (saiu sem os soltar). O que a anotação não traz pode ser de uma pessoa no
+        teclado de verdade, e fica como está.
 
         Só manda o que está apertado de verdade: um evento de soltura sem a tecla apertada ativaria
         o menu da janela (Alt) ou o menu de contexto (botão direito). Nunca levanta erro."""
+        if self.held_record is None:
+            return
         try:
             with self._lock:
-                keys = {vk for vk, _ in pc_inputs.ORPHAN_MODIFIER_KEYS if self._key_probe(vk)}
-                buttons = [
-                    name for name, vk in pc_inputs.BUTTON_PROBE_KEYS.items() if self._key_probe(vk)
-                ]
-                events = pc_inputs.orphan_release_inputs(keys, buttons)
-                if not events:
+                names = self.held_record.take()
+                keys = {
+                    vk
+                    for name, vk in pc_inputs.HELD_MODIFIER_KEYS.items()
+                    if name in names and self._key_probe(vk)
+                }
+                buttons = frozenset(
+                    name
+                    for name, vk in pc_inputs.BUTTON_PROBE_KEYS.items()
+                    if name in names and self._key_probe(vk)
+                )
+                if not keys and not buttons:
                     return
                 _log.warning(
-                    "soltando o que a execução anterior deixou apertado (%d evento(s))", len(events)
+                    "soltando o que a execução anterior deixou apertado (%d)",
+                    len(keys) + len(buttons),
                 )
-                self._guard.send(lambda: self._send(events), release=True)
-                self._held = self._held.difference(buttons)
+                # Recusada pelo Windows, a soltura passa a ser pendência desta execução.
+                self._held |= buttons
+                self._release(buttons, tuple(pc_inputs.orphan_release_inputs(keys, ())))
+                self._sync_timer()
         except Exception as exc:
             _log.warning("não foi possível soltar o que a execução anterior deixou: %s", exc)
+
+    def _note_held(self) -> None:
+        """Anota o que está apertado para a próxima execução, se esta for derrubada."""
+        if self.held_record is None:
+            return
+        self.held_record.note(
+            self._held | pc_inputs.held_modifiers((*self._stuck, *self._held_keys.values()))
+            if self._holding()
+            else frozenset()
+        )
 
     def _holding(self) -> bool:
         return bool(self._held or self._stuck or self._held_keys)
@@ -553,6 +579,7 @@ class WindowsPcInput:
         self._held_keys = {i: up for i, up in self._held_keys.items() if up not in keys}
 
     def _sync_timer(self) -> None:
+        self._note_held()
         if not self._holding():
             self._cancel_timer()
         elif self._stuck and not self._retry_timer:
@@ -589,6 +616,7 @@ class WindowsPcInput:
                     self._sync_timer()
                 elif self._holding():
                     self._arm(self._dead_man - idle)
+                self._note_held()
                 return
             _log.warning("algo ficou apertado sem mensagens do PC há %.0f s: soltando", idle)
             self._release(self._held, self._pending_key_ups())

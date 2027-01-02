@@ -16,6 +16,7 @@ from websockets.asyncio.server import ServerConnection
 
 from uniover_agent.adapters.fakes import FakeSecretStore
 from uniover_agent.adapters.installation import installation_base
+from uniover_agent.adapters.pc_windows import WindowsPcInput
 from uniover_agent.composition import connection as connection_module
 from uniover_agent.composition.pc import build_pc
 from uniover_agent.composition.tv import build_tv
@@ -124,7 +125,9 @@ async def next_frame(connection: ServerConnection, frame_type: str, seen: list[A
                 return frame
 
 
-def pc_input_patch(monkeypatch: pytest.MonkeyPatch, pc_input: FakeInput, **options: Any) -> None:
+def pc_input_patch(
+    monkeypatch: pytest.MonkeyPatch, pc_input: FakeInput | WindowsPcInput, **options: Any
+) -> None:
     monkeypatch.setattr(
         connection_module,
         "build_pc",

@@ -53,6 +53,7 @@ NOT_COUNTED = {
     ),
     **dict.fromkeys(
         (
+            "uniover_agent/adapters/pc_held_record.py",
             "uniover_agent/adapters/pc_input_guard.py",
             "uniover_agent/adapters/pc_lid_windows.py",
             "uniover_agent/adapters/pc_readings.py",

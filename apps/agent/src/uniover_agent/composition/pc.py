@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any
 
 from uniover_agent.adapters import windows_scheduling
-from uniover_agent.adapters.installation import anchor_dir, save_lid_power
+from uniover_agent.adapters.installation import anchor_dir, installation_base, save_lid_power
 from uniover_agent.adapters.local_config import update_config
 from uniover_agent.adapters.loop_lag import LagRecorder
 from uniover_agent.adapters.pc_audio import WindowsPcAudio
@@ -190,8 +190,8 @@ class PcSetup:
     _device_send: Callable[[dict[str, Any]], Awaitable[None]] = lambda envelope: asyncio.sleep(0)
     # Leva uma chamada do laço da entrada ao laço do agente (`None` sem a thread: é o mesmo laço).
     _main_call: Callable[..., None] | None = None
-    # Solta os modificadores e botões que a execução anterior do agente deixou apertados (a que esta
-    # substitui numa passagem sem queda); roda no laço da entrada, por `on_lane`.
+    # Solta os modificadores e botões que a execução anterior do agente anotou que segurava (ela foi
+    # derrubada sem os soltar); roda no laço da entrada, por `on_lane`.
     release_orphans: Callable[[], None] | None = None
     # As capacidades que dependem do que este PC tem (a hibernação ligada, a tampa): cada uma só vai
     # ao `hello` se a sua pergunta responde sim (ver `present`).
@@ -967,13 +967,17 @@ def _windows_pc_input(settings: Settings) -> WindowsPcInput:
 
     from uniover_agent.adapters import pc_windows  # noqa: PLC0415
     from uniover_agent.adapters import secure_desktop_client as bridge  # noqa: PLC0415
+    from uniover_agent.adapters.pc_held_record import HeldRecord  # noqa: PLC0415
 
     if not settings.secure_desktop_helper:
         os.environ[bridge.ENV_FLAG] = "0"
-        return WindowsPcInput()
-    return WindowsPcInput(
-        send=bridge.brokered_sender(pc_windows._send_input, bridge.shared_client),
-        elevated_at=bridge.user_desktop_only(
-            pc_windows._elevated_at, pc_windows._input_desktop_name
-        ),
-    )
+        pc_input = WindowsPcInput()
+    else:
+        pc_input = WindowsPcInput(
+            send=bridge.brokered_sender(pc_windows._send_input, bridge.shared_client),
+            elevated_at=bridge.user_desktop_only(
+                pc_windows._elevated_at, pc_windows._input_desktop_name
+            ),
+        )
+    pc_input.held_record = HeldRecord(installation_base() / "runtime")
+    return pc_input
