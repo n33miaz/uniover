@@ -46,8 +46,21 @@ test.describe('erros', () => {
     await expect(button(applyBar(page), 'Descartar')).toHaveCount(0);
   });
 
-  test('a TV sem a capacidade recusada pelo servidor vira "não é compatível"', async ({ page }) => {
+  test('a recusa sem a palavra do PC pede a atualização do computador', async ({ page }) => {
     livre.failures['/install'] = { status: 409, kind: 'tv-livre-unsupported' };
+    await openLivre(page, 'Instalação');
+    await button(page, 'Atualizar').click();
+    await expect(page.getByRole('alert')).toHaveText(
+      'O computador que controla a TV precisa de uma atualização para fazer isso.',
+    );
+  });
+
+  test('a TV que o PC diz não suportar vira "não é compatível"', async ({ page }) => {
+    livre.failures['/install'] = {
+      status: 409,
+      kind: 'tv-livre-unsupported',
+      agentError: 'unsupported',
+    };
     await openLivre(page, 'Instalação');
     await button(page, 'Atualizar').click();
     await expect(page.getByRole('alert')).toHaveText('Esta TV não é compatível com o TV Livre.');
