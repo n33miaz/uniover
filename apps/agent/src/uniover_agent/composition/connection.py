@@ -1082,9 +1082,8 @@ async def _serve(  # noqa: PLR0912, PLR0913, PLR0915 - composição
             on_critical=lambda outcome: roll_back_if_in_trial(outcome, kit),
         )
         jobs = [*jobs, care.run, shipper.run]
-    if settings.self_care or tv is not None or pc is not None or vacuum.capabilities:
-        # O pareamento pelo app e o estado "não pareada" também dependem do que a API aceita.
-        jobs = [*jobs, features.run]
+    # Any setup depends on it: the restart, swap and once capabilities go only when listed.
+    jobs = [*jobs, features.run]
     # Já com a conexão a caminho: a primeira tecla encontra o modelo dela carregado.
     models_warmup = asyncio.create_task(asyncio.to_thread(warm_up_models))
     # Cada tarefa de fundo é supervisionada: erro vira registro e ocorrência, e ela recomeça.

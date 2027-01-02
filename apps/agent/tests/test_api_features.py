@@ -31,6 +31,7 @@ from uniover_agent.core.api_features import (
     LoopLagGate,
 )
 from uniover_agent.core.diagnostics import DIAGNOSTICS_CAPABILITY
+from uniover_agent.core.net_wake import NET_WAKE_CAPABILITY
 from uniover_agent.core.pc.files.messages import PC_FILES_CAPABILITY
 
 # --- ApiFeatures --------------------------------------------------------------------------------
@@ -357,6 +358,43 @@ async def test_a_connection_made_before_the_api_answered_asks_again_at_once(
     hellos = [m for m in api.received if m["type"] == "agent.hello.v1"]
     assert len(calls) >= 2
     assert DIAGNOSTICS_CAPABILITY in hellos[-1]["body"]["capabilities"]
+
+
+async def test_a_pc_that_only_wakes_neighbours_asks_again_what_the_api_accepts(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls: list[int] = []
+
+    async def api_features(base_url: str, wait_seconds: float = 10.0) -> frozenset[str] | None:
+        calls.append(1)
+        return frozenset({NET_WAKE_CAPABILITY}) if len(calls) > 3 else None  # the API was asleep
+
+    monkeypatch.setattr(connection_module, "fetch_api_features", api_features)
+    monkeypatch.setattr(api_features_module, "FIRST_RETRY_SECONDS", 0.05)
+
+    async def script(connection: Any) -> None:
+        async for raw in connection:
+            api.received.append(json.loads(raw))
+            if NET_WAKE_CAPABILITY in api.received[-1]["body"].get("capabilities", []):
+                break
+        await connection.close(4403, "revoked")
+
+    store = FakeSecretStore()
+    store.set(AGENT_ID, TOKEN)
+    async with FakeApi(script) as api:
+        settings = Settings(
+            api_url=api.http_url,
+            agent_id=AGENT_ID,
+            allow_insecure=True,
+            self_care=False,
+            pc_control=False,
+            vacuum_control=False,
+            net_wake=True,
+        )
+        await asyncio.wait_for(run(settings, lambda: store), timeout=15)
+
+    hellos = [m for m in api.received if m["type"] == "agent.hello.v1"]
+    assert NET_WAKE_CAPABILITY in hellos[-1]["body"]["capabilities"]
 
 
 async def test_the_files_are_offered_in_the_open_connection_once_the_api_lists_them(
