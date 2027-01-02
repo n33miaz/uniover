@@ -1,13 +1,21 @@
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { Router } from '@angular/router';
+import { SessionState } from '../session/session-state';
 import { TvPermissionSheet } from './tv-permission-sheet';
 import { TV_CHOICE_RIGHT } from './tv-choice';
 import { GRANT_TIMEOUT_MS, PermissionAsk, TvPermissionService } from './tv-permission.service';
 import { TvPromptLease } from './tv-prompt-lease';
+import { TvWaitingRequests, WAITING_REQUEST_MS } from './tv-waiting-requests';
 
 describe('TvPermissionSheet', () => {
-  const service = { ask: vi.fn(), waitForGrant: vi.fn(), stillPending: vi.fn() };
+  const service = {
+    ask: vi.fn(),
+    waitForGrant: vi.fn(),
+    acceptReader: vi.fn(),
+    follow: <T>(work: () => Promise<T>) => work(),
+    accepted: signal<string | null>(null),
+  };
   const leases = { hold: vi.fn() };
   /** Ordem do que aconteceu: o texto na tela, o aval, o pedido. */
   let order: string[];
@@ -36,9 +44,19 @@ describe('TvPermissionSheet', () => {
       return 'asked' satisfies PermissionAsk;
     });
     service.waitForGrant.mockReset().mockResolvedValue(true);
-    service.stillPending.mockReset().mockResolvedValue(true);
-    TestBed.configureTestingModule({ providers: providers() });
+    service.acceptReader.mockReset().mockReturnValue(() => Promise.resolve(true));
+    service.accepted.set(null);
+    TestBed.configureTestingModule({
+      providers: [
+        ...providers(),
+        {
+          provide: SessionState,
+          useValue: { accountId: () => 'ana' },
+        },
+      ],
+    });
   });
+  afterEach(() => localStorage.removeItem('uniover.tv.waiting.ana'));
 
   async function render(options: { askNow?: boolean; closeAfterMs?: number } = {}) {
     const fixture = TestBed.createComponent(TvPermissionSheet);
@@ -275,17 +293,22 @@ describe('TvPermissionSheet', () => {
     const given = service.waitForGrant.mock.calls[0][0] as () => Promise<boolean>;
     await given();
     expect(reader).toHaveBeenCalledOnce();
-    expect(service.stillPending).not.toHaveBeenCalled();
+    expect(service.acceptReader).not.toHaveBeenCalled();
   });
 
   it.each([
     [
       'unreachable',
       'A TV Não Respondeu',
-      'Ligue a TV na mesma rede do computador e tente de novo.',
-      'Tentar de Novo',
+      'O pedido vai aparecer quando a TV ligar. Deixe o UniOver aberto.',
+      'Cancelar Pedido',
     ],
-    ['standby', 'A TV Está Desligada', 'Ligue a TV e tente de novo.', 'Tentar de Novo'],
+    [
+      'standby',
+      'A TV Está Desligada',
+      'O pedido vai aparecer quando a TV ligar. Deixe o UniOver aberto.',
+      'Cancelar Pedido',
+    ],
     ['offline', 'Pedido sem Resposta', 'Espere um instante e tente de novo.', 'Tentar de Novo'],
     ['noanswer', 'Pedido sem Resposta', 'Espere um instante e tente de novo.', 'Tentar de Novo'],
     [
@@ -567,6 +590,110 @@ describe('TvPermissionSheet', () => {
     await settle();
     expect(release).toHaveBeenCalled();
     expect(service.ask).toHaveBeenCalledOnce();
+  });
+
+  describe('a request that waits for the TV', () => {
+    const requests = () => TestBed.inject(TvWaitingRequests);
+    const title = (el: HTMLElement) => el.querySelector('h2')?.textContent?.trim();
+
+    it.each(['unreachable', 'standby'] as const)(
+      'is kept when the answer is %s',
+      async (answer) => {
+        service.ask.mockResolvedValue(answer);
+        const { button, settle, later } = await render({ askNow: true });
+        await settle();
+        expect(requests().all()).toMatchObject([{ tvId: 'tv-2', name: 'Raphael' }]);
+        expect(requests().take('tv-2')).toBe(true);
+        button('Fechar').click();
+        await settle();
+        expect(requests().all()).toHaveLength(1);
+        expect(later).toEqual([1]);
+      },
+    );
+
+    it('is kept also when the screen goes to the background before the answer', async () => {
+      let answer!: (outcome: PermissionAsk) => void;
+      service.ask.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+      const { el, settle } = await render({ askNow: true });
+      lost.set(true);
+      onLost?.();
+      answer('standby');
+      await settle();
+      expect(requests().all()).toHaveLength(1);
+      expect(title(el)).toBe('A TV Está Desligada');
+    });
+
+    it.each(['failed', 'noanswer', 'unsupported'] as const)('is not made by %s', async (answer) => {
+      service.ask.mockResolvedValue(answer);
+      const { settle } = await render({ askNow: true });
+      await settle();
+      expect(requests().all()).toEqual([]);
+    });
+
+    it('opens saying that it waits, asks nothing, and can be cancelled', async () => {
+      requests().keep({ tvId: 'tv-2', name: 'Raphael' });
+      const { el, button, settle, closed } = await render();
+      expect(title(el)).toBe('Esperando a TV Ligar');
+      button('Cancelar Pedido').click();
+      await settle();
+      expect(requests().all()).toEqual([]);
+      expect(service.ask).not.toHaveBeenCalled();
+      expect(closed).toEqual([false]);
+    });
+
+    it('says that it ended, and forgets it when the person leaves', async () => {
+      TestBed.overrideProvider(WAITING_REQUEST_MS, { useValue: 1000 });
+      requests().keep({ tvId: 'tv-2', name: 'Raphael' });
+      const { el, button, settle } = await render();
+      vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + 2000 });
+      requests().reread();
+      vi.useRealTimers();
+      await settle();
+      expect(title(el)).toBe('O Pedido Venceu');
+      expect(button('Pedir Agora')).toBeDefined();
+      button('Depois').click();
+      await settle();
+      expect(requests().all()).toEqual([]);
+    });
+
+    it('ends when a new request reaches the TV', async () => {
+      requests().keep({ tvId: 'tv-2', name: 'Raphael' });
+      const { settle } = await render({ askNow: true });
+      await settle();
+      expect(requests().all()).toEqual([]);
+    });
+
+    it('follows the one that reached the TV in the same sheet, with its lease, and asks nothing', async () => {
+      const stops = pendingWaits();
+      requests().keep({ tvId: 'tv-2', name: 'Raphael' });
+      const { fixture, el, button, settle } = await render();
+      const stillNeeded = () => Promise.resolve(true);
+      const lease = { lost: lost.asReadonly(), release };
+      fixture.componentRef.setInput('delivered', {
+        tvId: 'tv-2',
+        name: 'Raphael',
+        lease,
+        stillNeeded,
+      });
+      await settle();
+      expect(title(el)).toBe('Aceite na TV');
+      expect(service.waitForGrant.mock.calls[0][0]).toBe(stillNeeded);
+      expect(leases.hold).not.toHaveBeenCalled();
+      expect(service.ask).not.toHaveBeenCalled();
+      lost.set(true);
+      await settle();
+      expect(stops[0]()).toBe(true);
+      expect(title(el)).toBe('Ninguém Aceitou na TV');
+      expect(button('Tentar de Novo')).toBeDefined();
+    });
+
+    it('ends well when the TV accepts in another way', async () => {
+      requests().keep({ tvId: 'tv-2', name: 'Raphael' });
+      const { el, settle } = await render();
+      service.accepted.set('tv-2');
+      await settle();
+      expect(title(el)).toBe('Pronto');
+    });
   });
 
   describe('a PC on another TV', () => {

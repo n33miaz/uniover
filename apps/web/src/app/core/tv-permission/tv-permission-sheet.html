@@ -75,6 +75,16 @@
       >
         Depois
       </button>
+    } @else if (view().kept) {
+      <button
+        type="button"
+        class="secondary ui-btn"
+        [disabled]="leaving()"
+        (click)="cancelRequest()"
+        i18n="@@tv.permission.kept.cancel"
+      >
+        Cancelar Pedido
+      </button>
     }
     @switch (view().main) {
       @case ('ask') {
