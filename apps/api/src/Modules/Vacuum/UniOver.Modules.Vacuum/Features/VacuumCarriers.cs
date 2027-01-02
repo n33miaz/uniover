@@ -140,22 +140,28 @@ internal sealed partial class VacuumCarriers(
             return VacuumResult<string>.NotFound;
         }
 
+        // The turn comes first: the delivery is used only when the key can leave.
+        using var turn = await turns.EnterAsync(slug, cancellationToken);
         if (pcs.WhyNot(slug) is { } reason)
         {
             return new(null, reason);
         }
 
-        if (await UseAsync(carrier, transferId, cancellationToken) is not { } session)
+        if (pcs.SessionOf(slug) is not { } session || !await UseAsync(carrier, transferId, session, cancellationToken))
         {
             return new(null, VacuumCodes.Expired);
         }
 
         // From here on the caller may leave: what the PC keeps has to be written.
-        using var turn = await turns.EnterAsync(slug, CancellationToken.None);
         var answer = await pcs.AskAsync(
             slug, AgentMessageTypes.VacuumKeyPutV1, new { transferId, robotId, @sealed = sealedKey }, reply: null, CancellationToken.None, session);
         if (answer.Refusal is { } refusal)
         {
+            if (refusal == AgentErrors.StalledCode)
+            {
+                await PutBackAsync(carrier, transferId, session);
+            }
+
             return new(null, refusal);
         }
 
@@ -172,13 +178,25 @@ internal sealed partial class VacuumCarriers(
     }
 
     /// <summary>Uses the delivery up, before anything leaves: of two requests, also on two instances, only one goes on.</summary>
-    /// <returns>The connection on which it began; null when it is not open for this robot in this PC.</returns>
-    private async Task<Guid?> UseAsync(IQueryable<VacuumCarrier> carrier, Guid transferId, CancellationToken cancellationToken)
+    /// <returns>False when it is not open for this robot in this PC on this connection.</returns>
+    private async Task<bool> UseAsync(IQueryable<VacuumCarrier> carrier, Guid transferId, Guid session, CancellationToken cancellationToken)
     {
         var now = time.GetUtcNow();
-        var open = carrier.Where(c => c.TransferId == transferId && c.TransferUntil > now);
-        var session = await open.Select(c => c.TransferSession).SingleOrDefaultAsync(cancellationToken);
-        return await open.ExecuteUpdateAsync(set => set.SetProperty(c => c.TransferId, (Guid?)null), cancellationToken) == 1 ? session : null;
+        return await carrier
+            .Where(c => c.TransferId == transferId && c.TransferSession == session && c.TransferUntil > now)
+            .ExecuteUpdateAsync(set => set.SetProperty(c => c.TransferId, (Guid?)null), cancellationToken) == 1;
+    }
+
+    /// <summary>
+    /// Opens again a delivery whose key did not leave. Not when another one began meanwhile, nor when the robot is leaving the PC or the
+    /// time of the delivery ended.
+    /// </summary>
+    private Task<int> PutBackAsync(IQueryable<VacuumCarrier> carrier, Guid transferId, Guid session)
+    {
+        var now = time.GetUtcNow();
+        return carrier
+            .Where(c => c.TransferId == null && c.TransferSession == session && c.TransferUntil > now)
+            .ExecuteUpdateAsync(set => set.SetProperty(c => c.TransferId, transferId), CancellationToken.None);
     }
 
     /// <returns>False when the account has no such robot, or the PC has no key of it.</returns>

@@ -117,13 +117,10 @@ public sealed class VacuumCommandsTests(PostgresFixture postgres)
         var pc = await app.ReadyPcAsync();
         await pc.DisposeAsync();
         await TransportApp.WaitUntilAsync(() => TimersOf(app, seconds: 150) > 0, "the API notices the fall");
-        var before = TimersOf(app, seconds: 5);
 
-        // The PC still counts as connected for a while, and the gateway waits a little for it.
-        var sending = app.SendAsync(HttpMethod.Post, app.CommandsUrl, Body);
-        await TransportApp.WaitUntilAsync(() => TimersOf(app, seconds: 5) > before, "the gateway waits");
+        // The PC still counts as connected for a while. The message is of that connection: it is not held for the next one.
+        using var response = await app.SendAsync(HttpMethod.Post, app.CommandsUrl, Body);
         var back = await app.ConnectAsync(pc.Pc);
-        using var response = await sending;
 
         (await DevicesApp.JsonAsync(response)).GetRawText().Should().Be("""{"outcome":"uncertain"}""");
         back.Received(Command).Should().BeEmpty();
@@ -257,6 +254,24 @@ public sealed class VacuumCommandsTests(PostgresFixture postgres)
 
         pc.Received(Command).Should().BeEmpty();
         pc.Received(Read).Should().BeEmpty();
+    }
+
+    /// <param name="code">Said by the PC before any handler: nothing reached the robot.</param>
+    [Theory]
+    [InlineData("agent_starting")]
+    [InlineData("invalid_message")]
+    public async Task A_command_that_the_pc_refused_before_reading_it_is_not_uncertain(string code)
+    {
+        await using var app = await VacuumPcApp.StartAsync(postgres);
+        var pc = await app.ReadyPcAsync();
+        pc.Answers[Command] = PcAnswer.Refuse(code);
+
+        using var response = await app.SendAsync(HttpMethod.Post, app.CommandsUrl, Body);
+
+        response.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        var problem = await DevicesApp.JsonAsync(response);
+        problem.GetProperty("code").GetString().Should().Be(code);
+        problem.GetProperty("title").GetString().Should().EndWith("Tente de novo em instantes.");
     }
 
     [Fact]

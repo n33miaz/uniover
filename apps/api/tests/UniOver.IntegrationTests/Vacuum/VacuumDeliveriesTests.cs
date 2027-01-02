@@ -1,8 +1,11 @@
 using System.Net;
 using AwesomeAssertions;
+using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 using UniOver.IntegrationTests.Devices.Transport;
 using UniOver.IntegrationTests.Infrastructure;
+using UniOver.Modules.Devices.Features.Agents;
+using UniOver.Modules.Vacuum.Features;
 
 namespace UniOver.IntegrationTests.Host.Vacuum;
 
@@ -104,6 +107,47 @@ public sealed class VacuumDeliveriesTests(PostgresFixture postgres)
         app.Transport.Presence.Get(pc.Slug)!.SessionId.Should().Be(session, "only the time changed");
         status.Should().Be(expected);
         pc.Received(Put).Should().HaveCount(expected == HttpStatusCode.NoContent ? 1 : 0);
+    }
+
+    [Fact]
+    public async Task A_key_that_a_mute_pc_did_not_receive_can_be_given_again()
+    {
+        await using var app = await VacuumPcApp.StartAsync(postgres);
+        var pc = await app.ConnectAsync(await app.PairAsync(), null, VacuumPcApp.Capability, "transport.keepalive.v1");
+        var key = new { transferId = await app.BeginAsync(pc), @sealed = VacuumPcApp.Sealed() };
+        app.App.Time.Advance(TimeSpan.FromSeconds(36));
+
+        (await app.RefusalAsync(HttpMethod.Put, app.KeyUrl(pc.Slug), key)).Should().Be((HttpStatusCode.ServiceUnavailable, "agent_stalled"));
+        pc.Received(Put).Should().BeEmpty();
+
+        await pc.BeatAsync();
+        await TransportApp.WaitUntilAsync(() => !app.App.Services.GetRequiredService<AgentHealth>().IsUnresponsive(pc.Slug), "the PC is heard again");
+
+        (await app.StatusAsync(HttpMethod.Put, app.KeyUrl(pc.Slug), key)).Should().Be(HttpStatusCode.NoContent);
+        pc.Received(Put).Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task A_caller_that_leaves_before_the_turn_of_the_pc_does_not_use_the_delivery()
+    {
+        await using var app = await VacuumPcApp.StartAsync(postgres);
+        var pc = await app.NewPcAsync();
+        var transferId = await app.BeginAsync(pc);
+        await using var scope = app.App.Services.CreateAsyncScope();
+        var carriers = scope.ServiceProvider.GetRequiredService<VacuumCarriers>();
+        using var leaving = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+        var turn = await app.App.Services.GetRequiredService<VacuumPcTurns>().EnterAsync(pc.Slug, Ct);
+
+        var giving = carriers.GiveAsync(app.Holder.UserId, app.Robot, pc.Slug, transferId, VacuumPcApp.Sealed(), leaving.Token);
+        await Task.Delay(_aMoment, Ct);
+        await leaving.CancelAsync();
+        await Task.WhenAny(giving, Task.Delay(_aMoment, Ct));
+        turn.Dispose();
+
+        await giving.Invoking(g => g).Should().ThrowAsync<OperationCanceledException>();
+        pc.Received(Put).Should().BeEmpty();
+        (await app.StatusAsync(HttpMethod.Put, app.KeyUrl(pc.Slug), new { transferId, @sealed = VacuumPcApp.Sealed() }))
+            .Should().Be(HttpStatusCode.NoContent);
     }
 
     [Fact]

@@ -85,6 +85,9 @@ internal sealed class VacuumPc(PairedAgent pc, FakeAgent agent) : IAsyncDisposab
     private static JsonArray Other => new(
         new JsonObject { ["id"] = "pause", ["kind"] = "action", ["place"] = "main", ["label"] = "Pausar" });
 
+    /// <summary>The keepalive of the agent: a mute PC is heard again.</summary>
+    public Task BeatAsync() => agent.SendTextAsync(agent.Envelope("agent.keepalive.v1", new JsonObject()));
+
     public IReadOnlyList<PcMessage> Received(string? type = null) => [.. _received.Where(m => type is null || m.Type == type)];
 
     public void Start() => _reading = ReadAsync();
