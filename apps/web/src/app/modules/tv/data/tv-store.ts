@@ -29,6 +29,7 @@ import { ReadWatch } from './tv-read-watch';
 import { controllableTv } from './tv-hidden';
 import {
   powerOffNotice,
+  parkedSilentText,
   powerOnAdvice,
   powerOnFailureCode,
   powerOnUncertainText,
@@ -264,7 +265,8 @@ export class TvStore {
     state: () => this.state(),
     phoneTurningOn: () => this.phone.turningOn(),
     reread: () => void this.rereadState(),
-    unanswered: () => this.notices.show('error', powerSilentText()),
+    unanswered: () =>
+      this.parked() ? void this.lookAgain() : this.notices.show('error', powerSilentText()),
   });
   /** "Turning on" or "turning off", expected and not confirmed: `state` and `status` stay the true ones. */
   readonly expectedPower = this.power.current;
@@ -367,8 +369,13 @@ export class TvStore {
   readonly offWithinReach = this.screen.offWithinReach;
   /** The phone controls the TV in use: no text may blame the PC. */
   readonly byPhone = this.phone.controls;
+  /** The PC of the TV is on another one: it tells nothing about this one, but may still turn it on. */
+  private readonly parked = computed(
+    () => this.currentAccount() && this.selection.selected()?.away === true,
+  );
   /** The PC of the TV is known to be there to take a request to turn it on. */
   private readonly pcTurnsOn = computed(() => {
+    if (this.parked()) return this.link() === 'ok';
     const state = this.currentAccount() ? this._state() : null;
     return (
       !this.phone.only() &&
@@ -386,9 +393,12 @@ export class TvStore {
       this.pcTurnsOn(),
   );
   readonly disabledReason = this.screen.disabledReason;
-  /** The TV in use is off, in standby, silent or did not confirm that it turned on. */
+  /** The TV in use is off, in standby, silent or did not confirm that it turned on. Nobody reads one that is parked. */
   private readonly seemsOff = computed(
-    () => this.unconfirmed() || wantsTurnOn(this.status(), this.linkState(), this.state()?.power),
+    () =>
+      this.unconfirmed() ||
+      wantsTurnOn(this.status(), this.linkState(), this.state()?.power) ||
+      (this.parked() && (this.status() === 'app-only' || this.status() === 'app-unpaired')),
   );
   /** It seems off, and a request to turn it on has a way out. */
   readonly turnsOn = computed(() => this.seemsOff() && this.canTurnOn());
@@ -843,9 +853,13 @@ export class TvStore {
       byPhone = turnOn;
       const code = byPhone && powerOnFailureCode(byPhone);
       if (code) this.telemetry.record({ kind: 'command-failure', module: 'tv', code });
-      if (handled) return tell();
+      // A parked TV only gets a wake packet from its PC, never the power key: asking after the phone cannot turn it off.
+      const pcToo = power && this.parked() && turnOn?.result === 'unreachable' && this.visible();
+      if (handled && !pcToo) return tell();
     }
-    if (this.link() !== 'ok' || this.phone.only()) return tell();
+    if (this.link() !== 'ok') return tell();
+    if (power && this.parked()) return this.turnOn(epoch, byPhone);
+    if (this.phone.only()) return tell();
     // Com o agente fora do ar não há o que aquecer (e cada pedido recusado ocuparia a trilha de comandos): a volta
     // dele chega pelo fluxo, e a leitura periódica do estado cobre o fluxo caído.
     if (this._state()?.agentOnline === false) return tell();
@@ -884,7 +898,8 @@ export class TvStore {
       const outcome = await this.api.powerOn();
       if (!this.live(epoch)) return;
       this._notConfigured.set(false);
-      if (outcome === 'on' || outcome === 'already_on') {
+      if (this.parked() && (outcome === 'on' || outcome === 'already_on')) this.parkedOn();
+      else if (outcome === 'on' || outcome === 'already_on') {
         this.power.confirm('on');
         this.doubt.end();
         void this.readState(epoch);
@@ -903,11 +918,45 @@ export class TvStore {
         this.absorb(describeFailure(error), asked);
         this.tellTurnOn(byPhone);
       } else {
-        this.failures.fail(error, asked, undefined, () => void this.wake());
+        const parked = this.parked();
+        this.failures.fail(
+          error,
+          asked,
+          parked ? 'power-on-parked' : undefined,
+          () => void this.wake(),
+          () => (parked ? this.canTurnOn() : this.canSend()),
+        );
       }
     } finally {
       done();
     }
+  }
+
+  /** A parked TV is on: no state of it will come to say so. */
+  private parkedOn(): void {
+    this.power.end('on');
+    this.doubt.end();
+    this.notices.show('info', poweredOnText());
+  }
+
+  /**
+   * The time of a parked TV to turn on ended, and it sends no state. Its PC reads a Samsung before it sends anything, so asking
+   * once more tells whether it is on; the others say nothing to it.
+   */
+  private async lookAgain(): Promise<void> {
+    const epoch = this.epoch;
+    let kind = this.selection.selected()?.kind;
+    if (kind === 'samsung' && this.link() === 'ok') {
+      this.power.begin('on');
+      this.power.confirm('on');
+      const outcome = await this.api.powerOn().catch(() => null);
+      if (!this.live(epoch)) return;
+      if (outcome === 'on' || outcome === 'already_on') return this.parkedOn();
+      this.power.end('on');
+      // With no answer from the PC, nothing was read.
+      if (outcome === null) kind = null;
+    }
+    this.failures.open({ kind: 'unknown', detail: parkedSilentText(kind) });
   }
 
   /**
