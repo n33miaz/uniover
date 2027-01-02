@@ -9,8 +9,9 @@ import {
   signal,
   untracked,
 } from '@angular/core';
+import { RouterLink } from '@angular/router';
 import { PressFx } from '../../../shared/ui/press-fx';
-import { AddFoundTv, AddPc, AddScanStatus, PHONE_PC, TvAddApi } from '../data/tv-add-api';
+import { AddFoundTv, AddPc, AddScanStatus, TvAddApi } from '../data/tv-add-api';
 import { addFailureText, addNoListText } from '../data/tv-add-failure';
 import { tvShortName } from '../data/tv-name';
 import { type PcStep, TvPcOpen } from '../data/tv-pc-open';
@@ -30,20 +31,31 @@ interface Answer {
   readonly act: 'retry' | 'choose' | 'open' | 'bring-again' | 'bring' | 'bring-anyway';
   /** `open`: the TV of the account that the PC controls. */
   readonly tv?: TvSummary;
+  /** A PC of the account needs an update: the way to it goes along. */
+  readonly update?: boolean;
 }
 
 /**
  * A TV without a PC was opened where only a PC could reach it. The PC that is known to have it is asked first (`TvPcOpen`);
  * with no such way, the PCs of the account that are on look for it, with no
  * tap. Nothing tells yet which TV of the PC is the one of the phone, so a TV of the same kind is only shown to the person,
- * who says which it is; with none of the kind, this one is not there.
+ * who says which it is; with none of the kind, this one is not there. What is said is the one thing that is missing: a PC that
+ * is on, its update, or the permission that the TV gave to the phone.
  */
 @Component({
   selector: 'app-tv-pc-search',
-  imports: [PressFx],
+  imports: [PressFx, RouterLink],
   template: `
     @if (told(); as told) {
       <p role="status">{{ told.text }}</p>
+      @if (told.update) {
+        <a
+          class="ui-btn secondary"
+          routerLink="/ajustes/dispositivos"
+          i18n="@@tv.pc-search.update-pc"
+          >Atualizar o PC</a
+        >
+      }
       <button #act type="button" class="ui-btn secondary" appPressFx (click)="run(told, act)">
         @switch (told.act) {
           @case ('bring') {
@@ -150,12 +162,14 @@ export class TvPcSearch implements OnDestroy {
   }
 
   private async ask(): Promise<Answer> {
-    const on = (await this.api.pcs()).filter((pc) => pc.slug !== PHONE_PC && pc.online);
+    const pcs = await this.api.reachablePcs();
+    const on = pcs.filter((pc) => pc.online);
     const free = on.filter((pc) => !pc.inUse);
     const looks = await Promise.all(free.map((pc) => this.lookBy(pc)));
     const seen = looks.map((one) => ({ ...one, items: one.items.filter((tv) => this.isKind(tv)) }));
     // One the PC does not control yet comes first: the controlled one already has a way of its own.
     const found =
+      seen.find((one) => one.pc.takesPermission && one.items.some((tv) => !tv.controlled)) ??
       seen.find((one) => one.items.some((tv) => !tv.controlled)) ??
       seen.find((one) => one.items.length > 0);
     if (found) return this.sawSome(found);
@@ -176,17 +190,15 @@ export class TvPcSearch implements OnDestroy {
     }
     if (by('unsupported')) {
       const { title, how } = addFailureText('unsupported');
-      return { text: `${title}. ${how}`, act: 'retry' };
+      const update = looks.some(({ pc, status }) => status === 'unsupported' && !pc.shared);
+      return { text: `${title}. ${how}`, act: 'retry', update };
     }
     return on.length > free.length
       ? {
           text: $localize`:@@tv.pc-search.in-use:O PC compartilhado com você já controla outra TV.`,
           act: 'retry',
         }
-      : {
-          text: $localize`:@@tv.pc-search.off:Para usar daqui, ligue um PC na mesma rede da TV.`,
-          act: 'retry',
-        };
+      : { text: offText(pcs.filter((pc) => !pc.shared)), act: 'retry' };
   }
 
   private async lookBy(pc: AddPc): Promise<Look> {
@@ -211,6 +223,19 @@ export class TvPcSearch implements OnDestroy {
         act: 'open',
         tv: own,
       };
+    }
+    const { kind, isOwner } = this.tv();
+    if (kind === 'samsung' && isOwner && !pc.shared) {
+      return pc.takesPermission
+        ? {
+            text: $localize`:@@tv.pc-search.no-permission:Falta a permissão da TV no PC ${pc.name}:pc:. Abra esta TV no app do celular ou escolha a TV aqui.`,
+            act: 'choose',
+          }
+        : {
+            text: $localize`:@@tv.pc-search.old-pc:Atualize o UniOver no PC ${pc.name}:pc: para ele receber a permissão da TV.`,
+            act: 'choose',
+            update: true,
+          };
     }
     return {
       text:
@@ -247,6 +272,17 @@ function answerOf(step: PcStep): Answer | null {
     default:
       return null;
   }
+}
+
+/** None is on: the ones of the account, by name. */
+function offText(pcs: readonly AddPc[]): string {
+  const all = pcs.map((pc) => pc.name).join(', ');
+  if (pcs.length > 1) {
+    return $localize`:@@tv.pc-search.off-many:Para usar daqui, ligue um destes PCs na mesma rede da TV: ${all}:pcs:.`;
+  }
+  return all
+    ? $localize`:@@tv.pc-search.off-one:Para usar daqui, ligue o PC ${all}:pc: na mesma rede da TV.`
+    : $localize`:@@tv.pc-search.off:Para usar daqui, ligue um PC na mesma rede da TV.`;
 }
 
 function names(looks: readonly Look[]): string {
