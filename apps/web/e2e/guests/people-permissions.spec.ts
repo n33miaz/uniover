@@ -7,7 +7,7 @@ import { expect, expectNoHorizontalScroll, screenshot, test } from '../fixtures'
 import { bringModule } from '../home/open-module';
 import { expectNoA11yViolations, settle, smallTargets } from '../screens/screen-helpers';
 import { installFakeEventSource, mockTvApi } from '../tv/tv-mock';
-import { installFakeVacuum } from '../vacuum-mock';
+import { ROOM, installFakeVacuum } from '../vacuum-mock';
 
 // A API é simulada pelas rotas do Playwright, que não enxergam o que passa pelo service worker.
 test.use({ serviceWorkers: 'block' });
@@ -326,13 +326,13 @@ test.describe('Pessoas: mudar o que alguém pode fazer', () => {
     await context.close();
   });
 
-  test('ligar o Aspirador mostra o cartão no app do Android, e só nele', async ({
+  test('ligar o Aspirador mostra o cartão no celular com um robô, e só nele', async ({
     page,
     browser,
   }) => {
     seed();
     const phone = await browser.newContext({ serviceWorkers: 'block' });
-    await installFakeVacuum(phone);
+    await installFakeVacuum(phone, { units: [ROOM] });
     const site = await browser.newContext({ serviceWorkers: 'block' });
     const inApp = await deviceOf(phone, 'Raphael');
     const inBrowser = await deviceOf(site, 'Raphael');

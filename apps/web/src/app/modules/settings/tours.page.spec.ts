@@ -33,7 +33,7 @@ describe('ToursPage', () => {
         { provide: SessionState, useValue: { role, knownPermissions: permissions } },
         { provide: PcAvailability, useValue: { available: pc, refresh } },
         { provide: ClimateAvailability, useValue: { available: climate } },
-        { provide: VacuumAvailability, useValue: { available: () => false } },
+        { provide: VacuumAvailability, useValue: { hasRobot: () => false } },
         { provide: TourService, useValue: { requestIn } },
         { provide: TOUR_CONFIG, useValue: { ...DEFAULT_TOUR_CONFIG, enabled } },
       ],

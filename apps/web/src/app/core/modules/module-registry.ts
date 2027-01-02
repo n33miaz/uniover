@@ -1,5 +1,4 @@
-import { DOCUMENT, Injectable, inject } from '@angular/core';
-import { readUniOverVacuum } from '../native/native-plugins';
+import { Injectable, inject } from '@angular/core';
 import { ClimateAvailability } from './climate-availability';
 import { PcAvailability } from './pc-availability';
 import { ScopedModuleSlug } from './module-slugs';
@@ -64,8 +63,8 @@ function climateModule(climate: ClimateAvailability): ModuleDefinition {
   };
 }
 
-/** The robot vacuums: where the app controls them by itself, and where the account has one that a PC may command. */
-function vacuumModule(win: Window | null, byPc: VacuumAvailability): ModuleDefinition {
+/** The robot vacuums: only for who has one. Without any, the way to connect the first is a row of Configurações. */
+function vacuumModule(vacuum: VacuumAvailability): ModuleDefinition {
   return {
     id: 'vacuum',
     route: '/aspirador',
@@ -74,7 +73,7 @@ function vacuumModule(win: Window | null, byPc: VacuumAvailability): ModuleDefin
     actionLabel: $localize`:@@module.vacuum.action:Abrir controle`,
     icon: 'vacuum',
     get status() {
-      return (win && readUniOverVacuum(win)) || byPc.available() ? 'available' : 'off';
+      return vacuum.hasRobot() ? 'available' : 'off';
     },
     defaultSize: 'small',
   };
@@ -132,7 +131,7 @@ export class ModuleRegistry {
       defaultSize: 'small',
     },
     climateModule(inject(ClimateAvailability)),
-    vacuumModule(inject(DOCUMENT).defaultView, inject(VacuumAvailability)),
+    vacuumModule(inject(VacuumAvailability)),
     {
       id: 'health',
       title: $localize`:@@module.health.title:Saúde e Eventos`,

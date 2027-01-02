@@ -233,6 +233,7 @@ export class VacuumStore {
         this.plugin().info(),
       ]);
       this.refs.set(units);
+      this.availability.tellPhone(units.length > 0);
       this.joined = this.join(units);
       this.needsPermission.set(needsPermission);
       this.failure.set(null);
@@ -412,6 +413,7 @@ export class VacuumStore {
     }
     const robot = this.lineOf(id)?.robot;
     this.refs.update((refs) => refs?.filter((ref) => ref.id !== id) ?? null);
+    this.availability.tellPhone(!!this.refs()?.length);
     // It is still of the account, where nobody has read it yet.
     if (robot) void this.read(robot.id);
     return null;

@@ -2,6 +2,7 @@ import { NgTemplateOutlet } from '@angular/common';
 import { Component, Injectable, computed, inject, signal } from '@angular/core';
 import { Router, RouterLink, RouterLinkActive } from '@angular/router';
 import { canUseModule } from '../../core/auth/guest-home';
+import { VacuumAvailability } from '../../core/modules/vacuum-availability';
 import { SessionState } from '../../core/session/session-state';
 import { AdminMark } from '../../shared/ui/admin-mark';
 import { offeredTours } from './offered-tours';
@@ -44,6 +45,7 @@ export class SettingsPage {
   private readonly session = inject(SessionState);
   private readonly router = inject(Router);
   private readonly tours = offeredTours();
+  private readonly vacuum = inject(VacuumAvailability);
 
   /** Só enquanto a sessão ainda não respondeu: sem conexão (`pending`) a lista segue com o que vale para todos. */
   protected readonly loading = computed(
@@ -58,6 +60,7 @@ export class SettingsPage {
       canUse: (module) => canUseModule(role, permissions, module),
       hasTours: this.tours().length > 0,
       managesPeople: this.session.manages('people'),
+      connectsVacuum: this.vacuum.canConnect(),
     });
   });
   private readonly places = computed(() => settingsPlaces(this.groups()));

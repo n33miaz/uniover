@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test';
 import { mockIdentityApi } from './auth/identity-mock';
-import { expect, expectNoHorizontalScroll, test } from './fixtures';
+import { expect, expectNoHorizontalScroll, screenshot, test } from './fixtures';
 import { expectNoA11yViolations, settle, smallTargets } from './screens/screen-helpers';
 import { installFakeEventSource, mockTvApi } from './tv/tv-mock';
 import {
@@ -43,6 +43,17 @@ async function open(page: Page) {
   await uncovered(page);
 }
 
+const connectRow = (page: Page) => page.getByRole('link', { name: 'Conectar Aspirador' });
+
+/** Counts in the page every card of the vacuum that appears, even one that leaves at once. */
+const countCards = (page: Page) =>
+  page.addInitScript(() => {
+    const counted = Object.assign(window, { vacuumCards: 0 });
+    new MutationObserver(() => {
+      if (document.querySelector('article[data-module="vacuum"]')) counted.vacuumCards += 1;
+    }).observe(document, { childList: true, subtree: true });
+  });
+
 /** Where each piece is: top and bottom, in pixels of the page. */
 const edges = (page: Page, selectors: readonly string[]) =>
   page.evaluate(
@@ -62,7 +73,7 @@ test('without the app there is no card and the address goes to Início', async (
 });
 
 test('the card of Início draws the robot of the page', async ({ context, page }) => {
-  await installFakeVacuum(context);
+  await installFakeVacuum(context, { units: [ROOM], fails: { state: 'unreachable' } });
   await page.goto('/');
   const card = page.locator('article[data-module="vacuum"] path.line');
   const drawing = (await card.getAttribute('d'))!;
@@ -71,10 +82,13 @@ test('the card of Início draws the robot of the page', async ({ context, page }
   expect(await robot.getAttribute('d')).toContain(drawing);
 });
 
-test('from the card of Início to a robot that cleans', async ({ context, page }) => {
+test('from the row of Configurações to a robot that cleans', async ({ context, page }) => {
   await installFakeVacuum(context);
+  await mockVacuumApi(context, { robots: [] });
   await page.goto('/');
-  await openModule(page, 'vacuum');
+  await expect(page.locator('article[data-module="tv"]')).toBeVisible();
+  await page.goto('/ajustes');
+  await connectRow(page).click();
   await expect(page).toHaveURL(/\/aspirador$/);
   await key(page, 'Procurar Robô').click();
   await expect(page.getByText('Ainda não funciona com este modelo')).toBeVisible();
@@ -118,6 +132,48 @@ test('from the card of Início to a robot that cleans', async ({ context, page }
     { id: 'n1', control: 'cleaning', value: true },
     { id: 'n1', control: 'dock' },
   ]);
+
+  await page.getByRole('link', { name: 'Voltar ao Início' }).click();
+  await expect(page.locator('article[data-module="vacuum"]')).toBeVisible();
+});
+
+for (const [width, height] of [
+  [360, 640],
+  [768, 1024],
+  [1280, 800],
+] as const) {
+  for (const colorScheme of ['light', 'dark'] as const) {
+    test(`without a robot only Configurações has it, ${width} ${colorScheme}`, async ({
+      context,
+      page,
+    }) => {
+      await page.emulateMedia({ colorScheme });
+      await page.setViewportSize({ width, height });
+      await installFakeVacuum(context);
+      await mockVacuumApi(context, { robots: [] });
+      await countCards(page);
+      await page.goto('/');
+      await expect(page.locator('article[data-module="tv"]')).toBeVisible();
+      await settle(page);
+      expect(await page.evaluate(() => (window as { vacuumCards?: number }).vacuumCards)).toBe(0);
+      await page.goto('/ajustes');
+      await expect(connectRow(page)).toBeVisible();
+      await settle(page);
+      await expectNoHorizontalScroll(page);
+      await expectNoA11yViolations(page);
+      await connectRow(page).scrollIntoViewIfNeeded();
+      await screenshot(page, `test-results/vacuum-row-${width}-${colorScheme}.png`);
+    });
+  }
+}
+
+test('with a robot Configurações does not offer to connect one', async ({ context, page }) => {
+  await installFakeVacuum(context, { units: [ROOM] });
+  await mockVacuumApi(context, { robots: [] });
+  await page.goto('/ajustes');
+  await expect(page.getByRole('link', { name: 'Dispositivos' })).toBeVisible();
+  await settle(page);
+  await expect(connectRow(page)).toHaveCount(0);
 });
 
 for (const [width, height] of [
