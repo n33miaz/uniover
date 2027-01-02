@@ -168,6 +168,8 @@ export class ShoppingHomeCard {
     return store?.state() === 'offline' ? `${left} · ${this.noSignal}` : left;
   });
 
+  /** How many changes ended in a list that the card had already left: the list open now reads them. */
+  private readonly late = signal(0);
   private destroyed = false;
 
   constructor() {
@@ -197,6 +199,10 @@ export class ShoppingHomeCard {
       // A talk that the card left in the middle says nothing of the list.
       void store.settled().then(() => here && this.current() && this.settled.set(true));
     });
+    effect(() => {
+      const store = this.store();
+      if (this.late() > 0) untracked(() => void store?.takeWritten());
+    });
   }
 
   protected amount({ item, product }: ListRow): string | null {
@@ -205,9 +211,10 @@ export class ShoppingHomeCard {
 
   /** The line leaves with the focus in it: the next one takes it, or the field. */
   protected async drop(row: ListRow): Promise<void> {
-    const account = this.account();
-    await this.list()?.actions.dropFromList(row);
+    const [account, list] = [this.account(), this.list()];
+    await list?.actions.dropFromList(row);
     if (this.destroyed || this.account() !== account) return;
+    this.readAgain(list);
     const name = row.product.name;
     this.said.set($localize`:@@home-card.shopping.dropped:${name}:name: saiu da lista`);
     afterNextRender(
@@ -220,17 +227,23 @@ export class ShoppingHomeCard {
   }
 
   protected async add(field: HTMLInputElement): Promise<void> {
-    const actions = this.list()?.actions;
+    const list = this.list();
+    const actions = list?.actions;
     const entry = actions && parseEntry(field.value, actions.entryCategory);
     if (!entry) return;
     const [account, text] = [this.account(), field.value];
     this.write(field, '');
     const added = await actions.addToList(entry.name, typedQuantity(entry)).catch(() => null);
     if (this.destroyed || this.account() !== account) return;
+    this.readAgain(list);
     // The device did not keep it: it goes back to the field, before what was typed meanwhile.
     if (!added) return this.write(field, [text, this.typed()].filter(Boolean).join(' '));
     const name = entry.name;
     this.said.set($localize`:@@home-card.shopping.added:${name}:name: entrou na lista`);
+  }
+
+  private readAgain(writer: OpenList | null): void {
+    if (this.list() !== writer) this.late.update((count) => count + 1);
   }
 
   private write(field: HTMLInputElement, text: string): void {

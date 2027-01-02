@@ -119,6 +119,44 @@ describe('ShoppingHomeCard, what the person writes', () => {
     expect((await queued('a')).at(-1)).toEqual(['listItem', false]);
   });
 
+  const names = () => [...el.querySelectorAll('.item .name')].map((node) => node.textContent);
+  /** Holds the next write of the database that is open now, until the returned function is called. */
+  function holdWrite() {
+    const table = opened[0].operations;
+    const write = table.add.bind(table);
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    vi.spyOn(table, 'add').mockImplementationOnce(((operation: Parameters<typeof write>[0]) =>
+      held.then(() => write(operation))) as never);
+    return release;
+  }
+
+  it('shows the item whose write ends after the card came back', async () => {
+    const release = holdWrite();
+    add('Leite');
+    bring(false);
+    bring(true);
+    await settle();
+    expect(names()).toEqual([]);
+    release();
+    await settle();
+    expect(names()).toEqual(['Leite']);
+  });
+
+  it('takes off the item whose write ends after the card came back', async () => {
+    add('Leite');
+    await settle();
+    const release = holdWrite();
+    el.querySelector<HTMLButtonElement>('.item')!.click();
+    bring(false);
+    bring(true);
+    await settle();
+    expect(names()).toEqual(['Leite']);
+    release();
+    await settle();
+    expect(names()).toEqual([]);
+  });
+
   it('gives back what was typed when the device does not keep it', async () => {
     vi.spyOn(opened[0].operations, 'add').mockRejectedValueOnce(new Error('QuotaExceededError'));
     add('2 leite');

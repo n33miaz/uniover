@@ -241,6 +241,26 @@ export class ShoppingStore {
     }
   }
 
+  /**
+   * Takes to the screen what another opening of this database wrote to the queue after this one read it: a change that
+   * was still being saved when that one closed.
+   */
+  async takeWritten(): Promise<void> {
+    if (this.closed) return;
+    const gone = new Set(this.pending.filter(({ seq }) => seq !== undefined).map(({ id }) => id));
+    await this.writing(async () => {
+      const stored = await this.db.operations.orderBy('seq').toArray();
+      for (const { id } of stored) gone.delete(id);
+      const known = new Set(this.pending.map(({ id }) => id));
+      this.pending = [
+        ...this.pending.filter(({ id }) => !gone.has(id)),
+        ...stored.filter(({ id }) => !known.has(id)),
+      ].sort((a, b) => (a.seq ?? Infinity) - (b.seq ?? Infinity));
+    });
+    this.publish();
+    void this.sync();
+  }
+
   /** Envia a fila e traz o feed. Uma execução por vez; um pedido que chega durante outra roda logo depois dela. */
   sync(): Promise<void> {
     if (this.closed) return Promise.resolve();
