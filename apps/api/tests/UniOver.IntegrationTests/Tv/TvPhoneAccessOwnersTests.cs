@@ -73,9 +73,10 @@ public sealed class TvPhoneAccessOwnersTests(PostgresFixture postgres)
     [Fact]
     public async Task ADropThatThePcDidNotConfirm_HoldsBackOnlyWhoAskedForIt()
     {
-        await using var app = await TvApp.StartAsync(postgres);
+        var look = new LookAfterHello();
+        await using var app = await TvApp.StartAsync(postgres, new() { ConfigureServices = look.Watch });
         var (scene, theirs) = await TwoOwnersAsync(app);
-        await using var agent = await scene.ConnectAsync();
+        await using var agent = await scene.ConnectAndBeLookedAtAsync(look);
         var dropping = await theirs.AddRowAsync(mayHold: true, dropping: true);
 
         var transfer = await scene.OpenAsync(agent);
