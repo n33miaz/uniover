@@ -325,6 +325,8 @@ export interface UniOverVacuumPlugin {
     control: string;
     value?: boolean | string;
   }): Promise<{ readonly controls: readonly UniOverVacuumControl[] }>;
+  /** Which robot of `account` this is: a hash that is the same on every phone of it. An older app does not have it. */
+  accountHash?(options: { id: string; account: string }): Promise<{ readonly hash: string }>;
   forget(options: { id: string }): Promise<unknown>;
 }
 
