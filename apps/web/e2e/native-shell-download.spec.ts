@@ -135,7 +135,8 @@ async function openFiles(context: BrowserContext, page: Page) {
   await page.locator('app-pc-bottom-keys [data-key="clipboard"]').click();
   const sheet = page.getByRole('dialog', { name: 'Área de transferência' });
   await sheet.getByRole('button', { name: 'Arquivos Recebidos' }).click();
-  const gets = () => pc.requests.filter(({ path }) => path === '/files/get').length;
+  const gets = () =>
+    pc.requests.filter(({ path }) => path === '/files/get').map(({ body }) => body);
   return { sheet, gets };
 }
 const phoneFiles = (page: Page) =>
@@ -167,6 +168,9 @@ test('a PDF the app refuses is told, and trying again does not ask the PC for it
 }) => {
   test.skip(test.info().project.name !== 's23-fe', 'the app shell is an Android WebView');
   const { sheet, gets } = await openFiles(context, page);
+  // A request below the size asks for bytes; at the size it says that the phone has the whole file.
+  const asks = () => gets().filter((body) => Number(body?.['offset']) < SAVED.size);
+  const confirmations = () => gets().filter((body) => Number(body?.['offset']) >= SAVED.size);
   await page.evaluate(() => {
     (window as unknown as PhoneWindow).__phone.refuse = 'full';
   });
@@ -175,12 +179,18 @@ test('a PDF the app refuses is told, and trying again does not ask the PC for it
   await expect(sheet.locator('.progress')).toContainText('Salvando relatorio.pdf');
   expect(await phoneFiles(page)).toEqual([]);
 
-  const asked = gets();
+  expect(confirmations()).toEqual([]);
+
+  const asked = asks().length;
   await sheet.getByRole('button', { name: 'Tentar de Novo' }).click();
   await expect.poll(() => phoneFiles(page)).toEqual([SAVED]);
   await expect(sheet.getByText('Falta espaço no celular.')).toHaveCount(0);
   await expect(sheet.locator('.progress')).toHaveCount(0);
-  expect(gets()).toBe(asked);
+  await expect.poll(() => confirmations().length).toBe(1);
+  expect(confirmations()).toEqual([
+    expect.objectContaining({ transferId: gets()[0]?.['transferId'], offset: SAVED.size }),
+  ]);
+  expect(asks().length).toBe(asked);
 });
 
 test('the picker of the app offers any type and more than one file', async ({ context, page }) => {
