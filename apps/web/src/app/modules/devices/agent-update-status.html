@@ -13,6 +13,9 @@
     @if (newest(); as text) {
       <span class="meta update-newest">{{ text }}</span>
     }
+    @if (waitReason(); as text) {
+      <span class="meta update-reason">{{ text }}</span>
+    }
     @if (lastCheck(); as text) {
       <span class="meta update-check">{{ text }}</span>
     }

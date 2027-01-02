@@ -351,11 +351,17 @@ test.describe('Dispositivos', () => {
       ['PC falho', 'Falha de Atualização'],
       ['PC bloqueado', 'Versão nova bloqueada: ela caiu repetidamente'],
       ['PC sem aviso de versão', 'Versão desconhecida: atualize o programa'],
-      ['PC pendente', 'Atualização pendente'],
+      ['PC pendente', 'Atualização pronta'],
       ['PC parado', /Não conseguiu iniciar: o Windows bloqueou o programa/],
     ] as const) {
       await expect(card(page, name).getByText(text, { exact: true }).first(), name).toBeVisible();
     }
+    // Only the computer with a ready update offers it outside the fold.
+    const update = (name: string) =>
+      card(page, name).getByRole('button', { name: /^Atualizar agora/ });
+    await expect(update('PC pendente')).toBeVisible();
+    await expect(card(page, 'PC pendente').getByText('Versão 0.1.0').first()).toBeVisible();
+    await expect(update('PC falho')).toBeHidden();
     // The reason and the dates of the failure are in the fold.
     await expect(card(page, 'PC falho').getByText(/pacote incompleto/)).toBeHidden();
     await card(page, 'PC falho').locator('summary').click();

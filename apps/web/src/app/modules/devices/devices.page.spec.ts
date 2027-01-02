@@ -349,12 +349,38 @@ describe('DevicesPage', () => {
     it('says the update is pending, with the newer version and the next check', async () => {
       const update = await updateText(withUpdate({ state: 'pending', latestSha: NEWER }));
       const state = update.querySelector('.update-state')!;
-      expect(state.textContent).toContain('Atualização pendente');
+      expect(state.textContent).toContain('Atualização pronta');
       expect(state.textContent).toContain('próxima checagem em');
       expect(state.classList).toContain('warn');
       expect(update.querySelector('.update-newest')?.textContent).toContain(
         'Há uma versão nova disponível',
       );
+    });
+
+    it('offers a ready update with the installed version outside the fold', async () => {
+      api.list.mockResolvedValue([withUpdate({ state: 'pending', latestSha: NEWER })]);
+      const { fixture, el } = await render();
+      const info = el.querySelector('.info')!;
+      expect(info.querySelector('.attention')?.textContent).toContain('Atualização pronta');
+      expect(info.querySelector('.version')?.textContent).toBe('Versão 0.1.0');
+      expect(el.querySelectorAll('.update-now')).toHaveLength(1);
+      info.querySelector<HTMLButtonElement>('.update-now')!.click();
+      fixture.detectChanges();
+      expect(el.querySelector('.confirm .question')?.textContent).toContain('Atualizar o programa');
+      expect(el.querySelector('.update-now')).toBeNull();
+    });
+
+    it('keeps the button in the fold when no update is ready', async () => {
+      api.list.mockResolvedValue([withUpdate({})]);
+      const { el } = await render();
+      expect(el.querySelector('.info .update-now')).toBeNull();
+      expect(el.querySelectorAll('.maintenance .update-now')).toHaveLength(1);
+    });
+
+    it('offers nothing ready for a removed computer', async () => {
+      api.list.mockResolvedValue([{ ...withUpdate({ state: 'pending' }), revoked: true }]);
+      const { el } = await render();
+      expect(el.querySelector('.update-now')).toBeNull();
     });
 
     it('says why and when the update failed', async () => {

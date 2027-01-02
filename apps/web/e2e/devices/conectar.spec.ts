@@ -609,7 +609,7 @@ test.describe('convidado com o controle do PC', () => {
     await expect(items.locator('.name')).toHaveText(['PC de casa', 'Notebook']);
     await expect(items.nth(0)).toContainText('Conectado agora');
     await expect(items.nth(1)).toContainText('Sem contato desde');
-    await expect(items.nth(1)).toContainText('Atualização pendente');
+    await expect(items.nth(1)).toContainText('Atualização pronta');
 
     await page.getByRole('button', { name: 'Tirar o acesso de Notebook' }).click();
     const confirm = page.getByRole('group', { name: /^Tirar o acesso de Notebook\?/ });

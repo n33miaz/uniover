@@ -74,7 +74,8 @@ describe('OwnPcs', () => {
     expect(home.querySelector('.connection')?.textContent).toBe('Conectado agora');
     expect(home.querySelector('.update-state')).toBeNull();
     expect(work.querySelector('.connection')?.textContent).toContain('Sem contato desde');
-    expect(work.querySelector('.update-state')?.textContent).toBe('Atualização pendente');
+    expect(work.querySelector('.update-state')?.textContent).toBe('Atualização pronta');
+    expect(work.querySelector('.version')?.textContent).toBe(`Versão ${WORK.agentVersion}`);
   });
 
   it('says "Desconectado" for a computer that never made contact', async () => {

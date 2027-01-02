@@ -114,7 +114,7 @@ export function updateWarning(agent: DeviceAgent): UpdateWarning | null {
         tone: 'bad',
       };
     case 'pending':
-      return { text: $localize`:@@devices.update.pending:Atualização pendente`, tone: 'warn' };
+      return { text: $localize`:@@devices.update.pending:Atualização pronta`, tone: 'warn' };
     case 'rolled_back':
       return {
         text: $localize`:@@devices.update.rolled-back:Voltou para a versão anterior`,
@@ -123,6 +123,11 @@ export function updateWarning(agent: DeviceAgent): UpdateWarning | null {
     default:
       return null;
   }
+}
+
+/** Há versão nova e ela ainda não entrou: o cartão oferece a atualização sem abrir a dobra. */
+export function updateReady(agent: DeviceAgent): boolean {
+  return !agent.revoked && agent.update?.state === 'pending';
 }
 
 export function tv(agent: DeviceAgent): string | null {

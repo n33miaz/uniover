@@ -25,13 +25,21 @@
             >
               <div class="info">
                 <strong class="name">{{ pc.name }}</strong>
+                @if (pc.agentVersion; as number) {
+                  <span class="meta version" i18n="@@devices.version"
+                    >Versão
+                    {{
+                      number // i18n(ph="version")
+                    }}</span
+                  >
+                }
                 <div class="chips">
                   <span class="chip connection ui-chip" [class.accent]="pc.connected">{{
                     connection(pc)
                   }}</span>
                   @if (pc.updatePending) {
                     <span class="chip update-state ui-chip warn" i18n="@@devices.update.pending"
-                      >Atualização pendente</span
+                      >Atualização pronta</span
                     >
                   }
                 </div>
