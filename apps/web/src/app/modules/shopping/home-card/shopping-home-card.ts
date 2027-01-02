@@ -156,10 +156,8 @@ export class ShoppingHomeCard {
   protected readonly known = computed(
     () => this.store() !== null && (this.rows().length > 0 || this.settled()),
   );
-  /** An empty list is the one of the account: the server confirmed it, or the device has products of it. */
-  protected readonly read = computed(
-    () => this.store()?.state() === 'synced' || this.snapshot().products.size > 0,
-  );
+  /** An empty list is the one of the account: it came from the server. */
+  protected readonly read = computed(() => this.store()?.heard() ?? false);
   protected readonly count = computed(() => {
     const store = this.store();
     if (store?.notice() === 'refused')
@@ -181,7 +179,10 @@ export class ShoppingHomeCard {
       untracked(() => {
         // Nothing of the account before stays on the screen.
         if (this.list()?.account !== account) this.list.set(null);
-        if (typedBy !== account) this.typed.set('');
+        if (typedBy !== account) {
+          this.typed.set('');
+          this.said.set('');
+        }
         typedBy = account;
         if (!current) return;
         const open = createEnvironmentInjector(this.providers, this.environment);

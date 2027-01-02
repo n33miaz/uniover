@@ -181,6 +181,15 @@ describe('ShoppingHomeCard, what the person writes', () => {
     expect(field().value).toBe('leite');
   });
 
+  it('does not read the last touch of one account to the next', async () => {
+    add('Leite');
+    await settle();
+    expect(said()).toContain('Leite');
+    account.set('b');
+    await settle();
+    expect(said()).toBe('');
+  });
+
   it('keeps what was typed and not sent for the same account only', async () => {
     field().value = 'pão';
     field().dispatchEvent(new Event('input'));

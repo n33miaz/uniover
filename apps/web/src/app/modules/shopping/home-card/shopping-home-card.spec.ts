@@ -112,6 +112,7 @@ describe('ShoppingHomeCard', () => {
 
   it('adds what was typed, with its quantity, and keeps the field for the next', async () => {
     store = await bench.open();
+    await store.sync();
     mount();
     await settle();
     expect(text('.title')).toBe('Lista Vazia');
@@ -165,6 +166,31 @@ describe('ShoppingHomeCard', () => {
     expect(el.textContent).not.toContain('Lista Vazia');
     expect(text('.title')).toBe('Sem sinal');
     expect(field()).not.toBeNull();
+  });
+
+  it('does not call empty a list that waits for the session to be confirmed', async () => {
+    bench.canSend = false;
+    store = await bench.open();
+    await store.sync();
+    mount();
+    await settle();
+    expect(el.textContent).not.toContain('Lista Vazia');
+    bench.canSend = true;
+    await store.sync();
+    await settle();
+    expect(text('.title')).toBe('Lista Vazia');
+  });
+
+  it('does not call empty a list that only had what was typed without a signal', async () => {
+    bench.online = false;
+    store = await bench.open();
+    await put('Banana');
+    mount();
+    await settle();
+    el.querySelector<HTMLButtonElement>('.item')!.click();
+    await settle();
+    expect(el.textContent).not.toContain('Lista Vazia');
+    expect(text('.title')).toBe('Sem sinal');
   });
 
   it('keeps the arrows of the keyboard in the field', async () => {

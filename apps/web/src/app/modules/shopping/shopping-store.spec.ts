@@ -405,6 +405,37 @@ describe('ShoppingStore', () => {
     expect(server.applied).toHaveLength(2);
   });
 
+  it('knows the list came from the server, and keeps that between openings', async () => {
+    const bench = storeBench();
+    bench.server.put('product', 'tea', { name: 'Chá', section: '' });
+    bench.online = false;
+    const store = await bench.open();
+    await store.sync();
+    expect(store.heard()).toBe(false);
+    bench.online = true;
+    await store.sync();
+    expect(store.heard()).toBe(true);
+    store.close();
+    bench.online = false;
+    expect((await bench.open()).heard()).toBe(true);
+    bench.close();
+  });
+
+  it('forgets that when the group changes, until the new list arrives', async () => {
+    const bench = storeBench();
+    bench.server.put('product', 'tea', { name: 'Chá', section: '' });
+    const store = await bench.open();
+    await store.sync();
+    bench.server.groupId = 'group-2';
+    const changes = bench.server.changes.bind(bench.server);
+    vi.spyOn(bench.server, 'changes')
+      .mockImplementationOnce(changes)
+      .mockRejectedValueOnce(new Error('sem rede'));
+    await store.sync();
+    expect(store.heard()).toBe(false);
+    bench.close();
+  });
+
   it('a close waits for the write in course, and sends nothing more', async () => {
     const bench = storeBench();
     const store = await bench.open();

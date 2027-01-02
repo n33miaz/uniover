@@ -65,6 +65,11 @@ export class ShoppingStore {
   readonly state = signal<SyncState>('synced');
   /** O banco do aparelho já foi lido (a tela pode mostrar a lista, mesmo sem rede). */
   readonly ready = signal(false);
+  /**
+   * The list on the screen came from the server, now or in an earlier opening: only then does it being empty mean
+   * something. `state` starts as `'synced'` before any answer.
+   */
+  readonly heard = signal(false);
   private readonly others = new GroupOthers();
   /** Há outra pessoa neste grupo (alguém que pode estar mexendo na lista agora). */
   readonly shared = this.others.shared;
@@ -119,6 +124,8 @@ export class ShoppingStore {
     this.groupId = typeof groupId?.value === 'string' ? groupId.value : null;
     this.others.load(others, this.cursor);
     this.publish();
+    // A list reset halfway also has a group, so only the cursor tells that something of the server is here.
+    this.heard.set(this.cursor > 0);
     if (this.pending.length > 0) this.state.set(this.ports.online() ? 'pending' : 'offline');
     this.ready.set(true);
   }
@@ -527,7 +534,10 @@ export class ShoppingStore {
       // Antes de a tela ver o retrato novo: senão o mesmo produto apareceria em duas linhas por um instante.
       if (!page.hasMore) await this.align();
       this.publish();
-      if (!page.hasMore) return;
+      if (!page.hasMore) {
+        this.heard.set(true);
+        return;
+      }
     }
   }
 
@@ -544,6 +554,7 @@ export class ShoppingStore {
     this.server = emptySnapshot();
     this.cursor = 0;
     this.groupId = groupId;
+    this.heard.set(false);
     this.publish();
   }
 

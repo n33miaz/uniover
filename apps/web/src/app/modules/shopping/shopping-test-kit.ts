@@ -219,6 +219,8 @@ export class MarketServer implements ShoppingTransport {
 export interface StoreBench {
   readonly server: MarketServer;
   online: boolean;
+  /** The session in hand is the one of the account of the database. */
+  canSend: boolean;
   /** O relógio dos aparelhos (a hora em que a pessoa faz cada mudança). */
   clock: number;
   /** O IndexedDB em memória dos aparelhos, para o teste abrir um banco por fora. */
@@ -239,6 +241,7 @@ export function storeBench(): StoreBench {
   const bench: StoreBench = {
     server: new MarketServer(),
     online: true,
+    canSend: true,
     clock: 1_700_000_000_000,
     idb: { indexedDB, IDBKeyRange: FakeIDBKeyRange },
     async open(device = 'test') {
@@ -248,7 +251,7 @@ export function storeBench(): StoreBench {
       });
       const store = new ShoppingStore(db, bench.server, {
         online: () => bench.online,
-        canSend: () => true,
+        canSend: () => bench.canSend,
         now: () => bench.clock,
         newId: () => `op-${++ids}`,
       });
