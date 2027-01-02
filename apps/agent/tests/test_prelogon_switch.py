@@ -21,7 +21,11 @@ from uniover_agent.composition.system import EXIT_FAILURE, EXIT_OK
 from uniover_agent.config import ConfigError
 from uniover_agent.core.presence_service import ElevatedStep
 from uniover_agent.main import main
-from uniover_agent.ports.presence import ElevationResult, PresenceApiError
+from uniover_agent.ports.presence import (
+    ElevationResult,
+    PrelogonCredentialInUseError,
+    PresenceApiError,
+)
 
 KEYS = tuple(base64.b64encode(bytes([value]) * 32).decode() for value in (7, 200))
 FOUND = UnlockCandidates("pc-casa", KEYS)
@@ -123,6 +127,14 @@ def pc(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Pc:
     monkeypatch.setattr(prelogon_credential, "DpapiSealer", lambda: sealer)
     monkeypatch.setattr(prelogon_state, "prelogon_state", lambda: made.state)
     return made
+
+
+async def test_on_goes_on_with_the_stored_credential_while_it_is_in_use(pc: Pc) -> None:
+    pc.credential = PrelogonCredentialInUseError("em uso")
+    elevator = Elevator()
+    assert await pc.turn(elevator) == EXIT_OK
+    assert elevator.runs == [(pc.script, ["-Lock", "prelogon-on", *LOCK])]
+    assert pc.store.blobs == []
 
 
 async def test_on_asks_once_with_the_candidates_and_the_handoff(pc: Pc) -> None:

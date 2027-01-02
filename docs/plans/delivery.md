@@ -85,9 +85,10 @@ isolation really off. Of the failures, `crypto` and `performance` are solved by 
 `location` or `window`, need `ReadableStream` or load a module the pool cannot, and stay in the current pool. A second
 start costs about 25 s. Peak memory was not measured.
 
-**4. Small API parts.** `guards` runs 57 tests in 26 to 30 s after 92 to 130 s of preparation; `agent-protocol` runs 425
-in about 30 s after 73 to 108 s. The `api` job has already compiled the whole solution, and it runs whenever a part is
-chosen. One slow preparation made `agent-protocol` last 17.6 min, the longest job of the sample.
+**4. Small API parts.** Built in the `api` job of `ci.yml`. `guards` runs 57 tests in 26 to 30 s after 92 to 130 s of
+preparation; `agent-protocol` runs 425 in about 30 s after 73 to 108 s. The `api` job has already compiled the whole
+solution, and it runs whenever a part is chosen. One slow preparation made `agent-protocol` last 17.6 min, the longest
+job of the sample.
 
 **5. Browser tests.** From 2026-12-16 to 2026-12-21 the same landing page tests were red every night, and one training
 and one TV test five nights each. None of those files is in `e2e-smoke.json`. Of the 34 tests red in scheduled runs, 18
@@ -95,8 +96,9 @@ were red in Chromium. Time per folder in Chromium on 2 workers: `tv` 9.9 min, `p
 others 2 or less. WebKit takes about twice as long. How many failures came from the module of the same folder is not
 known: for each red test, compare the commits between its last green and first red night with the map.
 
-**6. Code scanning.** Medians: C# 3.8 min, Java and Kotlin 2.7, JavaScript and TypeScript 1.8, Python 1.1, workflows
-0.7. Pushes to `develop` and the weekly run keep all five, so no analysis is lost.
+**6. Code scanning.** Built as the `languages` job of `codeql.yml`. Medians: C# 3.8 min, Java and Kotlin 2.7, JavaScript
+and TypeScript 1.8, Python 1.1, workflows 0.7. Pushes to `develop` and the weekly run keep all five, so no analysis is
+lost.
 
 **7. API parts.** Four classes, 87 tests, PostgreSQL 16 instead of 18, one shared server: 219 s in one process and 98 s
 in four at once. The single process had one failure in a test that passed in the other run (a disposed service

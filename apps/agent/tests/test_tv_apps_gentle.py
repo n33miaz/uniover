@@ -10,9 +10,9 @@ from uniover_agent.adapters.tv_samsung import (
 from uniover_agent.core import AppsAnnouncer
 from uniover_agent.ports import AdbTimeout
 
+from .support_tv_samsung import FakeSamsungClient, factory, power_on
 from .test_tv_apps import Env, hot, settle
 from .test_tv_icons import Pub, Rig, entries
-from .test_tv_samsung import FakeSamsungClient, factory, power_on
 
 
 class Counting(Env):

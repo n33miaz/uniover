@@ -18,7 +18,7 @@ without a source beside it is not a measure. Tests without a folder are in `apps
   with a notice. A command is done once (defect 5, closed), with an agent that declares `command.once.v1`.
 - **Agent:** it is the one that stops. TV and PC control wait 5 to 15 s by the README, and the PC screen comes back with the program
   (for a guest, up to about 5 s later).
-- **Android app:** the remote closes while Android replaces it. Read, not exercised.
+- **Android app:** the remote closes while Android replaces it, and the next opening returns to it (correction 14, closed).
 
 ## The table
 
@@ -85,10 +85,10 @@ an old side made up by the test. None runs a real older build.
 
 - **Proved:** code files that are gone (`stale-shell.spec.ts`), a version that arrives broken (`silent-update.spec.ts`), the files of the
   last versions kept in the image (`retained-assets.test.mjs`, `retain-live-assets.test.mjs`), unknown values of the TV (`tv-types.spec.ts`).
+- **Proved:** a result or a reason of `GET /tv/power/schedule` that the web does not know reads "Agendamento encerrado", not
+  cancelled (`power-sheet.spec.ts`). A web older than that text is not covered.
 - **Proved:** the contract of the newest release is compared in pull requests (`contracts/scripts/compat.test.mjs`).
 - **Missing:** a real older build served by the compatibility check.
-- **Fails without a clear notice:**
-  - `GET /tv/power/schedule` with a new result may say that the schedule was cancelled (`power-sheet.ts`, `lastResult`).
 
 ### Old agent, new server
 
@@ -163,14 +163,14 @@ ones marked **kept** are already in the repository as known failures, and removi
 | 4 (closed) | Holding volume for more than about 10 s, the page reloads under the finger | Between two sends nothing says that the finger is down; the last use is the first touch | `finger-down.ts`, used by `key-button.ts` and `touchpad-surface.ts` | Passes: `new-version-in-use.spec.ts`, "a key held on the TV" | Small |
 | 5 (closed) | One touch counted twice, or the click repeated, at the instant of a deploy | Chromium sends a request again when a connection it was reusing ends without an answer. Each touch now has an `X-Operation-Id`, the same in both, and the agent, the only point two servers share, does it once and answers both | `agent-carrier.ts`, `pc-api.ts`, `AgentGateway.cs`, `core/command_once.py` | `server-replaced.spec.ts`, "it is not done twice", two tests; `test_command_once.py`; `OneTouchDeliveryTests.cs` | Done |
 | 6 (closed) | When the PC returned between two tries, the PC screen stayed away for some seconds more | The direct channel waited 5, 15 and 60 s between tries and did not hear that the PC returned. At 22 s the 20 s timer of the screen already had a try on its way; the late returns were near 12 and 26 s | `pc-arrival.ts`, `direct-backoff.ts`, `direct-channel.ts` | Passes: `agent-restart.spec.ts`, "told that the PC is back", two tests; `direct-channel-arrival.spec.ts` | Small |
-| 7 | After an update, Alt or a mouse button may stay pressed on the PC | The supervisor ends the program by force, and only the swap without downtime releases what it held. Rare: the swap waits for 60 s without use, 10 minutes at most | `composition/connection_startup.py`, `connection.py` | **Kept:** `test_update_continuity.py::test_the_next_program_lets_go_of_what_the_killed_one_held` | Small |
+| 7 (closed) | After an update, Alt or a mouse button could stay pressed on the PC | The supervisor ends the program by force. The next one now releases what the ended one noted that it held | `adapters/pc_windows.py`, `adapters/pc_held_record.py`, `composition/connection_startup.py`, `connection.py` | Passes: `test_update_continuity.py::test_the_next_program_lets_go_of_what_the_killed_one_held`, `test_update_held_keys.py` | Small |
 | 8 (closed) | A wrong reason after a new kind of refusal | An unknown 409 falls in the text of another one | `tv-errors.ts`, `pc-failure.ts`, `power-sheet.ts` | Passes: `tv-errors.spec.ts`, `pc-failure.spec.ts`, `tv-store.spec.ts` | Small |
 | 9 (closed) | "A TV não fez isso" while the new program takes over | `agent_starting` has no text. Only with the swap on | `tv-errors.ts`, `pc-failure.ts` | Passes: `tv-errors.spec.ts`, `pc-failure.spec.ts`, `livre-errors.spec.ts` | Small |
 | 10 (closed) | Turning the TV on does nothing and says nothing, with an old agent | The 202 without a result is ignored | `tv-store.ts` | Passes: `tv-store-power-on.spec.ts`, "an answer without a result says that the PC needs an update" | Small |
 | 11 (closed) | "Falhou" without the reason, for an old agent | `adb-rebind-unsupported`, `inputs-unsupported` and `tv-livre-unsupported` are unknown or blame the TV | `tv-adb-permission-failures.ts`, `tv-errors.ts`, `livre-errors.ts` | Passes: `tv-errors.spec.ts`, `livre-errors.spec.ts`, `tv-adb-permission-failures.spec.ts` | Small |
 | 12 (closed) | A command right after a deploy waited for the PC to change servers | Nothing started the swap of servers. The server that leaves now tells the PC on its shutdown and closes the old connection only after the PC is on the new one, or after 3 s (`SwapWaitSeconds`) | `AgentHub.Shutdown.cs`, `AgentConnections.Grace.cs`, `GetModuleInfo.cs` | Passes: `ServerSwapTests.cs`, "AShutdown_TellsTheAgentThatDeclaresTheSwap" | Done |
 | 13 (closed) | Nothing today; it avoids the next one | No check compares the contract with the previous release | `contracts/scripts` | Passes: `contracts/scripts/compat.test.mjs`, "is the newest one in a pull request, whatever VERSION says" | Small |
-| 14 | Unknown: the remote while the Android app updates | Never exercised | `androidTest`, in the emulator job | New: install the same app over itself with the remote open; the page and the TV come back | Medium |
+| 14 (closed) | The app opened the start page after its own update; now it returns to the remote. The pairing was never lost | Android ends the process and drops the saved state | `MainActivity.java`, `PageBeforeUpdate.java` | Passes: `run.sh` of `androidTest`, in the emulator job, and `MainActivityReopenTest.reopensThePageAfterAnUpdateOfTheApp` | Medium |
 
 ## What is not proven here
 

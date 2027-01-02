@@ -32,7 +32,7 @@ public sealed class PrelogonAccessEndTests(PostgresFixture postgres)
         await using var service = await FakePrelogonService.ConnectAsync(app, inUse);
         await service.SendStateAsync("ready");
         await TransportApp.WaitUntilAsync(() => AvailableAsync(app, guest.Login.AccessToken), "available");
-        var pending = await CredentialAsync(app);
+        var pending = await NextCredentialAsync(app);
 
         if (ending == "lock")
         {

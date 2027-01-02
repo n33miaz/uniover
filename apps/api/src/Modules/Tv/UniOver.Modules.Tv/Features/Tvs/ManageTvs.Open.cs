@@ -91,6 +91,47 @@ internal sealed partial class ManageTvsHandler
         return true;
     }
 
+    /// <summary>
+    /// The TV goes from a PC that does not reach it to one without a TV, which confirmed that it is on this one. It is parked and taken at
+    /// once, so it is never seen without a PC. False, with nothing written, when what was decided no longer holds.
+    /// </summary>
+    /// <param name="tvId">The TV.</param>
+    /// <param name="formerSlug">The PC that the TV still has to have.</param>
+    /// <param name="pc">The PC that takes it, and the id that the TV still has to have.</param>
+    /// <param name="ownerId">Who paired both PCs.</param>
+    /// <param name="isCurrent">Asked under the lock: no other switch of the PC began, and the former one still does not reach the TV.</param>
+    public async Task<bool> MoveToPcAsync(Guid tvId, string formerSlug, PcHandover pc, Guid ownerId, Func<bool> isCurrent)
+    {
+        await using var transaction = await db.Database.BeginTransactionAsync(CancellationToken.None);
+        // What was read before the lock would hide what another request wrote.
+        db.ChangeTracker.Clear();
+        await TvRowLock.LockAsync(db, tvId, CancellationToken.None);
+        var tv = await db.Tvs.SingleOrDefaultAsync(t => t.Id == tvId, CancellationToken.None);
+        if (tv is null || tv.AgentSlug != formerSlug || tv.NearbyId != pc.NearbyId || !isCurrent()
+            || await db.IsJoinedAsync(tvId, CancellationToken.None) || !await linked.CanMoveAsync(ownerId, tv, pc.AgentSlug, CancellationToken.None))
+        {
+            return false;
+        }
+
+        var now = time.GetUtcNow();
+        tv.Park(null, ownerId, now);
+        tv.TakePc(pc.AgentSlug, pc.NearbyId, ownerId, now);
+        await PublishAccessRemovedAsync(formerSlug, null, CancellationToken.None);
+        try
+        {
+            await db.SaveChangesAsync(CancellationToken.None);
+        }
+        catch (DbUpdateException ex) when (IsAgentTaken(ex))
+        {
+            db.ChangeTracker.Clear();
+            return false;
+        }
+
+        await transaction.CommitAsync(CancellationToken.None);
+        await watcher.SynchronizeBindingAsync(db, tv, resolver, watcher.Announce);
+        return true;
+    }
+
     /// <summary>After a switch, whatever its end: the PC gets the settings of the TV it has now, or the ones of a PC without a TV.</summary>
     public Task AlignAfterSwitchAsync(string agentSlug) => ReconcileCleanupAsync(agentSlug, CancellationToken.None);
 

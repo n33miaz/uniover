@@ -113,7 +113,8 @@ in `test_prelogon_end_to_end.py`.
 | 7 | Any desktop other than `Winlogon` | Refused | Helper (6) | `test_prelogon_helper.py` |
 | 8 | Another process, including the presence service, calls the helper | Refused before its request is read | Helper (6) | `test_prelogon_helper.py` |
 | 8 | Agent or presence token used on this channel, or this credential used on their routes | Refused | API (4) | `PrelogonChannelTests` |
-| 8 | Channel opened with a credential that another one replaced | Refused; the channel of the credential in use stays | API (4) | `PrelogonChannelTests` |
+| 8 | Agent token asking for a new credential while one is in use | Refused; the installed component keeps its channel | API (4) | `PrelogonChannelTests` |
+| 8 | Channel opened with a credential that a newer one replaced before it was used | Refused | API (4) | `PrelogonChannelTests` |
 | 11 | More messages on the channel than its limit | The channel closes | API (4) | `PrelogonChannelTests` |
 | 9 | Typed text in a log, audit line, error or API message | Never present | Contracts (3), API (5), network component (7) | `npm run validate`, `PrelogonApprovalTests`, `test_prelogon_service.py` |
 | 9 | Typed text kept on the phone | Never kept | Web (9) | `prelogon.page.spec.ts` |
@@ -146,8 +147,11 @@ An approval ends when it is revoked, when it expires, when its connection closes
   with a reserve of 20) before it reads the contents; the excess is dropped. A phone that stops reading its answers loses
   the connection when 128 KiB are waiting. The API also counts the messages of each channel before it reads them
   (`MessagesPerMinute`, 120 by default), and closes the channel of a component that goes over.
-- **A new credential:** it replaces the one in use only when a channel opens with it. A request that opens nothing leaves
-  the installed one valid.
+- **A new credential:** the agent token is readable by the programs of whoever uses the PC, and the component's file
+  only by administrators. So once a channel has opened with a credential, the API issues no other over it: the request
+  answers 409, and reinstalling, updating or turning the mode on keeps the stored one. One that never opened a channel is
+  replaced by the next request. The one in use ends when the access ends (account, permission or an invalid lock) or when
+  the owner removes the PC. A PC that lost its file, as after removing the component, is removed and paired again.
 - **Late work:** a request that ran out of time in the helper is cancelled. What is left of it in the queue neither types
   nor captures, and does not look at the pipe of its connection.
 - **The place of the connection:** only one phone is served at a time. The network component also asks the helper about

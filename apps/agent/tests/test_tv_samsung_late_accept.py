@@ -28,7 +28,7 @@ from uniover_agent.core.tv.session import TvSessionError
 from uniover_agent.ports import TvPermissionNeeded, TvUnreachable
 
 from .support import AGENT_ID
-from .test_tv_samsung import FakeSamsungClient, power_on
+from .support_tv_samsung import FakeSamsungClient, power_on
 
 HOST = "192.168.0.11"
 CONNECTED = '{"event": "ms.channel.connect", "data": {"token": "novo"}}'

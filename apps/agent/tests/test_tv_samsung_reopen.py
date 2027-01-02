@@ -23,7 +23,7 @@ from uniover_agent.core import EnvelopeFactory, EnvelopeGate, TvSessionManager
 from uniover_agent.core.tv.session import TV_PERMISSION_NEEDED, TV_UNREACHABLE, TvSessionError
 
 from .support import AGENT_ID
-from .test_tv_samsung import FakeSamsungClient
+from .support_tv_samsung import FakeSamsungClient
 
 HOST = "192.168.0.11"
 TOKEN = "token-guardado"

@@ -230,6 +230,15 @@ describe('periodRange', () => {
       expect(periodRange('6m', at, 'Asia/Tokyo').from).toBe(tokyo(2026, 2, 28, 1, 0));
     });
 
+    it('clamps to 29 February in a leap year: 31/08 in Tokyo goes back to 29/02', () => {
+      const at = tokyo(2028, 8, 31, 1, 0);
+
+      const { from } = periodRange('6m', at, 'Asia/Tokyo');
+
+      expect(dateKey(from!, 'Asia/Tokyo')).toBe('2028-02-29');
+      expect(from).toBe(tokyo(2028, 2, 29, 1, 0));
+    });
+
     it('keeps the local clock time across a daylight saving change (New York)', () => {
       // 15/12 ao meio-dia é horário de inverno (UTC-5); seis meses antes, 15/06 ao meio-dia, é de verão (UTC-4).
       const at = Date.UTC(2026, 11, 15, 17, 0);
