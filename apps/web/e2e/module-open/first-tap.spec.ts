@@ -54,8 +54,14 @@ test('after the first screen, the first tap on each module downloads no code bef
 
   for (const name of Object.keys(MODULES) as ModuleName[]) {
     const { card, content } = MODULES[name];
-    const before = code.asked.length;
     await showCard(page, name);
+    // The controls of a card come when it gets to the front, before any tap: they are not counted against the tap.
+    if (name !== 'settings') {
+      const front = page.locator(`article.card.current[data-module="${name}"]`);
+      await expect(front).toBeVisible();
+      await expect(front.locator('.controls:empty')).toHaveCount(0);
+    }
+    const before = code.asked.length;
     await page.locator(card).click();
     await expect(page.locator(content)).toBeVisible();
     // The tour of the module is a file of its own, asked for once the screen is there.
