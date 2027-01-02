@@ -486,6 +486,7 @@ async function handleTvs(
       link: tv.link,
       isOwner: tv.isOwner,
       appOnly: tv.appOnly,
+      away: tv.away,
       nickname: tv.nickname,
       // A API manda sempre os dois; sem o nome padrão, a tela lê a resposta como a de uma API antiga.
       standardName: tv.nickname === undefined ? undefined : tv.name,
