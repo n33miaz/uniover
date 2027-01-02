@@ -31,8 +31,10 @@ export const ownerOnlyGuard: CanMatchFn = async (route) => {
   const auth = inject(AuthService);
   const session = inject(SessionState);
   const router = inject(Router);
-  await auth.init();
+  await auth.admit();
   if (!session.isGuest()) return true;
+  // What a guest manages comes only with the account.
+  await auth.init();
   if (opensToPeopleManager(route) && session.manages('people')) return true;
   return router.createUrlTree([guestHome()]);
 };
@@ -48,7 +50,7 @@ export function moduleGuard(id: string): CanMatchFn {
     const auth = inject(AuthService);
     const session = inject(SessionState);
     const router = inject(Router);
-    await auth.init();
+    await auth.admit();
     if (canUseModule(session.role(), session.knownPermissions(), id)) return true;
     return router.createUrlTree([guestHome()]);
   };

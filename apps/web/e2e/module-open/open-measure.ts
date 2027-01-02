@@ -44,18 +44,40 @@ export async function mockModules(context: BrowserContext): Promise<void> {
 }
 
 /** The answer of the API and of the page takes this long (the requests the mocks answer never reach the network). */
-export async function delayApi(context: BrowserContext, ms: number): Promise<void> {
+export async function delayApi(context: BrowserContext, ms: () => number): Promise<void> {
   await context.route('**/api/**', async (route) => {
-    await new Promise((done) => setTimeout(done, ms));
-    await route.fallback();
+    await new Promise((done) => setTimeout(done, ms()));
+    // The page may be gone by now.
+    await route.fallback().catch(() => undefined);
   });
 }
 
 export async function preparePage(page: Page): Promise<void> {
   await installFakeEventSource(page);
   await page.addInitScript(() => {
-    const w = window as unknown as { __longTasks: { start: number; ms: number }[]; __down: number };
+    const w = window as unknown as {
+      __longTasks: { start: number; ms: number }[];
+      __shimmer: { start: number; end: number }[];
+      __down: number;
+    };
     w.__longTasks = [];
+    w.__shimmer = [];
+    const shapes = document.getElementsByClassName('ui-skeleton');
+    let since: number | null = null;
+    const watch = () => {
+      const now = performance.now();
+      const shines = [...shapes].some(
+        (shape) =>
+          !shape.closest('.leaving') &&
+          shape.getClientRects().length > 0 &&
+          getComputedStyle(shape).visibility !== 'hidden',
+      );
+      if (shines && since === null) w.__shimmer.push({ start: (since = now), end: now });
+      else if (since !== null) w.__shimmer[w.__shimmer.length - 1].end = now;
+      if (!shines) since = null;
+      requestAnimationFrame(watch);
+    };
+    requestAnimationFrame(watch);
     performance.setResourceTimingBufferSize(2000);
     new PerformanceObserver((list) => {
       for (const entry of list.getEntries())
@@ -68,12 +90,14 @@ export async function preparePage(page: Page): Promise<void> {
   });
 }
 
-/** The build served as the API serves it, compressed, with `pageDelayMs` before each page. */
-export async function serveBuild(pageDelayMs: number): Promise<{ url: string; server: Server }> {
+/** The build served as the API serves it, compressed, with `pageDelayMs()` before each page. */
+export async function serveBuild(
+  pageDelayMs: () => number,
+): Promise<{ url: string; server: Server }> {
   const root = process.env['MODULE_OPEN_DIST'] ?? join(process.cwd(), 'dist/web/browser');
   const inner = createAppServer({
     resolveRoot: () => root,
-    beforePage: () => new Promise<void>((done) => setTimeout(done, pageDelayMs)),
+    beforePage: () => new Promise<void>((done) => setTimeout(done, pageDelayMs())),
   });
   const zipped = new Map<string, Buffer>();
   const server = createServer((req, res) => {
@@ -107,6 +131,8 @@ export async function serveBuild(pageDelayMs: number): Promise<{ url: string; se
 export interface OpenSample {
   /** From the start (finger down, or the navigation) to the content on the screen, in milliseconds. */
   readonly content: number;
+  /** How long a waiting shape was on the screen, until the network was quiet. */
+  readonly shimmer: number;
   readonly lastRequest: number;
   readonly chunks: number;
   readonly chunkKb: number;
@@ -132,7 +158,9 @@ export async function sampleOpening(
       new Promise<number>((resolve) => {
         const look = () => {
           const shown = document.querySelector(target)?.getClientRects().length;
-          const waiting = document.querySelector('main .ui-skeleton, #boot-skeleton');
+          const waiting = document.querySelector(
+            'main .ui-skeleton, #boot-skeleton:not(.leaving), app-update-skeleton .bs-root:not(.leaving)',
+          );
           if (shown && !waiting) resolve(performance.now());
           else requestAnimationFrame(look);
         };
@@ -157,6 +185,7 @@ export async function sampleOpening(
     ({ shownAt, touch }) => {
       const w = window as unknown as {
         __longTasks: { start: number; ms: number }[];
+        __shimmer: { start: number; end: number }[];
         __down: number;
       };
       const start = touch ? w.__down : 0;
@@ -176,6 +205,10 @@ export async function sampleOpening(
       const beforeContent = (entry: PerformanceResourceTiming) => entry.startTime <= shownAt;
       return {
         content: shownAt - start,
+        shimmer: w.__shimmer.reduce(
+          (sum, { start: from, end }) => sum + Math.max(0, end - Math.max(from, start)),
+          0,
+        ),
         lastRequest: Math.max(0, ...all.map((entry) => entry.responseEnd - start)),
         chunks: js.filter(beforeContent).length,
         chunkKb: js.filter(beforeContent).reduce((sum, e) => sum + e.decodedBodySize, 0) / 1000,

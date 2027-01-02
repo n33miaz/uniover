@@ -220,6 +220,16 @@ export class SessionState {
   });
 
   /**
+   * The device knows enough of the last account to open its screens before the server answers: whose they are, its chosen
+   * name, its role and, for a guest, what it may use. Only to show: the API decides.
+   */
+  readonly remembered = computed(() => {
+    if (this._accountHint() === null || this._nameHint() === null) return false;
+    const role = this._roleHint();
+    return role === 'owner' || (role === 'guest' && this._permissionsHint() !== null);
+  });
+
+  /**
    * A conta a quem a sessão em memória pertence: a do `sub` do token (que já vale antes do `/me`) ou, sem `sub` legível, a
    * do `/me`. Muda quando o token ou a conta carregada mudam: é o gatilho para tentar de novo o que esperava por uma sessão
    * de conta conhecida.
@@ -346,7 +356,8 @@ export class SessionState {
     const permissions = user.permissions ?? null;
     this._permissionsHint.set(permissions);
     writePermissionsHint(permissions);
-    this.rememberName(user.displayName);
+    // A name not chosen yet is not kept: the next opening has to ask for it.
+    this.rememberName(user.displayNameConfirmed === false ? null : user.displayName);
     const accountId = isValidAccountId(user.id) ? user.id : null;
     if (accountId) this.rememberAccount(accountId);
     else this.forgetAccountHint();

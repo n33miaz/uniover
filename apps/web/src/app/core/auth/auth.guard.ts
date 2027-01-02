@@ -4,7 +4,8 @@ import { AuthService } from './auth.service';
 import { SignOutMark } from './sign-out-mark';
 
 /**
- * Protege as telas do app. Espera a primeira confirmação da sessão (limitada no tempo) e decide:
+ * Protege as telas do app. Espera a primeira confirmação da sessão (limitada no tempo; quem o aparelho já conhece não
+ * espera, ver `AuthService.admit`) e decide:
  * `anonymous` → tela de entrada (com `next` seguro); `pending` e `authenticated` → deixa passar. Sessão pendente
  * (sem rede, servidor dormindo) abre a casca com aviso e **não** manda para o login: o app serve offline.
  *
@@ -20,7 +21,7 @@ export const authGuard: CanMatchFn = async (_route, segments) => {
     ? router.serializeUrl(pending)
     : '/' + segments.map((segment) => segment.path).join('/');
 
-  await auth.init();
+  await auth.admit();
   if (auth.status() !== 'anonymous') return true;
   return auth.loginUrlTree(target);
 };
@@ -33,7 +34,7 @@ export const authGuard: CanMatchFn = async (_route, segments) => {
 export const visitorGuard: CanMatchFn = async () => {
   const auth = inject(AuthService);
   const signOut = inject(SignOutMark);
-  await auth.init();
+  await auth.admit();
   if (auth.status() !== 'anonymous') return false;
   return signOut.pending() ? auth.loginUrlTree('/') : true;
 };

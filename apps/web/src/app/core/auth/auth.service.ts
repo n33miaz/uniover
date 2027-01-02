@@ -126,6 +126,8 @@ export class AuthService {
   private lastFinishAt = Number.NEGATIVE_INFINITY;
   /** Muda ao encerrar a sessão: uma leitura que volta depois disso não pode devolver a conta que acabou de sair. */
   private sessionEpoch = 0;
+  /** The screens opened before the session was confirmed: if it is refused, they have to close. */
+  private openedEarly = false;
   private readonly channel: BroadcastChannel | null;
 
   constructor() {
@@ -186,6 +188,21 @@ export class AuthService {
   init(): Promise<void> {
     this.initPromise ??= this.runInit();
     return this.initPromise;
+  }
+
+  /**
+   * What a guard waits for. A device that knows who was here last opens at once, as `pending`, with what it keeps of that
+   * account: the confirmation goes on, every request waits for its token, and a refusal leads to the sign-in page. Anyone
+   * else waits for `init`.
+   */
+  admit(): Promise<void> {
+    const confirmed = this.init();
+    if (!this.session.remembered()) return confirmed;
+    if (this.session.status() === 'unknown') {
+      this.openedEarly = true;
+      this.session.setPending();
+    }
+    return Promise.resolve();
   }
 
   async login(email: string, password: string, factor?: string): Promise<void> {
@@ -474,9 +491,12 @@ export class AuthService {
     const timeout = new Promise<'timeout'>((resolve) => {
       timer = setTimeout(() => resolve('timeout'), this.config.initTimeoutMs);
     });
-    const winner = await Promise.race([this.sharedRenewal(), timeout]);
+    // The renewal of a remembered account does not wait for `/me`, and who waits here still counts on it.
+    const confirmed = this.sharedRenewal().then(() => this.account.settled());
+    const winner = await Promise.race([confirmed, timeout]);
     clearTimeout(timer);
-    if (winner === 'timeout' && this.session.status() === 'unknown') {
+    const status = this.session.status();
+    if (winner === 'timeout' && (status === 'unknown' || status === 'pending')) {
       this.session.setPending();
       this.timers.scheduleRetry();
     }
@@ -585,10 +605,12 @@ export class AuthService {
       this.session.setToken(tokens.accessToken, tokens.expiresIn);
       this.timers.scheduleRenewal(tokens.expiresIn);
       this.timers.stopPendingRetry();
-      // Toda renovação relê a conta. Sem usuário carregado a leitura é aqui mesmo (os guardas dependem dele); com
-      // usuário ela segue em segundo plano, para a renovação, que roda sob o bloqueio entre abas, não esperar por ela.
-      if (!this.session.user()) await this.account.load(tokens.accessToken);
-      else void this.refreshUser('renewal', tokens.accessToken);
+      // Toda renovação relê a conta. Sem usuário carregado nem lembrado a leitura é aqui mesmo (os guardas dependem dele);
+      // nos outros casos ela segue em segundo plano: os pedidos que esperam o token saem ao lado dela, e não depois.
+      if (!this.session.user()) {
+        const read = this.account.load(tokens.accessToken);
+        if (!this.session.remembered()) await read;
+      } else void this.refreshUser('renewal', tokens.accessToken);
       return 'renewed';
     } catch (error) {
       if (epoch !== this.sessionEpoch) return 'unauthenticated';
@@ -598,7 +620,7 @@ export class AuthService {
         if (current && current !== before) return 'renewed';
         this.endLocally();
         if (isGuestPaused(error)) this.session.markPaused();
-        if (wasKnown) this.redirectToLogin();
+        if (wasKnown || this.openedEarly) this.redirectToLogin();
         return 'unauthenticated';
       }
       // Rede, 404, 5xx, 429, 409 repetido: não dá para confirmar, mas nada se apaga.
