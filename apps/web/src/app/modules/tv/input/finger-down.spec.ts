@@ -9,9 +9,15 @@ describe('FingerDown', () => {
   let document: Document;
 
   beforeEach(() => {
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] });
+    vi.useFakeTimers({
+      toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'],
+    });
     TestBed.configureTestingModule({
-      providers: [UnsavedWork, FingerDown, { provide: DestroyRef, useValue: { onDestroy: vi.fn() } }],
+      providers: [
+        UnsavedWork,
+        FingerDown,
+        { provide: DestroyRef, useValue: { onDestroy: vi.fn() } },
+      ],
     });
     unsaved = TestBed.inject(UnsavedWork);
     document = TestBed.inject(DOCUMENT);
@@ -19,6 +25,7 @@ describe('FingerDown', () => {
 
   afterEach(() => {
     vi.useRealTimers();
+    vi.restoreAllMocks();
   });
 
   function createInstance(): FingerDown {
@@ -26,7 +33,7 @@ describe('FingerDown', () => {
   }
 
   it('initially does not report live unsaved work before begin()', () => {
-    const instance = createInstance();
+    createInstance();
     expect(unsaved.reasons()).not.toContain('live');
   });
 
