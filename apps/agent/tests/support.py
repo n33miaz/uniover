@@ -36,10 +36,13 @@ ANDROID_KEYS = [
     "tv.discovery.v1",
     "tv.select.v1",
     "tv.power.on.target.v1",
+    "tv.power.off.target.v1",
     "tv.target.v1",
 ]
 # These wait for an API that lists them in `features`; the one of the tests does not by default.
-UNLISTED_KEYS = frozenset({"tv.select.v1", "tv.power.on.target.v1", "tv.target.v1"})
+UNLISTED_KEYS = frozenset(
+    {"tv.select.v1", "tv.power.on.target.v1", "tv.power.off.target.v1", "tv.target.v1"}
+)
 TOKEN = "uo_dev_TOKEN-SECRETO-DE-TESTE"
 # `Invoke-Rollback` e `Invoke-PointerRollback` (tools/run-agent.ps1) registram isto após a gravação.
 SUPERVISOR_ROLLBACK_LOG = "voltei para a versao anterior"

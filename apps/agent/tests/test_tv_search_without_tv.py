@@ -21,7 +21,15 @@ from uniover_agent.composition import connection as connection_module
 from uniover_agent.composition.system import silence_noisy_loggers
 from uniover_agent.config import Settings, config_path
 
-from .support import AGENT_ID, ANDROID_KEYS, TOKEN, FakeApi, dump, envelope
+from .support import (
+    AGENT_ID,
+    ANDROID_KEYS,
+    TOKEN,
+    UNLISTED_KEYS,
+    FakeApi,
+    dump,
+    envelope,
+)
 from .support_handover_run import features_of
 from .support_pc_composition import run_until_rejected
 from .test_tv_composition import TV_HOST, pair_fake_tv
@@ -168,8 +176,8 @@ async def test_with_a_tv_the_hello_is_the_same_as_before(
         "agent.diagnostics.v1",
         "tv.remote",
         "tv.kind.android",
-        # This API does not list these two in `features`.
-        *[key for key in ANDROID_KEYS if key not in {"tv.power.on.target.v1", "tv.target.v1"}],
+        # This API does not list the targets in `features`.
+        *[key for key in ANDROID_KEYS if key == "tv.select.v1" or key not in UNLISTED_KEYS],
     ]
     assert received[0]["body"]["tv"] == {"kind": "android", "host": TV_HOST}
     assert scans == []
