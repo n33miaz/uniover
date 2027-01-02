@@ -232,6 +232,62 @@ def select_samsung_token(
     return None, False
 
 
+def _holds(secrets: SecretStore, tv_name: str, identity: tuple[str, ...]) -> bool:
+    """Is the slot of `tv_name` of this TV? A TV with a name of its own stays there when parked."""
+    owner = samsung_identity_of(secrets.get(samsung_owner_key(tv_name)))
+    return bool(owner) and owner[0] in identity
+
+
+def samsung_waits_accept(secrets: SecretStore, tv_name: str, identity: tuple[str, ...]) -> bool:
+    """Is the token `tv_name` holds for this TV marked as waiting for an accept?"""
+    slot = samsung_permission_slot(tv_name)
+    return bool(
+        _kept_mark(secrets, slot, identity)
+        or (_holds(secrets, tv_name, identity) and secrets.get(slot))
+    )
+
+
+def parked_samsung_token(
+    secrets: SecretStore, tv_name: str, identity: tuple[str, ...]
+) -> SavedToken | None:
+    """The token of a TV this PC is not driving now, only read: nothing moves in the vault.
+
+    `None` also when that TV waits for an accept: it would show its question again.
+    """
+    if samsung_waits_accept(secrets, tv_name, identity):
+        return None
+    own = _holds(secrets, tv_name, identity)
+    saved = _read(secrets, samsung_token_name(tv_name)) if own else None
+    if saved is not None and saved.certificate is not None:
+        return saved
+    return _kept_token(secrets, tv_name, identity) or saved
+
+
+def renew_parked_samsung_token(
+    secrets: SecretStore, tv_name: str, identity: tuple[str, ...], used: SavedToken, token: str
+) -> None:
+    """The TV gave another token for `used`: it takes its place wherever that TV's was, and is
+    kept under each of its names. A slot that holds another token stays as it is."""
+    new, slot = used._replace(token=token), samsung_token_name(tv_name)
+    if _read(secrets, slot) == used:
+        _write(secrets, slot, new)
+    for key in (samsung_kept_key(tv_name, name) for name in identity):
+        # Empty when `used` was kept under the spelling of an earlier version.
+        if _read(secrets, key) in {used, None}:
+            _write(secrets, key, new)
+
+
+def mark_parked_samsung(
+    secrets: SecretStore, tv_name: str, identity: tuple[str, ...], mark: PermissionMark
+) -> None:
+    """A TV this PC is not driving now did not take its token, which stays in the vault."""
+    slot = samsung_permission_slot(tv_name)
+    for key in identity:
+        secrets.set(_kept_mark_key(slot, key), mark.encode())
+    if _holds(secrets, tv_name, identity):
+        secrets.set(slot, mark.encode())
+
+
 def mark_samsung_permission(
     secrets: SecretStore,
     tv_name: str,

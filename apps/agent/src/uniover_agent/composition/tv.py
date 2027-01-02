@@ -224,7 +224,7 @@ def build_tv(  # noqa: PLR0913 - o relógio da chegada só com a faixa da TV à 
     if setup is not None:
         # First: it speaks of the TV driven now, and a request may name another one.
         attach_failure_cause(setup.handlers, settings)
-        attach_discovery(setup, settings, clock)
+        attach_discovery(setup, settings, clock, secrets)
         attach_tv_access(setup, settings, clock)
         if has_shared_light_file(installation_base()):
 

@@ -368,7 +368,7 @@ def tv_wake_handler(tv: TvControl) -> Handler:
     return handle
 
 
-_POWER_OFF_MESSAGES: Final = {
+POWER_OFF_MESSAGES: Final = {
     PowerOffResult.ALREADY_OFF: "a TV já estava desligada; nenhuma tecla foi enviada",
     PowerOffResult.UNCERTAIN: "não deu para confirmar o estado da TV; a tecla não foi repetida",
     PowerOffResult.OFFLINE: "a TV não respondeu ao controle; nenhuma tecla foi enviada",
@@ -388,7 +388,7 @@ def tv_power_off_handler(tv: TvControl) -> Handler:
         if result is PowerOffResult.OFF:
             return CommandResult(command.id, ResultStatus.OK)
         return CommandResult(
-            command.id, ResultStatus.FAILED, _POWER_OFF_MESSAGES[result], result.value
+            command.id, ResultStatus.FAILED, POWER_OFF_MESSAGES[result], result.value
         )
 
     return handle
