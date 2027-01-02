@@ -23,6 +23,7 @@ export interface MockTv {
   isOwner?: boolean;
   /** Registrada pelo app, sem computador; ausente vale que não. */
   appOnly?: boolean;
+  away?: boolean;
   /** O nome que alguém digitou; `null`: o nome é automático. */
   nickname?: string | null;
   /** Quem a compartilhou e o fim do acesso (`null` ou ausente: sem fim). */
