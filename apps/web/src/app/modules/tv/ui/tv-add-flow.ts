@@ -332,6 +332,7 @@ export class TvAddFlow implements OnInit {
       case 'unsupported':
         return 'quiet';
       case 'gone':
+      case 'standby':
         return 'off';
       default:
         return 'refused';

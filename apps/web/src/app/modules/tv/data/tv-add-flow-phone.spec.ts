@@ -657,5 +657,21 @@ describe('TvAddFlowState in the app', () => {
       expect(plugin.forget).not.toHaveBeenCalled();
       expect(phones.linked()).toEqual({ n1: 'casa' });
     });
+
+    it.each(['refused', 'refused_at_once', 'no_answer', 'unreachable', 'failed'])(
+      'keeps the TV saved before when a new acceptance ends with %s',
+      async (error) => {
+        await mount();
+        plugin.has('n1');
+        await phones.keep(tv, 'casa');
+        await toAllow();
+        plugin.pairing({ id: 'f1', phase: 'failed', error });
+        await settle();
+        flow.ngOnDestroy();
+        await settle();
+        expect(plugin.forget).not.toHaveBeenCalled();
+        expect(phones.linked()).toEqual({ n1: 'casa' });
+      },
+    );
   });
 });

@@ -1,4 +1,4 @@
-import { Injectable, OnDestroy, computed, inject, signal } from '@angular/core';
+import { Injectable, Injector, OnDestroy, computed, inject, signal } from '@angular/core';
 import { readNativeShell } from '../../../core/native/native-shell';
 import { isAndroid } from '../../../core/pwa/install-env';
 import { INSTALL_ENV } from '../../../core/pwa/install-hint.service';
@@ -6,6 +6,7 @@ import { SessionState } from '../../../core/session/session-state';
 import { WAIT_FOR_PAINT } from '../../../core/tv-permission/after-paint';
 import { TvPermissionService } from '../../../core/tv-permission/tv-permission.service';
 import { TvPromptLease } from '../../../core/tv-permission/tv-prompt-lease';
+import { ClientTelemetry } from '../../../core/telemetry/client-telemetry';
 import { TvAccess } from './tv-access';
 import { PhonePairing } from './transport/phone-pairing';
 import { PhoneTvAccount } from './transport/phone-tv-account';
@@ -13,8 +14,15 @@ import { PhoneTvs, familyKind, phoneTvId } from './transport/phone-tvs';
 import { TV_LINK_QUESTION } from './transport/tv-link-question';
 import type { UniOverTvRef } from '../../../core/native/native-plugins';
 import { AddFoundTv, AddPc, AddTvKind, PHONE_PC, TvAddApi } from './tv-add-api';
-import { AddFailure, addFailureText, createFailureOf } from './tv-add-failure';
+import {
+  AddFailure,
+  addFailureText,
+  createFailureOf,
+  isTvOff,
+  phoneAnswerFailure,
+} from './tv-add-failure';
 import { TvAddAccepted } from './tv-add-flow-accepted';
+import { wayByPhone } from './tv-add-flow-by-phone';
 import { finishWithCode } from './tv-add-flow-code';
 import { TvAddConnected } from './tv-add-flow-connected';
 import { TvAddCreations } from './tv-add-flow-creations';
@@ -84,6 +92,7 @@ export class TvAddFlowState implements OnDestroy {
   private readonly phones = inject(PhoneTvs);
   private readonly pairing = inject(PhonePairing);
   private readonly env = inject(INSTALL_ENV);
+  private readonly injector = inject(Injector);
 
   /** Whose pairings a late answer of the TV must not touch, even after a change of account. */
   private readonly account = this.session.accountId();
@@ -468,7 +477,7 @@ export class TvAddFlowState implements OnDestroy {
     }
     if (run !== this.run) return false;
     if (outcome !== 'done') {
-      this.fail(outcome === 'not_found' ? 'gone' : outcome);
+      await this.failOnPc(run, outcome === 'not_found' ? 'gone' : outcome);
       return false;
     }
     const now = { ...tv, controlled: true };
@@ -516,11 +525,13 @@ export class TvAddFlowState implements OnDestroy {
       this.tracked.set(true);
       this.phase.set('waiting');
       this.startTimer();
-      const accepted = await this.pairing.accepted(tv.id, this.allowSeconds * 1000);
+      const answer = await this.pairing.answer(tv.id, this.allowSeconds * 1000);
       if (run !== this.run) return;
       this.stopTimer();
-      if (accepted) await this.keepOnPhone(accepted);
-      else this.phase.set('expired');
+      const why = phoneAnswerFailure(answer.error);
+      if (answer.tv) await this.keepOnPhone(answer.tv);
+      else if (why) this.fail(why);
+      else this.expire();
     } catch (error) {
       if (run === this.run) this.failPhone(tv, error);
     }
@@ -570,8 +581,28 @@ export class TvAddFlowState implements OnDestroy {
       this.fail('timeout');
       return;
     }
-    const why = pairFailureOf(error);
+    const why = isTvOff(error) ? 'standby' : pairFailureOf(error);
     this.fail(why === 'forbidden' ? 'failed' : why);
+  }
+
+  /** The PC did not reach the TV: this phone asks it, when it does. The person chooses nothing. */
+  private async failOnPc(run: number, why: AddFailure): Promise<void> {
+    const wanted = this.tv();
+    this.phase.set('creating');
+    const way =
+      wanted &&
+      (await this.send(run, () =>
+        this.within(wayByPhone(this.api, this.pcs() ?? [], wanted, why)),
+      ).catch(() => null));
+    if (run !== this.run) return;
+    if (!way) {
+      this.fail(why);
+      return;
+    }
+    this.tell(why);
+    this.pc.set(way.pc);
+    this.tv.set(way.tv);
+    await this.accept();
   }
 
   /** Gives up the pairing of a TV: one that accepts anyway is forgotten. */
@@ -601,7 +632,8 @@ export class TvAddFlowState implements OnDestroy {
     if (run !== this.run) return;
     if (outcome !== 'asked' && outcome !== 'busy') {
       this.lease.drop();
-      this.fail(
+      await this.failOnPc(
+        run,
         outcome === 'unreachable' ||
           outcome === 'standby' ||
           outcome === 'unsupported' ||
@@ -622,7 +654,8 @@ export class TvAddFlowState implements OnDestroy {
     this.stopTimer();
     this.lease.drop();
     if (granted) this.step.set('done');
-    else this.phase.set(this.tracked() ? 'expired' : 'confirm');
+    else if (this.tracked()) this.expire();
+    else this.phase.set('confirm');
   }
 
   /** "Já apertei Permitir" quando a API não pode confirmar o aceite (`canConfirm`): passa ao fim e larga a espera. */
@@ -662,11 +695,15 @@ export class TvAddFlowState implements OnDestroy {
       if (error instanceof StepTimeout) {
         // O PC pode seguir esperando o código que nunca chegou: larga esse pareamento antes de pedir outro.
         if (!withCode) this.api.cancelPair(id).catch(() => undefined);
-        this.fail('timeout');
+        if (withCode) this.fail('timeout');
+        else await this.failOnPc(run, 'timeout');
         return;
       }
       const why = pairFailureOf(error);
-      this.fail(why === 'forbidden' ? 'failed' : why);
+      const failure = why === 'forbidden' ? 'failed' : why;
+      // With the code typed the PC reached the TV before.
+      if (withCode) this.fail(failure);
+      else await this.failOnPc(run, failure);
       return;
     } finally {
       // Uma vez largada (voltar, sair) não mexe em nada: o código da vez nova pode já estar sendo digitado.
@@ -747,7 +784,10 @@ export class TvAddFlowState implements OnDestroy {
   /** What the code screen says about a mistyped code. */
   readonly mistypedText = addFailureText('code').title;
 
-  readonly failureText = computed(() => addFailureText(this.failure()));
+  readonly failureText = computed(() => {
+    const tv = this.tv();
+    return addFailureText(this.failure(), tv ? this.tvName(tv) : undefined);
+  });
 
   /**
    * A PC the API refused: off the accept step, which shows the failure itself, it stops being chosen and the search goes
@@ -809,10 +849,25 @@ export class TvAddFlowState implements OnDestroy {
     this.lease.drop();
     this.code.set('');
     if (ADD_KIND_ACCEPT[this.tv()?.kind ?? 'samsung'] === 'code') this.fail('code');
-    else this.phase.set('expired');
+    else this.expire();
+  }
+
+  private expire(): void {
+    this.tell('expired');
+    this.phase.set('expired');
+  }
+
+  /** Only the code of the failure leaves the device: no TV, PC or account in it. */
+  private tell(why: AddFailure | 'expired'): void {
+    this.injector.get(ClientTelemetry).record({
+      kind: 'command-failure',
+      module: 'tv',
+      code: `tv_accept_${why.replace('-', '_')}`,
+    });
   }
 
   private fail(why: AddFailure): void {
+    this.tell(why);
     this.stopTimer();
     this.failure.set(why);
     this.phase.set('failed');

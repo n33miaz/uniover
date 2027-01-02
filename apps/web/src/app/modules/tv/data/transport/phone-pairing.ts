@@ -7,6 +7,11 @@ import { PhoneTvs } from './phone-tvs';
 export const SEARCH_TURN_MS = 12_000;
 export const SEARCH_RETRY_MS = 2_000;
 
+export interface PhoneAnswer {
+  readonly tv: UniOverTvRef | null;
+  readonly error: string | null;
+}
+
 export type PhonePairMethod = 'code' | 'allow' | 'none';
 
 declare module '../../../../core/native/native-plugins' {
@@ -74,8 +79,15 @@ export class PhonePairing {
 
   /** Waits for the TV to accept without a code; `null` when nobody accepted in `ms`. */
   async accepted(foundId: string, ms: number): Promise<UniOverTvRef | null> {
+    return (await this.answer(foundId, ms)).tv;
+  }
+
+  /** The same, with the code of the app when the TV did not accept; `null` when nothing was told in `ms`. */
+  async answer(foundId: string, ms: number): Promise<PhoneAnswer> {
     const event = this.ended.get(foundId) ?? (await this.nextEnd(foundId, ms));
-    return event?.phase === 'done' ? (event.tv ?? null) : null;
+    return event?.phase === 'done'
+      ? { tv: event.tv ?? null, error: null }
+      : { tv: null, error: event?.error ?? null };
   }
 
   /**

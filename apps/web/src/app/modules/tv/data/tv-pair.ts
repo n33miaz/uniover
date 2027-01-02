@@ -47,7 +47,7 @@ export function pairFailureOf(error: unknown): TvPairFailure {
   if (problem?.status === 429) return 'wait';
   if (problem?.kind === 'agent-offline' || problem?.kind === 'agent-timeout') return 'unreachable';
   const agentError = agentErrorOf(error);
-  if (agentError === 'tv_unreachable') return 'unreachable';
+  if (agentError === 'tv_unreachable' || agentError === 'tv_off') return 'unreachable';
   if (agentError !== null && CODE_FAILURES.has(agentError)) return 'code';
   return 'failed';
 }
