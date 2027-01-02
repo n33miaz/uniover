@@ -8,6 +8,7 @@ import { TvApi } from '../data/tv-api';
 import { TvStatus, TvStore, unsupportedKeyMessage } from '../data/tv-store';
 import { TvPcOpen } from '../data/tv-pc-open';
 import { TvSelection } from '../data/tv-selection';
+import { TvLivreApi } from '../livre/data/livre-api';
 import type { TvSummary } from '../data/tv-types';
 import { FakeTvStore, createFakeTvStore, makeTv } from '../tv-test-kit';
 import { TvHomeCard } from './tv-home-card';
@@ -17,6 +18,7 @@ const CONTROL = ['module:tv', 'tv:control', 'tv:power'];
 describe('TvHomeCard', () => {
   let store: FakeTvStore;
   const online = signal(true);
+  const sleep = vi.fn<() => Promise<void>>();
   /** Every name of the API that somebody called: none while the card is not in front. */
   let asked: string[];
   const api = () =>
@@ -67,6 +69,7 @@ describe('TvHomeCard', () => {
       providers: [
         { provide: TvStore, useValue: store },
         { provide: TvApi, useFactory: api },
+        { provide: TvLivreApi, useValue: { sleep } },
         { provide: HomeStatusPort, useValue: { status: home, loading: signal(false) } },
         { provide: ConnectivityService, useValue: { online, serverState: signal('ok') } },
         { provide: SlowCommandWatch, useValue: { isSlow: () => slow() } },
@@ -237,6 +240,83 @@ describe('TvHomeCard', () => {
   it('closes the power window when the card has no power control any more', async () => {
     const card = await openPower();
     store.status.set('tv-off');
+    await card.settled();
+    expect(card.el.querySelector('app-power-sheet')).toBeNull();
+  });
+
+  const option = (card: { el: HTMLElement }, name: 'now' | 'sleep') =>
+    card.el.querySelector<HTMLButtonElement>(`app-power-row[name="${name}"] button`)!;
+  const failure = {
+    kind: 'agent-offline' as const,
+    message: 'O computador da TV está sem conexão.',
+    retryAfterSeconds: null,
+    help: 'pc-off' as const,
+  };
+  const alertIn = (card: { el: HTMLElement }) =>
+    card.el.querySelector('app-power-sheet [role="alert"]')?.textContent?.trim();
+  const escape = (card: { el: HTMLElement }) =>
+    card.el
+      .querySelector('app-power-sheet dialog')!
+      .dispatchEvent(new Event('cancel', { cancelable: true }));
+
+  it('keeps the power window and its message when turning off fails and the control is gone', async () => {
+    let answer!: (value: typeof failure) => void;
+    store.powerOff.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+    const card = await openPower();
+    option(card, 'now').click();
+    await card.settled();
+    store.status.set('agent-off');
+    await card.settled();
+    expect(card.view()).toBe('silent');
+    expect(card.el.querySelector('app-power-sheet')).not.toBeNull();
+    answer(failure);
+    await card.settled();
+    expect(alertIn(card)).toBe(failure.message);
+    escape(card);
+    await vi.waitFor(async () => {
+      await card.settled();
+      expect(card.el.querySelector('app-power-sheet')).toBeNull();
+    });
+  });
+
+  it('keeps the power window and its message when the sleep mode fails and the control is gone', async () => {
+    let refuse!: (reason: unknown) => void;
+    sleep.mockReturnValueOnce(new Promise((_, reject) => (refuse = reject)));
+    const card = await openPower();
+    option(card, 'sleep').click();
+    await card.settled();
+    store.status.set('agent-off');
+    await card.settled();
+    refuse(new Error('offline'));
+    await card.settled();
+    expect(card.view()).toBe('silent');
+    expect(alertIn(card)).toBeTruthy();
+  });
+
+  it('a turn off that works while the control is gone closes the window by itself', async () => {
+    const errors = vi.spyOn(console, 'error');
+    let answer!: (value: null) => void;
+    store.powerOff.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+    const card = await openPower();
+    option(card, 'now').click();
+    await card.settled();
+    store.status.set('tv-off');
+    await card.settled();
+    answer(null);
+    await vi.waitFor(async () => {
+      await card.settled();
+      expect(card.el.querySelector('app-power-sheet')).toBeNull();
+    });
+    expect(errors).not.toHaveBeenCalled();
+    errors.mockRestore();
+  });
+
+  it('losing the permission closes the power window even with a request on its way', async () => {
+    store.powerOff.mockReturnValueOnce(new Promise(() => undefined));
+    const card = await openPower();
+    option(card, 'now').click();
+    await card.settled();
+    signIn('guest', ['module:tv']);
     await card.settled();
     expect(card.el.querySelector('app-power-sheet')).toBeNull();
   });
