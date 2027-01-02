@@ -8,6 +8,9 @@ import type { UniOverVacuumControl } from '../../core/native/native-plugins';
 import type { VacuumCommand } from './vacuum-types';
 
 export type VacuumRobot = components['schemas']['VacuumRobotResponse'];
+/** A delivery that one PC opened: it shows the code of this public key. */
+export type VacuumOffer = components['schemas']['VacuumDeliveryResponse'];
+type OwnPc = components['schemas']['OwnAgentSummary'];
 
 type Controls = readonly UniOverVacuumControl[];
 
@@ -15,6 +18,8 @@ const BASE = `${APP_CONFIG.apiBase}/v1/vacuum/robots`;
 const LIST_MS = 10_000;
 /** Above the 20 seconds that the API waits for the PC. */
 const PC_MS = 30_000;
+/** The key may wait for another request to the same PC before its own 20 seconds. */
+const KEY_MS = 45_000;
 
 const rejection = (code: string) => Object.assign(new Error(code), { code });
 
@@ -26,6 +31,8 @@ function refusalCode(error: unknown): string | null {
   if (problem.status === 404) return 'unknown_robot';
   if (problem.status === 403) return 'forbidden';
   if (problem.status === 429) return 'rate_limited';
+  // Without a code: the account has as many robots as it may.
+  if (problem.status === 409) return 'full';
   return problem.status >= 500 ? null : 'invalid';
 }
 
@@ -61,6 +68,50 @@ export class VacuumApi {
     );
     if (!controls) throw rejection('uncertain');
     return controls;
+  }
+
+  /** The PCs that the account paired; `forbidden` without the PC control. */
+  pcs(): Promise<readonly OwnPc[]> {
+    return this.ask(
+      this.http.get<OwnPc[]>(`${APP_CONFIG.apiBase}/v1/devices/agents/own`),
+      LIST_MS,
+      'no_server',
+    );
+  }
+
+  /** Puts a robot of this phone in the account; the known one when the hash repeats. */
+  add(name: string, hash: string): Promise<VacuumRobot> {
+    const body: components['schemas']['VacuumRobotRequest'] = { name, hash };
+    return this.ask(this.http.post<VacuumRobot>(BASE, body), LIST_MS, 'no_server');
+  }
+
+  /** The PC shows a code and waits for the key for 5 minutes. */
+  beginKey(id: string, agentId: string): Promise<VacuumOffer> {
+    const body: components['schemas']['VacuumCarrierRequest'] = { agentId };
+    return this.ask(
+      this.http.post<VacuumOffer>(`${this.url(id)}/carriers`, body),
+      PC_MS,
+      'no_server',
+    );
+  }
+
+  /** Never repeated: without an answer that says so, the PC may have the key. */
+  async putKey(id: string, agentId: string, transferId: string, sealed: string): Promise<void> {
+    const body: components['schemas']['VacuumKeyRequest'] = { transferId, sealed };
+    await this.ask(
+      this.http.put<void>(`${this.carrier(id, agentId)}/key`, body),
+      KEY_MS,
+      'uncertain',
+    );
+  }
+
+  /** The PC erases the key when it hears of it, now or when it is on again. */
+  async takeKey(id: string, agentId: string): Promise<void> {
+    await this.ask(this.http.delete<void>(this.carrier(id, agentId)), LIST_MS, 'no_server');
+  }
+
+  private carrier(id: string, agentId: string): string {
+    return `${this.url(id)}/carriers/${encodeURIComponent(agentId)}`;
   }
 
   private url(id: string): string {
