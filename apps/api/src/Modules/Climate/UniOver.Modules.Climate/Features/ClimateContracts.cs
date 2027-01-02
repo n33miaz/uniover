@@ -131,5 +131,6 @@ public sealed class ClimateConnectionRequest
 {
     public string? Token { get; init; }
 
+    /// <summary>The two letters of the country of the account. Without it the server finds the country by itself.</summary>
     public string? Country { get; init; }
 }

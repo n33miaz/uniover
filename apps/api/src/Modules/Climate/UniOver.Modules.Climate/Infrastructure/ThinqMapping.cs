@@ -72,7 +72,9 @@ internal static partial class ThinqMapping
     /// <param name="listing">A chamada era a lista de aparelhos: nela, 1309 é um token sem a permissão, e não excesso de chamadas.</param>
     public static ClimateStatus StatusOf(string? code, bool listing) => code switch
     {
-        "1309" when listing => ClimateStatus.TokenRefused,
+        // 1310 says that the address is of another region; 1304, that the terms were not accepted.
+        "1309" or "1310" when listing => ClimateStatus.TokenRefused,
+        "1304" when listing => ClimateStatus.TermsPending,
 
         // Token inválido, token inválido de novo, token desconhecido e país não atendido: só conectar de novo resolve.
         "1103" or "1218" or "1302" or "1307" => ClimateStatus.TokenRefused,

@@ -148,7 +148,7 @@ public sealed class ClimateAccessTests(PostgresFixture postgres)
         var bruno = await app.NewGuestAsync("Bruno", [Shopping], 62);
         await using var services = app.Services.CreateAsyncScope();
 
-        var result = await services.ServiceProvider.GetRequiredService<ClimateService>().ConnectAsync(bruno.UserId, Token, "BR", Ct);
+        var result = await services.ServiceProvider.GetRequiredService<ClimateService>().ConnectAsync(bruno.UserId, Token, ["BR"], Ct);
 
         result.Outcome.Should().Be(ClimateOutcome.NotFound);
         maker.Calls.Should().BeEmpty();
