@@ -38,6 +38,8 @@ describe('TvPageClaims', () => {
         openPairing: () => undefined,
         offersPc: signal(false),
         openPcAccess: () => undefined,
+        takesCode: signal(false),
+        openPcCode: () => undefined,
       }).claim(),
     );
 
@@ -76,6 +78,8 @@ describe('TvPageClaims', () => {
           openPairing: () => undefined,
           offersPc: signal(false),
           openPcAccess: () => undefined,
+          takesCode: signal(false),
+          openPcCode: () => undefined,
         }).claim(),
       );
     });

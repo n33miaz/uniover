@@ -1,6 +1,7 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { Injectable, computed, inject, linkedSignal, signal } from '@angular/core';
 import { SessionState } from '../../../core/session/session-state';
+import { ClientTelemetry } from '../../../core/telemetry/client-telemetry';
 import { phoneErrorCode } from './transport/phone-errors';
 import { PhoneTvs } from './transport/phone-tvs';
 import { type AddFoundTv, type AddPc, TvAddApi } from './tv-add-api';
@@ -42,7 +43,7 @@ const SWITCH: SwitchLimits = {
 /** `null`: the person left before the end, which needs no words. */
 type End = AccessEnd | null;
 
-const worked = (phase: AccessPhase | null) =>
+export const worked = (phase: AccessPhase | null) =>
   phase === 'put:ok' || phase === 'begin:already_allowed';
 
 const NO_NAMES: AccessNames = { pc: '', tv: '' };
@@ -57,6 +58,8 @@ class Delivery {
   readonly codeUntil = signal<number | null>(null);
   pc: AddPc | null = null;
   left = false;
+  /** Nobody asked for it yet: it moves no PC, and gives its turn to whoever asks. */
+  alone = false;
   reply: ((value: AddFoundTv | true | null) => void) | null = null;
   /** The TV a PC was taken from, until the delivery works or the PC is back on it. */
   former: string | null = null;
@@ -92,6 +95,7 @@ export class TvPhoneAccess {
   private readonly session = inject(SessionState);
   private readonly offer = inject(TvPcOffer);
   private readonly prefs = inject(TvPrefs);
+  private readonly telemetry = inject(ClientTelemetry);
 
   /** Another account, or nobody, starts with nothing on the screen. */
   private readonly shown = linkedSignal<string | null, Delivery | null>({
@@ -110,6 +114,16 @@ export class TvPhoneAccess {
   /** The PC has the permission. */
   readonly done = computed(() => worked(this.phase()));
 
+  private readonly started = signal<Delivery | null>(null);
+  /** A delivery that started by itself shows its code on this PC, and only the person is missing. */
+  readonly asksCode = computed(() => {
+    const one = this.started();
+    const pc = one?.pc;
+    return pc && one.account === this.session.accountId() && one.phase() === 'code'
+      ? { tv: one.tv, pc }
+      : null;
+  });
+
   /** The delivery of the last sheet, which may be of an account that already left. */
   private last: Delivery | null = null;
   /** The ones that run or wait for their turn. */
@@ -123,14 +137,37 @@ export class TvPhoneAccess {
     const under = [...this.running].find((one) => one.account === account && one.tv.id === tv.id);
     // One that waits for an answer would hold the turn of the next.
     if (this.last !== under) this.leave();
+    this.release(under);
     const delivery = under ?? new Delivery(account, tv);
     delivery.left = false;
+    delivery.alone = false;
     this.last = delivery;
     this.shown.set(delivery);
     if (under) return;
     // A name from the start, so the height of the sheet is already the one of the next steps.
     delivery.names.set({ pc: pcs[0]?.name ?? '', tv: '' });
     if (pcs.length === 1) this.give(pcs[0]);
+  }
+
+  /** Starts with no sheet and no tap, up to the code. `undefined`: another one is under way, and this one did not start. */
+  async startAlone(tv: TvSummary, pc: AddPc): Promise<End | undefined> {
+    if (this.running.size > 0) return undefined;
+    const delivery = new Delivery(this.session.accountId(), tv);
+    delivery.alone = true;
+    delivery.pc = pc;
+    delivery.names.set({ pc: pc.name, tv: '' });
+    delivery.phase.set('finding');
+    this.started.set(delivery);
+    return this.follow(delivery, 'choose', () => this.deliver(delivery, pc));
+  }
+
+  /** Gives up the ones that started by themselves, but for `except`. */
+  release(except?: Delivery): void {
+    for (const one of this.running) {
+      if (!one.alone || one === except) continue;
+      one.left = true;
+      one.answer(null);
+    }
   }
 
   /** "Tentar de Novo". */
@@ -143,6 +180,7 @@ export class TvPhoneAccess {
   give(pc: AddPc): void {
     const delivery = this.shown();
     if (!delivery || this.running.has(delivery)) return;
+    this.release();
     delivery.pc = pc;
     delivery.stuck.set(false);
     if (!delivery.former) delivery.names.set({ pc: pc.name, tv: '' });
@@ -172,7 +210,7 @@ export class TvPhoneAccess {
     delivery: Delivery,
     before: AccessPhase,
     run: () => Promise<End>,
-  ): Promise<void> {
+  ): Promise<End> {
     this.running.add(delivery);
     const turn = this.turn;
     let pass!: () => void;
@@ -184,12 +222,17 @@ export class TvPhoneAccess {
       // The PC may have the permission, and only the next begin tells: it stays where the answer will be true.
       else if (end !== 'put:unknown' || delivery.left) await this.putBack(delivery);
       delivery.phase.set(end ?? (before.includes(':') ? before : 'put:expired'));
-      if (delivery.account !== this.session.accountId()) return;
+      if (delivery.account !== this.session.accountId()) return end;
+      if (end && !worked(end)) {
+        const code = `tv_access:${end}`;
+        this.telemetry.record({ kind: 'command-failure', module: 'tv', code });
+      }
       if (worked(end)) {
         this.offer.settle(delivery.tv.id);
         void this.store.refreshTvs();
       }
       if (delivery.left) this.tell(delivery, end);
+      return end;
     } finally {
       this.running.delete(delivery);
       pass();
@@ -214,7 +257,7 @@ export class TvPhoneAccess {
     if (!this.current(delivery)) return null;
     const end = await this.once(delivery, pc);
     const elsewhere = end === 'begin:tv_not_selected' || end === 'put:tv_not_selected';
-    if (!elsewhere || delivery.former) return end;
+    if (!elsewhere || delivery.former || delivery.alone) return end;
     return (
       (await this.move(delivery, pc)) ?? (this.current(delivery) ? this.once(delivery, pc) : null)
     );

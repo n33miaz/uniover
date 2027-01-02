@@ -11,6 +11,8 @@ import {
   otherTvButtonName,
   otherTvDetail,
   pairingDetail,
+  pcCodeDetail,
+  pcCodeLabel,
   pcOfferDetail,
   pcOfferLabel,
   permissionOwnerDetail,
@@ -18,6 +20,7 @@ import {
   toastLabel,
 } from './data/tv-notice-texts';
 import { TvPcOffer } from './data/tv-pc-offer';
+import { TvPhoneAccess } from './data/tv-phone-access';
 import { TvPrefs } from './data/tv-prefs';
 import { TvRetry } from './data/tv-retry';
 import {
@@ -44,6 +47,9 @@ export interface TvPageView {
   /** The permission of the phone can go to a PC, and the person did not answer yet. */
   readonly offersPc: Signal<boolean>;
   readonly openPcAccess: () => void;
+  /** The remote is on the screen, and the code of a PC can be asked for. */
+  readonly takesCode: Signal<boolean>;
+  readonly openPcCode: () => void;
 }
 
 /**
@@ -62,6 +68,7 @@ export class TvPageClaims {
   private readonly tries = inject(TvRetry);
   private readonly board = inject(TvNoticeBoard);
   private readonly pcOffer = inject(TvPcOffer);
+  private readonly phoneAccess = inject(TvPhoneAccess);
   private readonly slowWatch = inject(SlowCommandWatch);
   private readonly sessionNotice = inject(SessionNoticeState);
 
@@ -259,8 +266,18 @@ export class TvPageClaims {
       if (notice?.kind !== 'error') return null;
       return { level: 'error', label: noticeLabel(toastLabel(notice.text)), detail: notice.text };
     });
-    // The calmest of all: it waits for any other, and only the person sends it away.
+    // The code lasts minutes, so it is asked for at once. The offer is the calmest of all, and only the person sends it away.
     this.board.claim('pc-offer', () => {
+      const code = this.page.takesCode() ? this.phoneAccess.asksCode() : null;
+      if (code) {
+        return {
+          level: 'action',
+          label: pcCodeLabel(),
+          detail: pcCodeDetail(code.pc.name),
+          button: { text: noticeButton('type'), run: () => this.page.openPcCode() },
+          dismiss: () => this.phoneAccess.release(),
+        };
+      }
       const tv = this.page.offersPc() ? this.pcOffer.tv() : null;
       return (
         tv && {

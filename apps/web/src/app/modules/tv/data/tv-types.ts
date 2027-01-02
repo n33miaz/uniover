@@ -103,6 +103,8 @@ export interface TvSummary {
   readonly appOnly?: boolean;
   /** It has a PC, which is on another TV now. Goes with `appOnly`. */
   readonly away?: boolean;
+  /** The TV did not accept its PC yet, or no longer does. */
+  readonly permissionNeeded?: boolean;
   /** Only for the owner: the TV of a PC that was proven to be this same one, which has no PC. */
   readonly sameAs?: string;
   /** `false`: somebody shared it with this account. Absent when the API does not say. */
@@ -221,6 +223,7 @@ export function parseTv(value: unknown): TvSummary | null {
     allowBackgroundAppClosing: dto['allowBackgroundAppClosing'] === true,
     ...(dto['appOnly'] === true && { appOnly: true }),
     ...(dto['away'] === true && { away: true }),
+    ...(dto['permissionNeeded'] === true && { permissionNeeded: true }),
     ...(typeof dto['sameAs'] === 'string' && { sameAs: dto['sameAs'] }),
     ...(typeof dto['isOwner'] === 'boolean' && { isOwner: dto['isOwner'] }),
     ...(typeof dto['until'] === 'string' && { until: dto['until'] }),
