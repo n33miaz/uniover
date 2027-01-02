@@ -1,4 +1,4 @@
-"""At most one automatic swap per `update_min_interval_seconds`, and the cases that never wait."""
+"""One automatic swap per `update_min_interval_seconds`, and the cases that never wait."""
 
 import json
 import logging
@@ -13,13 +13,18 @@ from uniover_agent.adapters import current_pointer as pointer
 from uniover_agent.adapters import self_update as module
 from uniover_agent.adapters.self_update import SelfUpdateError, apply_prepared
 from uniover_agent.adapters.update_basics import DRILL_ENV, UpdateResult
-from uniover_agent.adapters.update_status import FileUpdateStatus, record_result
+from uniover_agent.adapters.update_status import (
+    FileUpdateStatus,
+    record_result,
+    record_updating,
+)
+from uniover_agent.core.update_report import format_time
 
 from .support_self_update import patch_http
 from .test_self_update_staged import NEW, NEXT, OLD, Pc
 
 NOW = 1_800_000_000.0
-DAY = 86_400.0
+INTERVAL = 2 * 3600.0
 
 
 @pytest.fixture
@@ -52,9 +57,9 @@ def test_the_first_check_after_the_installation_does_not_wait(pc: Pc) -> None:
     assert pc.downloads == [NEW]
 
 
-def test_a_second_version_within_a_day_is_not_downloaded(pc: Pc) -> None:
+def test_a_second_version_within_the_interval_is_not_downloaded(pc: Pc) -> None:
     swap(pc, NEW)
-    for at in (0.0, 600.0, DAY - 1):
+    for at in (0.0, 600.0, INTERVAL - 1):
         result = check(pc, NEXT, at)
         assert (result.updated, result.latest) == (False, NEXT)
         assert "espera" in result.message
@@ -62,18 +67,18 @@ def test_a_second_version_within_a_day_is_not_downloaded(pc: Pc) -> None:
     assert pointer.read_prepared(pc.base) is None
 
 
-def test_after_a_day_the_next_version_enters(pc: Pc) -> None:
+def test_after_the_interval_the_next_version_enters(pc: Pc) -> None:
     swap(pc, NEW)
-    swap(pc, NEXT, DAY)
+    swap(pc, NEXT, INTERVAL)
     assert pc.downloads == [NEW, NEXT]
 
 
-def test_the_day_counts_from_the_swap_and_not_from_the_preparation(pc: Pc) -> None:
+def test_the_interval_counts_from_the_swap_and_not_from_the_preparation(pc: Pc) -> None:
     check(pc, NEW, 0)
     assert apply_prepared(pc.source, wall=lambda: NOW + 3600).updated
-    check(pc, NEXT, DAY)
+    check(pc, NEXT, INTERVAL)
     assert pc.downloads == [NEW]
-    check(pc, NEXT, DAY + 3600)
+    check(pc, NEXT, INTERVAL + 3600)
     assert pc.downloads == [NEW, NEXT]
 
 
@@ -88,13 +93,30 @@ def test_a_swap_made_by_the_supervisor_counts_too(pc: Pc) -> None:
     assert pc.downloads == [NEW]
 
 
-def test_the_waiting_version_is_shown_as_pending_and_not_as_a_failure(pc: Pc) -> None:
+def test_the_status_says_which_version_waits_and_until_when(pc: Pc) -> None:
     swap(pc, NEW)
     path = pc.base / "runtime" / "update-status.json"
     record_result(path, check(pc, NEXT, 600), datetime.fromtimestamp(NOW, UTC))
+    due = datetime.fromtimestamp(NOW + INTERVAL, UTC)
+    state = json.loads(path.read_text(encoding="utf-8"))
+    assert (state["outcome"], state["latestSha"]) == ("waiting", NEXT)
+    assert state["waitingUntil"] == format_time(due)
     status = FileUpdateStatus(path, pc.source).read()
-    # The site calls it pending because the newest version is not the installed one.
-    assert (status.outcome, status.installed_sha, status.latest_sha) == ("up_to_date", NEW, NEXT)
+    assert (status.outcome, status.installed_sha, status.latest_sha) == ("waiting", NEW, NEXT)
+    assert status.waiting_until == format_time(due)
+    assert status.reason is not None
+    assert f"{due.astimezone():%d/%m %H:%M}" in status.reason
+
+
+def test_the_due_time_leaves_the_status_with_the_wait(pc: Pc) -> None:
+    swap(pc, NEW)
+    path = pc.base / "runtime" / "update-status.json"
+    record_result(path, check(pc, NEXT, 600), datetime.fromtimestamp(NOW, UTC))
+    record_updating(path, datetime.fromtimestamp(NOW, UTC))
+    record_result(path, check(pc, NEW, 1200), datetime.fromtimestamp(NOW, UTC))
+    state = json.loads(path.read_text(encoding="utf-8"))
+    assert state["outcome"] == "up_to_date"
+    assert "waitingUntil" not in state
 
 
 def waiting_lines(caplog: pytest.LogCaptureFixture) -> list[str]:
@@ -109,7 +131,7 @@ def test_the_wait_is_logged_once_with_the_reason_and_the_due_time(
     # Every check is a new process, and the channel may move to another commit during the wait.
     for latest, at in ((NEXT, 600.0), (NEXT, 1200.0), (OLD, 1800.0)):
         check(pc, latest, at)
-    due = datetime.fromtimestamp(NOW + DAY).astimezone().isoformat(timespec="minutes")
+    due = datetime.fromtimestamp(NOW + INTERVAL).astimezone().isoformat(timespec="minutes")
     (line,) = waiting_lines(caplog)
     assert NEXT[:12] in line
     assert due in line
@@ -121,8 +143,8 @@ def test_the_wait_after_another_swap_is_logged_again(
     caplog.set_level(logging.INFO, logger=module.__name__)
     swap(pc, NEW)
     check(pc, NEXT, 600)
-    swap(pc, NEXT, DAY)
-    check(pc, OLD, DAY + 600)
+    swap(pc, NEXT, INTERVAL)
+    check(pc, OLD, INTERVAL + 600)
     assert len(waiting_lines(caplog)) == 2
 
 
@@ -136,7 +158,7 @@ def test_a_wait_that_cannot_be_noted_is_logged_and_does_not_fail_the_check(
         raise OSError("disk full")
 
     monkeypatch.setattr(pointer, "replace_text", full)
-    assert check(pc, NEXT, 600).outcome == "up_to_date"
+    assert check(pc, NEXT, 600).outcome == "waiting"
     assert len(waiting_lines(caplog)) == 1
 
 
@@ -190,7 +212,7 @@ def test_a_refused_configuration_keeps_the_default_interval(
 ) -> None:
     monkeypatch.setenv("UNIOVER_UPDATE_MIN_INTERVAL_SECONDS", "-1")
     swap(pc, NEW)
-    check(pc, NEXT, DAY - 1)
+    check(pc, NEXT, INTERVAL - 1)
     assert pc.downloads == [NEW]
 
 

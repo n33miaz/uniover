@@ -155,7 +155,7 @@ def test_a_swap_is_recent_only_for_the_version_in_use_within_the_interval(
     assert history.swapped_recently(source, NOW + elapsed) is recent
 
 
-@pytest.mark.parametrize(("value", "expected"), [("600", 600), ("-1", 86_400), ("often", 86_400)])
+@pytest.mark.parametrize(("value", "expected"), [("600", 600), ("-1", 7_200), ("often", 7_200)])
 def test_the_interval_is_the_configured_one_or_the_default_when_refused(
     monkeypatch: pytest.MonkeyPatch, value: str, expected: int
 ) -> None:

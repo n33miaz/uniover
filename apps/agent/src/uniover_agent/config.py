@@ -199,7 +199,7 @@ class Settings(BaseSettings):
     update_max_defer_seconds: int = Field(default=10 * 60, ge=0, le=7 * 24 * 3600)
     # Intervalo mínimo entre duas trocas automáticas de versão (0 desliga a espera). "Atualizar
     # Agora", uma atualização que falhou ou voltou e o commit de `update_now` não esperam.
-    update_min_interval_seconds: int = Field(default=24 * 3600, ge=0, le=7 * 24 * 3600)
+    update_min_interval_seconds: int = Field(default=2 * 3600, ge=0, le=7 * 24 * 3600)
     # Passagem sem queda na atualização: o supervisor sobe a versão nova ao lado da atual e a API
     # passa a conexão. DESLIGADA por padrão: sem ela a troca é a de reserva (versão preparada em
     # segundo plano, ponteiro e reinício). Ligada, o agente também declara `agent.handover.v1`. O

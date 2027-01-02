@@ -25,8 +25,18 @@ if TYPE_CHECKING:
 
 _log = logging.getLogger(__name__)
 
+# `waiting` stays on this PC (see `update_body`); the others are the ones of the contract.
 OUTCOMES: Final = frozenset(
-    {"not_checked", "updating", "updated", "up_to_date", "failed", "blocked", "rolled_back"}
+    {
+        "not_checked",
+        "updating",
+        "updated",
+        "up_to_date",
+        "waiting",
+        "failed",
+        "blocked",
+        "rolled_back",
+    }
 )
 REASON_LIMIT: Final = 200
 # Passou disto sem terminar: o processo morreu no meio, e isso conta como falha. Tem de passar do
@@ -139,23 +149,33 @@ def build_status(
         started = parse_time(raw.get("checkedAt"))
         if started is None or now - started > UPDATING_STALE_AFTER:
             clean_outcome, reason = "failed", STALE_REASON
+    latest = clean_sha(raw.get("latestSha"))
+    if clean_outcome == "waiting" and latest is not None and latest == clean_sha(installed_sha):
+        # The version that waited got in and no check ran since.
+        clean_outcome, reason = "up_to_date", None
     return UpdateStatus(
         outcome=clean_outcome,
         installed_sha=clean_sha(installed_sha),
         installed_at=_time(installed_at),
-        latest_sha=clean_sha(raw.get("latestSha")),
+        latest_sha=latest,
         checked_at=checked_at,
         next_check_at=_time(raw.get("nextCheckAt")),
         reason=reason,
         blocked_sha=clean_sha(raw.get("blockedSha")),
         previous_sha=clean_sha(previous_sha),
         rolled_back=raw.get("rolledBack") is True,
+        waiting_until=_time(raw.get("waitingUntil")) if clean_outcome == "waiting" else None,
     )
 
 
 def update_body(status: UpdateStatus) -> dict[str, Any]:
-    """O objeto `update` do `hello` e o corpo de `agent.update.status.v1` (só o que existe)."""
-    body: dict[str, Any] = {"outcome": status.outcome}
+    """O objeto `update` do `hello` e o corpo de `agent.update.status.v1` (só o que existe).
+
+    The API refuses an outcome or a field it does not know, and then the PC never connects. So a
+    wait goes as `up_to_date` with another `latestSha`, which every version of the API shows as a
+    pending update, and the due time goes in `reason`."""
+    outcome = "up_to_date" if status.outcome == "waiting" else status.outcome
+    body: dict[str, Any] = {"outcome": outcome}
     optional = {
         "installedSha": status.installed_sha,
         "installedAt": status.installed_at,

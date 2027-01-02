@@ -4,6 +4,8 @@ from pathlib import Path
 
 import pytest
 
+from uniover_agent.adapters.installation import installation_base
+from uniover_agent.adapters.maintenance_signals import RuntimeFlagSignals
 from uniover_agent.adapters.update_basics import UpdateResult
 from uniover_agent.composition import maintenance as maintenance_module
 from uniover_agent.composition.system import EXIT_OK
@@ -60,3 +62,43 @@ def test_the_command_prepares_the_new_version_and_only_applies_it_when_asked(
     assert "TV" in capsys.readouterr().out
     # O dia a dia só prepara (com o agente servindo); a troca é outro pedido.
     assert calls == ["preparar staged=True", "trocar forcar=True"]
+
+
+@pytest.mark.parametrize(
+    ("supervised", "updated", "asked"),
+    [(False, True, True), (True, True, False), (False, False, False)],
+)
+def test_a_version_applied_by_hand_asks_the_supervisor_for_the_restart(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    supervised: bool,
+    updated: bool,
+    asked: bool,
+) -> None:
+    # The supervisor restarts the agent itself after its own `--apply`.
+    monkeypatch.setenv("UNIOVER_SUPERVISED", "1" if supervised else "0")
+    monkeypatch.setattr(
+        maintenance_module,
+        "apply_prepared",
+        lambda source, **kwargs: UpdateResult(updated, "resultado", "updated" if updated else None),
+    )
+    assert main(["self-update", "--apply"]) == EXIT_OK
+    assert (installation_base() / "runtime" / "restart-now").exists() is asked
+    assert ("reinicia" in capsys.readouterr().out) is asked
+
+
+def test_a_restart_that_cannot_be_asked_is_said_and_keeps_the_new_version(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def full(self: RuntimeFlagSignals) -> None:
+        raise OSError("disk full")
+
+    monkeypatch.delenv("UNIOVER_SUPERVISED", raising=False)
+    monkeypatch.setattr(RuntimeFlagSignals, "request_restart", full)
+    monkeypatch.setattr(
+        maintenance_module,
+        "apply_prepared",
+        lambda source, **kwargs: UpdateResult(True, "agente atualizado", "updated"),
+    )
+    assert main(["self-update", "--apply"]) == EXIT_OK
+    assert "uniover-agent restart" in capsys.readouterr().out

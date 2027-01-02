@@ -254,12 +254,12 @@ def test_the_file_turns_the_samsung_certificate_check_off(
     assert not samsung_cert_check(Settings())
 
 
-def test_automatic_updates_swap_at_most_once_a_day_by_default(
+def test_automatic_updates_wait_two_hours_after_a_swap_by_default(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     name = "UNIOVER_UPDATE_MIN_INTERVAL_SECONDS"
     monkeypatch.delenv(name, raising=False)
-    assert Settings().update_min_interval_seconds == 86_400
+    assert Settings().update_min_interval_seconds == 7_200
     monkeypatch.setenv(name, "0")
     assert Settings().update_min_interval_seconds == 0
     monkeypatch.setenv(name, "-1")
