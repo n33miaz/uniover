@@ -941,6 +941,10 @@ async def _serve(  # noqa: PLR0912, PLR0913, PLR0915 - composição
         tv_link_lost()
         vacuum.connection_lost()
 
+    def link_fell() -> None:
+        vacuum.connection_fell()
+        events.on_disconnected()
+
     events = ConnectionEvents(
         features=features,
         loop_lag_gate=loop_lag_gate,
@@ -998,7 +1002,7 @@ async def _serve(  # noqa: PLR0912, PLR0913, PLR0915 - composição
             vacuum=vacuum.capabilities,
         ),
         on_connected=events.on_connected,
-        on_disconnected=events.on_disconnected,
+        on_disconnected=link_fell,
         on_replaced=events.link_lost,
         os_description=describe_os(),
         pc_mouse=pc.mouse_settings if pc is not None else None,

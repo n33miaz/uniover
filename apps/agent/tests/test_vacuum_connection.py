@@ -19,7 +19,7 @@ from uniover_agent.core.vacuum_keys import LIST_NAME, VacuumVault
 from uniover_agent.ports.vacuum import VacuumRobot
 
 from .support import AGENT_ID, TOKEN, FakeApi, dump, envelope
-from .support_handover_run import features_of, next_frame, pc_input_patch
+from .support_handover_run import features_of, next_frame, pc_input_patch, wait_until
 from .support_pc_composition import FakeInput
 from .support_tv_access import FakeWindow
 from .support_vacuum_keys import CONTENT, FIRST, ROBOT, BrokenStore, FakeVacuum, seal
@@ -160,6 +160,30 @@ async def test_a_lost_connection_ends_the_open_delivery(home: Home) -> None:
 
     await run_with(home, script)
     assert codes == ["ok", "busy", "ok"]
+
+
+async def test_a_key_proved_after_the_connection_fell_is_not_kept(home: Home) -> None:
+    fell = asyncio.Event()
+    kept: list[set[str]] = []
+    home.vacuum.during = fell.wait
+
+    async def script(connection: ServerConnection) -> None:
+        api = Api(connection)
+        await api.hello()
+        if not home.vacuum.read_robots:
+            giving = asyncio.create_task(api.give_key())
+            await wait_until(lambda: bool(home.vacuum.read_robots))
+            giving.cancel()
+            await connection.close(4411, "server-restart")
+            return
+        fell.set()
+        # The list of the API still has the robot: it would not erase the key.
+        await api.ask("vacuum.keep.v1", robotIds=[ROBOT])
+        kept.append(home.kept())
+        await connection.close(4403, "revoked")
+
+    await run_with(home, script)
+    assert kept == [set()]
 
 
 @pytest.mark.parametrize(

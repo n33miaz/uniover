@@ -34,6 +34,7 @@ class VacuumSetup:
     handlers: Mapping[str, Handler] = field(default_factory=dict[str, Handler])
     capabilities: tuple[str, ...] = ()
     connection_lost: Callable[[], None] = lambda: None
+    connection_fell: Callable[[], None] = lambda: None
     aclose: Callable[[], Awaitable[None]] = _nothing_to_close
 
     def known_secrets(self) -> list[str]:
@@ -68,7 +69,12 @@ def build_vacuum(  # noqa: PLR0913, PLR0917 - what the robot talks to
         clock.monotonic,
     )
     return VacuumSetup(
-        vault, keys.handlers(), (VACUUM_CAPABILITY,), keys.connection_lost, window.aclose
+        vault,
+        keys.handlers(),
+        (VACUUM_CAPABILITY,),
+        keys.connection_lost,
+        keys.connection_fell,
+        window.aclose,
     )
 
 
