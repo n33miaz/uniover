@@ -159,6 +159,7 @@ from uniover_agent.core.tv.inputs import (
 )
 from uniover_agent.core.tv.memory import TvMemories, TvMemory
 from uniover_agent.core.tv.pairing import PAIR_CAPABILITY, TvPairing
+from uniover_agent.core.tv.permission import PermissionMark
 from uniover_agent.core.tv.prompt_lease import (
     PromptGuard,
     PromptLeases,
@@ -235,6 +236,18 @@ def build_tv(  # noqa: PLR0913 - o relógio da chegada só com a faixa da TV à 
 
 
 # The commands of the remote. Pairing and permission answer with a closed list of their own codes.
+# What a person does on a Samsung TV: the only commands that may try it again after a mark.
+SAMSUNG_PERSON_COMMANDS = frozenset(
+    {
+        "tv.key.v1",
+        "tv.key.v2",
+        "tv.key.v3",
+        "tv.app.launch.v1",
+        "tv.apps.refresh.v1",
+        "tv.text.v1",
+        "tv.input.select.v1",
+    }
+)
 _REMOTE_COMMANDS = frozenset(
     {
         "tv.key.v1",
@@ -459,16 +472,20 @@ def build_samsung_tv(  # noqa: PLR0913, PLR0915, PLR0917 - idem `build_tv`
     if not samsung_token_usable(settings, secrets, settings.tv_name, host):
         # Nothing says which TV the token belongs to: it stays in the vault and is not sent.
         access.token, access.mine = None, False
+
     # Sem token ou com a marca de permissão: a TV precisa do aceite de alguém. A sessão é montada
     # do mesmo jeito (para o app poder pedi-lo), mas nenhuma conexão é tentada antes do pedido.
-    marked = secrets.get(samsung_permission_key(settings.tv_name)) is not None
-    access.needed = access.token is None or marked
+    def own_mark() -> PermissionMark | None:
+        return PermissionMark.decode(secrets.get(samsung_permission_key(settings.tv_name)))
+
+    access.mark = own_mark()
+    access.needed = access.token is None or access.mark is not None
     own_token, own_mine = access.token, access.mine
     phone = SamsungPhone(secrets, host, known, access)
     # The PC's own permission first. The phone's is only for a PC without one that works.
     lent = phone.choose() if access.needed else None
     if lent is not None:
-        access.token, access.mine, access.needed = lent.token, False, False
+        access.token, access.mine, access.needed = lent.token, False, access.mark is not None
     elif access.token is None:
         _log.warning(
             "TV Samsung configurada, mas ainda sem permissão. "
@@ -550,6 +567,9 @@ def build_samsung_tv(  # noqa: PLR0913, PLR0915, PLR0917 - idem `build_tv`
         guard=guard,
         pin=pin,
         monotonic=clock.monotonic,
+        now=lambda: clock.now().timestamp(),
+        permission_rest_seconds=settings.tv_permission_rest_seconds,
+        permission_refusals_needed=settings.tv_permission_refusals_needed,
     )
     if lent is not None:
         remote.lend(lent.name, SamsungPin(lent.certificate))
@@ -559,6 +579,10 @@ def build_samsung_tv(  # noqa: PLR0913, PLR0915, PLR0917 - idem `build_tv`
         remote.use_own(own_token, client_name, pin)
         if inputs is not None:
             inputs.use(client_name, pin)
+        try:
+            access.mark = own_mark()
+        except Exception as exc:
+            _log.warning("não li a marca da TV Samsung (%s)", type(exc).__name__)
 
     def use_phone(given: PhonePermission) -> None:
         access.mine = False
@@ -569,11 +593,13 @@ def build_samsung_tv(  # noqa: PLR0913, PLR0915, PLR0917 - idem `build_tv`
 
     def remember_permission(needed: bool) -> None:
         if phone.in_use:
-            if needed:
+            if needed and access.reason == "refused":
                 phone.refused()
+            else:
+                phone.marked(access.mark)
             return
         ids = samsung_identity_of(known.hint, known.mac)
-        mark_samsung_permission(secrets, settings.tv_name, ids, needed)
+        mark_samsung_permission(secrets, settings.tv_name, ids, needed, access.mark)
 
     remote.on_permission(remember_permission)
 
@@ -721,6 +747,12 @@ def build_samsung_tv(  # noqa: PLR0913, PLR0915, PLR0917 - idem `build_tv`
             pin=SamsungPin(lent.certificate) if lent else pin,
         )
         setup.handlers |= input_handlers(manager, inputs, transport, envelopes)
+    # Only these may try a marked TV again: `tv.wake.v1` repeats by itself while the app is open,
+    # and turning the TV off may come from a schedule.
+    for name in SAMSUNG_PERSON_COMMANDS & setup.handlers.keys():
+        setup.handlers[name] = user_initiated(
+            setup.handlers[name], when=lambda command: command.body.get("key") != "POWER"
+        )
     return setup
 
 

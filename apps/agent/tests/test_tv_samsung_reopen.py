@@ -1,4 +1,5 @@
-"""A Samsung TV that does not finish opening opens once: standby is not asked, the rest is marked.
+"""What the agent does by itself after an opening that failed: one on the return from standby, and
+none on a marked TV. What a person's command does is in `test_tv_samsung_refusals.py`.
 
 No test opens the real Windows vault, the network or a TV.
 """
@@ -117,7 +118,7 @@ async def test_an_opening_cut_by_standby_is_not_marked_and_repeats_once_on_retur
 
 
 @pytest.mark.parametrize("power", [True, None])
-async def test_one_unfinished_opening_marks_at_once_and_is_never_repeated(
+async def test_one_unfinished_opening_is_marked_and_never_repeated_by_itself(
     power: bool | None,
 ) -> None:
     rig = Rig(ScriptedTv(OPENS, WAITING, OPENS, power=power))
@@ -126,7 +127,7 @@ async def test_one_unfinished_opening_marks_at_once_and_is_never_repeated(
     assert rig.driver.permission_needed
     assert rig.changes == [True]
     assert rig.events[0][0] == "tv.permission_marked"
-    assert "tentativas" not in rig.events[0][2]
+    assert rig.events[0][2].startswith("motivo timeout; recusas 0;")
     for _ in range(3):
         rig.tv.clock.advance(7200)
         rig.session.note_probe("standby")
@@ -136,17 +137,17 @@ async def test_one_unfinished_opening_marks_at_once_and_is_never_repeated(
     assert len(rig.tv.opened_at) == 2  # the hibernation reopening plus the single unfinished one
 
 
-async def test_denying_on_the_screen_marks_at_once() -> None:
+async def test_denying_on_the_screen_counts_one_refusal() -> None:
     rig = Rig(ScriptedTv(OPENS, refused))
     await rig.hibernate()
     assert await rig.wake() == TV_PERMISSION_NEEDED
     assert rig.changes == [True]
-    assert rig.events[0][2].startswith("motivo refused;")
+    assert rig.events[0][2].startswith("motivo refused; recusas 1;")
     assert HOST not in str(rig.events)
     assert TOKEN not in str(rig.events)
 
 
-async def test_a_marked_tv_is_not_checked_when_it_comes_back_on() -> None:
+async def test_a_rested_mark_is_not_checked_when_the_tv_comes_back_on() -> None:
     rig = Rig(ScriptedTv(OPENS, refused, OPENS))
     await rig.hibernate()
     await rig.wake()
@@ -158,7 +159,9 @@ async def test_a_marked_tv_is_not_checked_when_it_comes_back_on() -> None:
     assert rig.driver.permission_needed
 
 
-async def test_a_saved_mark_is_not_checked_after_a_restart(monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_a_saved_mark_is_not_checked_by_itself_after_a_restart(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     tv = ScriptedTv(OPENS)
     real = SamsungTvDriver
 

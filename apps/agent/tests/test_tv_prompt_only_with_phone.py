@@ -222,7 +222,7 @@ async def test_a_forgotten_token_gives_at_most_one_opening(
     store = stored(marked=False)
     setup = build(monkeypatch, tv, store)
     assert await wake(setup) == TV_PERMISSION_NEEDED
-    assert store.get(samsung_permission_key("sala")) == "needed"
+    assert store.get(samsung_permission_key("sala")) is not None
     for _ in range(4):
         await wake(setup)
         setup.manager.note_probe("standby")
@@ -249,7 +249,7 @@ async def test_a_cancelled_opening_after_the_handshake_is_marked_and_not_repeate
     assert await asyncio.to_thread(tv.started.wait, 5)
     task.cancel()
     await asyncio.gather(task, return_exceptions=True)
-    assert store.get(samsung_permission_key("sala")) == "needed"
+    assert store.get(samsung_permission_key("sala")) is not None
     await stop(setup)
     again = build(monkeypatch, tv, store)
     await wake(again)
@@ -301,7 +301,7 @@ async def test_a_second_cancelled_opening_without_a_new_good_one_is_marked(
     await cancel_after_handshake(tv, drivers[0])
     assert store.get(samsung_permission_key("sala")) is None
     await cancel_after_handshake(tv, drivers[0])
-    assert store.get(samsung_permission_key("sala")) == "needed"
+    assert store.get(samsung_permission_key("sala")) is not None
     assert tv.prompts == 2
     await wake(setup)
     assert tv.prompts == 2
@@ -356,7 +356,7 @@ async def test_a_request_without_a_lease_is_refused_and_the_tv_is_untouched(
     assert result.status is ResultStatus.REJECTED
     assert result.code == "permission_screen_required"
     assert (tv.opens, tv.prompts, len(tv.clients)) == (0, 0, 0)
-    assert store.get(samsung_permission_key("sala")) == "needed"
+    assert store.get(samsung_permission_key("sala")) is not None
     await stop(setup)
 
 
@@ -380,7 +380,7 @@ async def test_the_end_of_the_lease_closes_the_pending_connection(
         setup.leases.expire()
     await asyncio.sleep(0.2)
     assert client.gone.is_set()
-    assert store.get(samsung_permission_key("sala")) == "needed"
+    assert store.get(samsung_permission_key("sala")) is not None
     assert tv.prompts == 1
     await stop(setup)
 

@@ -166,6 +166,10 @@ class Settings(BaseSettings):
     tv_locator_slow_search_seconds: float = Field(default=1800.0, ge=60, le=86400)
     tv_certificate_refusals_needed: int = Field(default=3, ge=1, le=10)
     tv_certificate_refusal_gap_seconds: float = Field(default=30.0, ge=0, le=600)
+    # Samsung: a marked TV rests this long before a person's command tries it once, and after this
+    # many refusals of the TV itself only a request on the phone opens it.
+    tv_permission_rest_seconds: float = Field(default=1800.0, ge=60, le=86400)
+    tv_permission_refusals_needed: int = Field(default=2, ge=1, le=10)
     # ADB: caminho do `adb` (padrão: procura no PATH e no Android SDK), porta e tempo por comando.
     adb_path: str | None = None
     tv_adb_port: int = Field(default=5555, ge=1, le=65535)

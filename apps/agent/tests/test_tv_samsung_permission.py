@@ -555,7 +555,7 @@ async def test_a_marked_vault_starts_the_driver_blocked_and_persists_changes(
     driver._set_permission_needed(False)
     assert store.get(samsung_permission_key("sala")) is None
     driver._set_permission_needed(True)
-    assert store.get(samsung_permission_key("sala")) == "needed"
+    assert store.get(samsung_permission_key("sala")) is not None
 
 
 def test_the_driver_is_built_with_the_stable_name(monkeypatch: pytest.MonkeyPatch) -> None:
