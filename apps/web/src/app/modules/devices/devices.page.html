@@ -183,6 +183,19 @@
                       {{ warning.text }}
                     </p>
                   }
+                  @if (updateReady(agent)) {
+                    @if (version(agent); as text) {
+                      <span class="meta version">{{ text }}</span>
+                    }
+                    @if (maintaining()?.id !== agent.id) {
+                      <div class="actions">
+                        <ng-container
+                          [ngTemplateOutlet]="updateButton"
+                          [ngTemplateOutletContext]="{ $implicit: agent }"
+                        />
+                      </div>
+                    }
+                  }
                 </div>
                 @if (agent.revoked) {
                   <details class="about">
@@ -300,16 +313,12 @@
                           >
                             Ver Registro
                           </button>
-                          <button
-                            type="button"
-                            class="update-now secondary ui-btn"
-                            [disabled]="!online() || !agent.connected"
-                            [attr.aria-label]="updateLabel(agent)"
-                            (click)="askMaintenance(agent, 'update')"
-                            i18n="@@devices.update-now"
-                          >
-                            Atualizar Agora
-                          </button>
+                          @if (!updateReady(agent)) {
+                            <ng-container
+                              [ngTemplateOutlet]="updateButton"
+                              [ngTemplateOutletContext]="{ $implicit: agent }"
+                            />
+                          }
                         </div>
                         <div
                           class="danger-zone"
@@ -495,6 +504,19 @@
       <app-agent-update-status [agent]="agent" />
     }
   </div>
+</ng-template>
+
+<ng-template #updateButton let-agent>
+  <button
+    type="button"
+    class="update-now secondary ui-btn"
+    [disabled]="!online() || !agent.connected"
+    [attr.aria-label]="updateLabel(agent)"
+    (click)="askMaintenance(agent, 'update')"
+    i18n="@@devices.update-now"
+  >
+    Atualizar Agora
+  </button>
 </ng-template>
 
 <ng-template #unlockNotice>

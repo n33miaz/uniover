@@ -40,8 +40,8 @@ export class AgentUpdateStatus {
         return $localize`:@@devices.update.updating:Atualizando…`;
       case 'pending':
         return update.nextCheckAt
-          ? $localize`:@@devices.update.pending-next:Atualização pendente: próxima checagem em ${updateTime(update.nextCheckAt)}:next:`
-          : $localize`:@@devices.update.pending:Atualização pendente`;
+          ? $localize`:@@devices.update.pending-next:Atualização pronta: próxima checagem em ${updateTime(update.nextCheckAt)}:next:`
+          : $localize`:@@devices.update.pending:Atualização pronta`;
       case 'failed': {
         const reason = update.reason ?? $localize`:@@devices.update.no-reason:sem detalhe`;
         return when
@@ -92,6 +92,13 @@ export class AgentUpdateStatus {
     const update = this.update();
     if (!update?.latestSha || update.latestSha === update.installedSha) return null;
     return $localize`:@@devices.update.newest:Há uma versão nova disponível`;
+  });
+
+  /** Por que a versão nova ainda não entrou, nas palavras do agente (com a hora, quando ele espera uma). */
+  protected readonly waitReason = computed<string | null>(() => {
+    const update = this.update();
+    if (update?.state !== 'pending' || !update.reason) return null;
+    return update.reason.charAt(0).toLocaleUpperCase('pt-BR') + update.reason.slice(1);
   });
 
   /** O que a última checagem concluiu, com a hora. */

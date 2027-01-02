@@ -55,7 +55,16 @@ describe('AgentUpdateStatus edge cases', () => {
   });
 
   it('says a pending update without a next check', () => {
-    expect(render({ state: 'pending' }).text('.update-state')).toBe('Atualização pendente');
+    expect(render({ state: 'pending' }).text('.update-state')).toBe('Atualização pronta');
+  });
+
+  it('says why a ready update did not enter yet, and only then', () => {
+    const reason = 'a versão nova espera o intervalo; entra sozinha a partir de 24/10 15:40';
+    expect(render({ state: 'pending', reason }).text('.update-reason')).toBe(
+      'A versão nova espera o intervalo; entra sozinha a partir de 24/10 15:40',
+    );
+    expect(render({ state: 'pending' }).text('.update-reason')).toBeNull();
+    expect(render({ state: 'current', reason }).text('.update-reason')).toBeNull();
   });
 
   it('says a failure without a reason or a time', () => {

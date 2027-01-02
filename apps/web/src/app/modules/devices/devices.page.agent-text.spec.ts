@@ -143,7 +143,7 @@ describe('agent text', () => {
   it.each([
     ['failed', 'Falha de Atualização', 'bad'],
     ['blocked', 'Versão nova bloqueada: ela caiu repetidamente', 'bad'],
-    ['pending', 'Atualização pendente', 'warn'],
+    ['pending', 'Atualização pronta', 'warn'],
     ['rolled_back', 'Voltou para a versão anterior', 'warn'],
   ] as const)('warns about an update that is %s', (state, text, tone) => {
     const update = { state } as DeviceAgent['update'];

@@ -28,6 +28,7 @@ import {
   platform,
   showsLastSeen,
   tvSummary,
+  updateReady,
   updateWarning,
   uptime,
   version,
@@ -228,6 +229,8 @@ export class DevicesPage {
   protected viewLogLabel(agent: DeviceAgent): string {
     return viewLogLabel(agent);
   }
+
+  protected readonly updateReady = updateReady;
 
   protected updateLabel(agent: DeviceAgent): string {
     return updateLabel(agent);
