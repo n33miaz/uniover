@@ -337,7 +337,7 @@ def test_the_state_of_a_prepared_check_is_neutral(pc: Pc, tmp_path: Path) -> Non
 
     state = json.loads(path.read_text(encoding="utf-8"))
     # Nada de "atualizando" preso nem de falha: a versão está pronta e o motivo diz isso.
-    assert state["outcome"] == "up_to_date"
+    assert state["outcome"] == "waiting"
     assert state["reason"] == PREPARED_REASON
     assert state["latestSha"] == NEW
 

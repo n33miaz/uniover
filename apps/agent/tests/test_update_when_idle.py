@@ -177,7 +177,7 @@ def test_the_wait_is_a_neutral_result_in_the_update_status(installed: Installati
         datetime(2026, 11, 7, 12, 0, tzinfo=UTC),
     )
     shown = FileUpdateStatus(status, installed.source).read()
-    assert shown.outcome == "up_to_date"
+    assert shown.outcome == "waiting"
     assert shown.reason == BUSY_REASON
 
 

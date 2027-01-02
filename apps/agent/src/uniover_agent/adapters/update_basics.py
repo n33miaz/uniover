@@ -72,3 +72,5 @@ class UpdateResult:
     blocked: str | None = field(default=None, compare=False)
     # A conferência de integridade recusou o pacote (e não uma falha comum de rede ou de disco).
     rejected: bool = field(default=False, compare=False)
+    # Epoch at which the interval between automatic swaps lets `latest` in.
+    waiting_until: float | None = field(default=None, compare=False)

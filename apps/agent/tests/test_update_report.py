@@ -315,6 +315,32 @@ class TestUpdateBody:
         assert body["rolledBack"] is True
         assert body["previousSha"] == "previous"
 
+    def test_a_wait_reaches_the_api_with_a_value_every_version_of_it_accepts(self) -> None:
+        # The API refuses an outcome it does not know, and the PC would never connect.
+        raw = {
+            "outcome": "waiting",
+            "latestSha": "b" * 40,
+            "waitingUntil": "2026-01-01T14:00:00Z",
+            "reason": "espera",
+        }
+        now = datetime(2026, 1, 1, 12, tzinfo=UTC)
+        status = build_status(raw, installed_sha="a" * 40, installed_at=None, now=now)
+        assert (status.outcome, status.waiting_until) == ("waiting", "2026-01-01T14:00:00.000Z")
+        body = update_body(status)
+        assert body == {
+            "outcome": "up_to_date",
+            "installedSha": "a" * 40,
+            "latestSha": "b" * 40,
+            "reason": "espera",
+        }
+        gate = EnvelopeGate("test-agent")
+        EnvelopeFactory("test-agent", gate, FakeClock(now)).agent_update_status(body)
+
+    def test_a_wait_for_the_version_already_installed_is_over(self) -> None:
+        raw = {"outcome": "waiting", "latestSha": "a" * 40, "reason": "espera"}
+        status = build_status(raw, installed_sha="a" * 40, installed_at=None, now=datetime.now(UTC))
+        assert (status.outcome, status.waiting_until, status.reason) == ("up_to_date", None, None)
+
 
 class TestUpdateStatusWatcher:
     @pytest.fixture

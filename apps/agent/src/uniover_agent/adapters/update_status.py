@@ -39,6 +39,11 @@ PREPARED_REASON: Final = (
 BUSY_REASON: Final = (
     "a TV foi usada há pouco; a atualização espera ela ficar parada (Atualizar agora atualiza já)"
 )
+INTERVAL_REASON: Final = (
+    "a versão nova espera o intervalo entre atualizações automáticas (Atualizar agora entra já)"
+)
+# A newer version exists and is not in use yet: this PC is not up to date.
+WAITING_OUTCOMES: Final = frozenset({"waiting", "prepared", "deferred", "deferred_busy"})
 # Um arquivo de estado maior que isto não foi escrito por nós.
 _MAX_BYTES: Final = 16 * 1024
 
@@ -129,10 +134,22 @@ class FileUpdateStatus:
 
 def record_updating(path: Path, now: datetime) -> None:
     """A checagem começou: a tela do dono mostra "Atualizando…" até o resultado chegar."""
-    record_status(path, {"outcome": "updating", "checkedAt": format_time(now), "reason": None})
+    record_status(
+        path,
+        {
+            "outcome": "updating",
+            "checkedAt": format_time(now),
+            "reason": None,
+            "waitingUntil": None,
+        },
+    )
 
 
-def _neutral_reason(outcome: str) -> str:
+def _waiting_reason(outcome: str, due: datetime | None) -> str:
+    if outcome == "waiting":
+        if due is None:
+            return INTERVAL_REASON
+        return f"{INTERVAL_REASON}; entra sozinha a partir de {due.astimezone():%d/%m %H:%M}"
     if outcome == "deferred_busy":
         return BUSY_REASON
     return PREPARED_REASON if outcome == "prepared" else DEFERRED_REASON
@@ -142,18 +159,23 @@ def record_result(path: Path, result: UpdateResult, now: datetime) -> None:
     """O que a checagem concluiu. Atualizar com sucesso encerra a volta atrás e o bloqueio."""
     if result.outcome is None:
         return
-    if result.outcome in {"deferred", "deferred_busy", "prepared"}:
-        # Neutro: nada mudou. `record_updating` trocou o resultado por "atualizando"; devolve o
-        # que havia (a volta atrás que acabou de acontecer, ou "em dia"), sem o rótulo de falha.
+    if result.outcome in WAITING_OUTCOMES:
+        # Neutro: nada mudou. `record_updating` trocou o resultado por "atualizando"; devolve a
+        # volta atrás que acabou de acontecer ou diz que há versão esperando, nunca "em dia".
         state = _load(path)
-        previous = "rolled_back" if state.get("rolledBack") is True else "up_to_date"
+        due = (
+            datetime.fromtimestamp(result.waiting_until, UTC)
+            if result.waiting_until is not None
+            else None
+        )
         record_status(
             path,
             {
-                "outcome": previous,
+                "outcome": "rolled_back" if state.get("rolledBack") is True else "waiting",
                 "checkedAt": format_time(now),
                 # Neutro, mas o dono vê por que não há atualização ("Atualizar agora" a força).
-                "reason": _neutral_reason(result.outcome),
+                "reason": _waiting_reason(result.outcome, due),
+                "waitingUntil": format_time(due) if due is not None else None,
                 **({"latestSha": result.latest} if result.latest is not None else {}),
             },
         )

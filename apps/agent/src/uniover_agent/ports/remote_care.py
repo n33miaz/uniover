@@ -37,8 +37,9 @@ class MaintenanceSignals(Protocol):
 class UpdateStatus:
     """O que a auto-atualização deixou para a tela do dono, limpo, dentro do contrato.
 
-    `outcome`: `not_checked`, `updating`, `updated`, `up_to_date`, `failed`, `blocked` ou
-    `rolled_back`. Os horários são UTC com sufixo `Z`; os `sha` são o commit inteiro (40 hexa).
+    `outcome`: `not_checked`, `updating`, `updated`, `up_to_date`, `waiting` (há versão nova e ela
+    ainda não entrou), `failed`, `blocked` ou `rolled_back`. Os horários são UTC com sufixo `Z`;
+    os `sha` são o commit inteiro (40 hexa).
     """
 
     outcome: str = "not_checked"
@@ -52,6 +53,8 @@ class UpdateStatus:
     # Commit da pasta `app.previous` (a versão que a última atualização guardou para voltar atrás).
     previous_sha: str | None = None
     rolled_back: bool = False
+    # Until when the interval between automatic swaps holds `latest_sha`.
+    waiting_until: str | None = None
 
 
 class UpdateStatusSource(Protocol):

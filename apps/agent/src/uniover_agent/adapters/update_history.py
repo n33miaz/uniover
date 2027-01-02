@@ -114,6 +114,15 @@ def min_interval_seconds() -> int:
         return int(Settings.model_fields["update_min_interval_seconds"].default)
 
 
+def interval_end(source: Path) -> float | None:
+    """When the interval counted from the last attempt ends; None without a readable record."""
+    try:
+        text = (base_of(source) / "runtime" / LAST_ATTEMPT_FILE).read_text(encoding="utf-8")
+        return float(text.partition("|")[2]) + min_interval_seconds()
+    except OSError, ValueError:
+        return None
+
+
 def swapped_recently(source: Path, now: float) -> bool:
     """Did the version in use get in less than the interval ago? A clock that went back says no."""
     try:

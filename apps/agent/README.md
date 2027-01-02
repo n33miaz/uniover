@@ -995,7 +995,7 @@ vizinhos do bloco do PC (`DEFAULT_NEIGHBOUR_BLOCKS`). O bloco do endereço antig
 privado e há rota por uma placa real (nunca por uma VPN). Se a TV não responde e o endereço dela não está em nenhuma rede do
 PC, o comando volta com `tv_other_network` em vez de `tv_unreachable`.
 
-**Auto-atualização com retorno.** A cada início e depois a cada 10 a 12 min, com no máximo uma troca automática por dia (`update_min_interval_seconds`; `0` desliga), o wrapper
+**Auto-atualização com retorno.** A cada início e depois a cada 10 a 12 min, com pelo menos 2 h entre duas trocas automáticas (`update_min_interval_seconds`; `0` desliga), o wrapper
 consulta `tools/update-channel.json` na `main` para saber qual branch publica em produção (hoje `develop`), depois consulta o commit dela. Um commit que não muda nenhum arquivo que a instalação usa (`apps/agent` e o ícone do app) é só registrado como o atual em `.same-files.json`, sem download nem reinício; na dúvida, segue como versão nova. O mesmo valor seleciona a branch autorizada no `deploy.yml`. Se a consulta ao arquivo falhar, o agente usa a cópia instalada. A candidata é baixada para `app.new`, passa por `uv sync` e por um import rápido
 do agente e do contrato `agent.hello.v1`; só então entra no lugar. A pasta anterior fica em `app.previous`.
 Se a versão recém-instalada cair três vezes antes de completar 10 min, o wrapper restaura a anterior e anota o SHA
@@ -1566,7 +1566,9 @@ há quanto tempo o PC está ligado; ver "Volta depois de uma queda de energia").
   encerra o agente, troca `app` por `app.previous`, guarda a versão que saiu em `app.rejected-*` e em
   `runtime\.blocked-versions` (a auto-atualização não a instala de novo) e reinicia.
 - **Estado da atualização** (`runtime\update-status.json`). O `self-update` grava `updating` ao começar e o resultado
-  ao terminar (`updated`, `up_to_date`, `failed` com o motivo, `blocked`); o supervisor grava a próxima checagem, a falha
+  ao terminar (`updated`, `up_to_date`, `waiting`, `failed` com o motivo, `blocked`). `waiting` diz que há versão nova e ela
+  ainda não entrou: `latestSha` é a que espera, `reason` o motivo e `waitingUntil` a hora em que o intervalo entre trocas
+  acaba. Para a API ele vai como `up_to_date` com outro `latestSha`, que ela mostra como pendente. O supervisor grava a próxima checagem, a falha
   do próprio processo de atualização e a volta à versão anterior. O agente conectado manda esse estado no `hello`
   (`update`), relê o arquivo a cada 30 s e avisa a API com `agent.update.status.v1` quando muda, além de repetir o
   `hello` a cada 5 minutos. Tudo isso é informativo: arquivo ausente, corrompido ou recusado pelo contrato nunca
