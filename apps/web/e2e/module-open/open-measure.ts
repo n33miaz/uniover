@@ -15,7 +15,7 @@ import { bringModule } from '../home/open-module';
 /** What a person sees when a module is really open: its content, with no waiting shape left inside `main`. */
 export const MODULES = {
   tv: { card: 'article[data-module="tv"] a', content: '.tv[data-screen-ready="tv"]' },
-  pc: { card: 'article[data-module="pc"] a', content: 'app-pc-mouse-page' },
+  pc: { card: 'article[data-module="pc"] a.card-link', content: 'app-pc-mouse-page' },
   training: { card: 'article[data-module="training"] a', content: 'app-today-home' },
   shopping: { card: 'article[data-module="shopping"] a', content: 'app-shopping-hub-page .paths' },
   videos: {

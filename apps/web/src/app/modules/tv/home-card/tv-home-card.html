@@ -110,13 +110,16 @@
       </div>
     }
     @case ('waiting') {
-      <div class="top" aria-hidden="true"><span class="ui-skeleton"></span></div>
-      <div class="keys" aria-hidden="true">
-        <span class="ui-skeleton volume"></span>
-        <span class="ui-skeleton"></span>
-        <span class="ui-skeleton"></span>
-      </div>
-      <p class="ui-visually-hidden" i18n="@@tv.home.waiting">Procurando a TV</p>
+      <!-- Only in front: behind, nothing is being read, and the shape would pulse for ever. -->
+      @if (current()) {
+        <div class="top" aria-hidden="true"><span class="ui-skeleton"></span></div>
+        <div class="keys" aria-hidden="true">
+          <span class="ui-skeleton volume"></span>
+          <span class="ui-skeleton"></span>
+          <span class="ui-skeleton"></span>
+        </div>
+        <p class="ui-visually-hidden" i18n="@@tv.home.waiting">Procurando a TV</p>
+      }
     }
     @default {
       <div class="calm">
