@@ -1,6 +1,7 @@
 using System.Text.Json;
 using AwesomeAssertions;
 using UniOver.Modules.Climate.Domain;
+using UniOver.Modules.Climate.Features;
 using UniOver.Modules.Climate.Infrastructure;
 
 namespace UniOver.Modules.Climate.Tests;
@@ -137,6 +138,8 @@ public class ThinqMappingTests
         var full = ThinqMapping.Profile(Json(CoolOnly));
         var sleep = Profile($$"""{ "sleepTimer": { "relativeHourToStop": {{hours}}, "relativeStopTimer": { "mode": ["r", "w"], "value": { "w": ["UNSET"] } } } }""");
 
+        static decimal? Step(ClimateProfile profile) =>
+            ClimateControlResponse.From(profile.Find<TimerAbility>("offTimer")!, ClimateState.Unknown).Step;
         string[]? Off(ClimateProfile profile, decimal? minutes) => Sent(profile, ClimateState.Unknown, ("offTimer", minutes));
 
         Off(full, 90).Should().Equal("""{"timer":{"relativeHourToStop":1,"relativeMinuteToStop":30}}""");
@@ -148,6 +151,8 @@ public class ThinqMappingTests
         Off(sleep, null).Should().Equal("""{"sleepTimer":{"relativeStopTimer":"UNSET"}}""");
         Off(Profile("{}"), 60).Should().BeNull();
         sleep.Find<TimerAbility>("offTimer")!.Max.Should().Be(420);
+        Step(sleep).Should().Be(60, "a tela precisa saber que este aparelho só conta horas cheias");
+        Step(full).Should().BeNull();
         sleep.Find<TimerAbility>("sleep").Should().BeNull("o mesmo temporizador não aparece duas vezes");
     }
 
