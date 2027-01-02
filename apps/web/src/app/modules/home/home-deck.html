@@ -2,7 +2,6 @@
   class="deck"
   [class.single]="cards().length === 1"
   [style.--at]="at()"
-  [style.--last]="cards().length - 1"
 >
   <div class="window">
     <ul #track class="track ui-plain" aria-labelledby="modules-label">
@@ -23,7 +22,10 @@
                 <span class="ui-sweep sweep" (animationend)="lightEnded($event)"></span>
               </span>
             }
-            <app-module-app-icon class="ico" [icon]="card.icon" [planned]="!card.path" />
+            <span class="mark">
+              <span class="halo" aria-hidden="true"></span>
+              <app-module-app-icon class="ico" [icon]="card.icon" [planned]="!card.path" />
+            </span>
             <h3>{{ card.title }}</h3>
             @if (card.soon) {
               <app-home-soon-badge />

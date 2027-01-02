@@ -13,18 +13,23 @@ export function stopSlide(element: HTMLElement): void {
   running.delete(element);
 }
 
+/** The element goes through these frames at the pace of a slide, and stops the one it was in. */
+export function slideThrough(
+  element: HTMLElement,
+  frames: Keyframe[],
+  pace: keyof typeof SLIDE_MS,
+): void {
+  stopSlide(element);
+  if (!element.animate) return;
+  running.set(element, element.animate(frames, { duration: SLIDE_MS[pace], easing: EASE }));
+}
+
 /** The element leaves `from` (where it was drawn) for its place. A new slide starts from wherever the last one was. */
 export function slideFrom(element: HTMLElement, from: number, pace: keyof typeof SLIDE_MS): void {
   stopSlide(element);
   const offset = from - drawnAt(element);
-  if (Math.abs(offset) < 1 || !element.animate) return;
-  running.set(
-    element,
-    element.animate([{ translate: `${offset}px 0` }, { translate: '0 0' }], {
-      duration: SLIDE_MS[pace],
-      easing: EASE,
-    }),
-  );
+  if (Math.abs(offset) < 1) return;
+  slideThrough(element, [{ translate: `${offset}px 0` }, { translate: '0 0' }], pace);
 }
 
 /** The element goes from one `translate` to another; `null` when this browser cannot animate. */

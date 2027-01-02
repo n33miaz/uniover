@@ -58,6 +58,12 @@ const middle = async (page: Page, selector: string) => {
   return { x: box.x + box.width / 2, y: box.y + box.height / 2, box };
 };
 
+/** How far the middle of the current card is from the middle of the deck. */
+const offCentre = async (page: Page) =>
+  Math.abs(
+    (await middle(page, 'article.card.current')).x - (await middle(page, 'app-home-deck')).x,
+  );
+
 async function swipe(page: Page, way: number) {
   const { x, y } = await middle(page, 'article.card.current');
   await page.mouse.move(x - way / 2, y);
@@ -115,9 +121,45 @@ test('a new card can be asked for while the last one still slides', async ({ pag
   for (const id of ['training', 'pc', 'shopping']) await barIcon(page, id).click();
   await expect(current(page)).toHaveAttribute('data-module', 'shopping');
   await settle(page);
-  const { box } = await middle(page, 'article.card.current');
-  const track = (await page.locator('app-home-deck').boundingBox())!;
-  expect(Math.abs(box.x - track.x)).toBeLessThanOrEqual(1);
+  expect(await offCentre(page)).toBeLessThanOrEqual(1);
+});
+
+test('the cards grow and clear under the finger as they get to the middle', async ({ page }) => {
+  await openHome(page);
+  await bringModule(page, 'training');
+  await settle(page);
+  const cards = () =>
+    page.locator('.slot').evaluateAll((slots) =>
+      slots.slice(0, 3).map((slot) => {
+        const { left, right, width } = slot.getBoundingClientRect();
+        const wide = (slot as HTMLElement).offsetWidth;
+        const clear = Number(getComputedStyle(slot).opacity);
+        return { left, right, grown: width / wide, clear };
+      }),
+    );
+  const [before, middleCard, after] = await cards();
+  expect(middleCard.grown).toBeCloseTo(1, 2);
+  for (const side of [before, after]) {
+    expect(side.grown).toBeCloseTo(0.9, 2);
+    expect(side.clear).toBeCloseTo(0.55, 2);
+  }
+  // The edges of both neighbours are on the screen.
+  expect(before.right).toBeGreaterThan(8);
+  expect(after.left).toBeLessThan(page.viewportSize()!.width - 8);
+  const { x, y, box } = await middle(page, 'article.card.current');
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x - box.width / 2, y, { steps: 6 });
+  await afterFrames(page);
+  const [, leaves, comes] = await cards();
+  expect(leaves.grown).toBeCloseTo(0.95, 1);
+  expect(comes.grown).toBeCloseTo(leaves.grown, 1);
+  expect(comes.clear).toBeCloseTo(leaves.clear, 1);
+  await page.mouse.up();
+  await expect(current(page)).toHaveAttribute('data-module', 'shopping');
+  await settle(page);
+  expect(await offCentre(page)).toBeLessThanOrEqual(1);
+  expect(await page.locator('.slot[style*="scale"], .ico[style*="translate"]').count()).toBe(0);
 });
 
 test('holding and dragging an icon changes the order, and it is there after reloading', async ({
@@ -289,9 +331,7 @@ test('reduced motion: no animation and no light', async ({ page }) => {
       .filter((name) => name !== 'filter'),
   );
   expect(moving).toEqual([]);
-  const { box } = await middle(page, 'article.card.current');
-  const deck = (await page.locator('app-home-deck').boundingBox())!;
-  expect(Math.abs(box.x - deck.x)).toBeLessThanOrEqual(1);
+  expect(await offCentre(page)).toBeLessThanOrEqual(1);
 });
 
 test('the slides move only with transform and opacity', async ({ page }) => {
@@ -329,7 +369,7 @@ test('the slides move only with transform and opacity', async ({ page }) => {
   await settle(page);
   expect(
     (await changed()).filter(
-      (name) => !['transform', 'translate', 'scale', 'opacity'].includes(name),
+      (name) => !['transform', 'translate', 'scale', 'rotate', 'opacity'].includes(name),
     ),
   ).toEqual([]);
 });
@@ -483,11 +523,12 @@ for (const size of [SIZES[1], SIZES[3], SIZES[4]]) {
     await settle(page);
     const cards = await page.locator('article.card:not(.with-controls)').evaluateAll((all) =>
       all.map((card) => {
-        const top = (selector: string) => card.querySelector(selector)!.getBoundingClientRect().top;
+        // The place inside the card: a neighbour is drawn smaller.
+        const top = (selector: string) => card.querySelector<HTMLElement>(selector)!.offsetTop;
         return {
           id: card.getAttribute('data-module'),
           state: card.querySelector('.state') !== null,
-          icon: top('.ico'),
+          icon: top('.mark'),
           name: top('h3'),
         };
       }),

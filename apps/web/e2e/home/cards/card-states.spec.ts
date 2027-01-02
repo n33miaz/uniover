@@ -1,5 +1,6 @@
 import { expect, expectNoHorizontalScroll, screenshot, test } from '../../fixtures';
 import { expectNoA11yViolations, settle, smallTargets } from '../../screens/screen-helpers';
+import { bringModule } from '../open-module';
 import { STATES, openState } from './cards-kit';
 
 // The routes of Playwright mock the API and do not see what goes through the service worker.
@@ -41,14 +42,15 @@ const misplaced = () => {
   return found;
 };
 
-/** The header is the one of the cards of the TV and of the PC: a small icon at the top left, with the name beside it. */
+/** The header is the one of the card of the TV: the icon over the name in a tall card, and beside it in a short one. */
 const header = (module: string) => {
   const card = document.querySelector(`article.card[data-module="${module}"]`)!;
   const box = (selector: string) => card.querySelector(selector)!.getBoundingClientRect();
   const [whole, icon, name] = [card.getBoundingClientRect(), box('.ico'), box('h3')];
   return {
     icon: [icon.width, icon.left - whole.left, icon.top - whole.top].map(Math.round),
-    name: Math.round(name.left - icon.right),
+    beside: name.left >= icon.right,
+    under: name.top >= icon.bottom,
     middle: Math.abs(name.top + name.height / 2 - (icon.top + icon.height / 2)) <= 1,
   };
 };
@@ -73,9 +75,23 @@ for (const state of STATES) {
     await page.setViewportSize(SIZES[1]);
     await settle(page);
     await expect(slot).toContainText(state.says);
-    const ofTheTv = await page.evaluate(header, 'tv');
-    expect(ofTheTv).toMatchObject({ icon: [56, 18, expect.any(Number)], middle: true });
-    expect(await page.evaluate(header, state.module)).toEqual(ofTheTv);
+    const sameHeader = async (shape: object) => {
+      const ofTheTv = await page.evaluate(header, 'tv');
+      expect(ofTheTv).toMatchObject(shape);
+      // A neighbour is drawn smaller: only what the card in front measures can be compared.
+      await bringModule(page, 'tv');
+      await settle(page);
+      const shown = await page.evaluate(header, 'tv');
+      await bringModule(page, state.module);
+      await settle(page);
+      expect(await page.evaluate(header, state.module)).toEqual(shown);
+    };
+    await sameHeader({ beside: false, under: true });
+    await page.setViewportSize(SIZES[0]);
+    await settle(page);
+    await sameHeader({ beside: true, middle: true });
+    await page.setViewportSize(SIZES[1]);
+    await settle(page);
 
     for (const colorScheme of ['light', 'dark'] as const) {
       await page.emulateMedia({ colorScheme });

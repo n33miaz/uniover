@@ -2,6 +2,7 @@ import { Component, Type, input } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { Router } from '@angular/router';
 import { ModulePrefs } from '../../core/modules/module-prefs';
+import { PrefersReducedMotion } from '../../shared/ui/prefers-reduced-motion';
 import { GIVEN_CARD_CONTROLS, HOME_CARD_CONTROLS } from './home-card-controls';
 import { homeKit, pointer, saveModules } from './home-page-test-kit';
 
@@ -76,6 +77,88 @@ describe('HomePage: the large card', () => {
       .querySelector('article[data-module="tv"] a.card-link')!
       .dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 }));
     expect(go).not.toHaveBeenCalled();
+  });
+
+  describe('the way of a card', () => {
+    interface Played {
+      on: Element;
+      frames: Keyframe[];
+    }
+    let played: Played[];
+    const animate = HTMLElement.prototype.animate;
+    beforeEach(() => {
+      played = [];
+      HTMLElement.prototype.animate = function (this: HTMLElement, frames: Keyframe[]) {
+        played.push({ on: this, frames });
+        return { cancel: () => undefined } as unknown as Animation;
+      } as typeof animate;
+      vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(300);
+    });
+    afterEach(() => {
+      HTMLElement.prototype.animate = animate;
+      vi.restoreAllMocks();
+    });
+    const drag = (el: HTMLElement, to: number) => {
+      const track = el.querySelector<HTMLElement>('app-home-deck .track')!;
+      track.dispatchEvent(pointer('pointerdown', 300, 200));
+      track.dispatchEvent(pointer('pointermove', to, 200));
+      return track;
+    };
+    const slot = (el: HTMLElement, id: string) =>
+      el.querySelector<HTMLElement>(`li.slot[data-card="${id}"]`)!;
+    const icon = (el: HTMLElement, id: string) =>
+      slot(el, id).querySelector<HTMLElement>('.ico')!;
+
+    it('follows the finger: one card shrinks and fades as the next one grows', async () => {
+      const home = await kit.open();
+      const track = drag(home.el, 150);
+      expect(track.style.translate).toBe('-150px');
+      for (const id of ['tv', 'training']) {
+        expect([slot(home.el, id).style.scale, slot(home.el, id).style.opacity], id).toEqual([
+          '0.95',
+          '0.775',
+        ]);
+      }
+      expect(icon(home.el, 'tv').style.translate).toBe('-23px');
+      expect(icon(home.el, 'training').style.rotate).toBe('3.5deg');
+      track.dispatchEvent(pointer('pointerup', 150, 200));
+      await home.settled();
+      expect(home.current()).toBe('training');
+      for (const id of ['tv', 'training']) {
+        expect(slot(home.el, id).getAttribute('style') ?? '', id).toBe('');
+        expect(icon(home.el, id).getAttribute('style') ?? '', id).toBe('');
+      }
+      expect(track.classList).not.toContain('held');
+    });
+
+    it('slides with the deck, and only the cards that come or go', async () => {
+      const home = await kit.open();
+      const track = home.el.querySelector<HTMLElement>('app-home-deck .track')!;
+      // The track was one card to the right before the new card is drawn.
+      vi.spyOn(track, 'getBoundingClientRect')
+        .mockReturnValueOnce({ left: 300 } as DOMRect)
+        .mockReturnValue({ left: 0 } as DOMRect);
+      await home.tap('training');
+      const moved = played.filter(({ on }) => on.matches('.slot'));
+      expect(moved.map(({ on }) => on.getAttribute('data-card'))).toEqual(['tv', 'training']);
+      expect(moved[1].frames).toEqual([
+        { offset: 0, scale: '0.9', opacity: '0.55' },
+        { offset: 1, scale: '1', opacity: '1' },
+      ]);
+    });
+
+    it('with reduced motion goes under the finger, and nothing else changes', async () => {
+      TestBed.inject(PrefersReducedMotion).reduced.set(true);
+      const home = await kit.open();
+      const track = drag(home.el, 150);
+      expect(track.style.translate).toBe('-150px');
+      expect(slot(home.el, 'tv').getAttribute('style') ?? '').toBe('');
+      expect(icon(home.el, 'tv').getAttribute('style') ?? '').toBe('');
+      track.dispatchEvent(pointer('pointerup', 150, 200));
+      await home.settled();
+      expect(home.current()).toBe('training');
+      expect(played).toEqual([]);
+    });
   });
 
   it('a vertical swipe, a short one and one past the last card change nothing', async () => {
@@ -412,6 +495,22 @@ describe('HomePage: the large card', () => {
       await home.settled();
       expect(go).not.toHaveBeenCalled();
       expect(home.current()).toBe('tv');
+    });
+
+    it('are not pressed by a swipe that starts and ends on them', async () => {
+      give({ tv: () => Promise.resolve(FakeControls) });
+      const home = await kit.open();
+      await home.settled();
+      const button = controls(home.el, 'tv')!.querySelector('button')!;
+      const pressed = vi.fn();
+      button.addEventListener('click', pressed);
+      button.dispatchEvent(pointer('pointerdown', 300, 200));
+      button.dispatchEvent(pointer('pointermove', 120, 205));
+      button.dispatchEvent(pointer('pointerup', 120, 205));
+      button.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 }));
+      await home.settled();
+      expect(pressed).not.toHaveBeenCalled();
+      expect(home.current()).toBe('training');
     });
 
     it('are not shown by a module in Em Breve', async () => {

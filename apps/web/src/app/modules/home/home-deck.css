@@ -5,21 +5,18 @@
 }
 
 /*
- * O cartão atual começa na borda do conteúdo e o próximo mostra a ponta dele à direita; o último encosta à direita, com a
- * ponta do anterior à esquerda. `--at` é a posição do atual e `--last` a do último. As porcentagens do `translate` são da
- * largura da fileira, a mesma que mede os cartões.
+ * O cartão atual fica no meio, e os vizinhos mostram a ponta dos dois lados. `--at` é a posição do atual. As porcentagens do
+ * `translate` são da largura da fileira, a mesma que mede os cartões.
  */
 .deck {
-  --peek: 52px;
-  --gap: var(--space-3);
-  --step: calc(100% - var(--peek) + var(--gap));
+  --card: min(100% - 40px, 340px);
   position: relative;
   flex: 1 1 auto;
   min-width: 0;
 }
 
 .deck.single {
-  --peek: 0px;
+  --card: 100%;
 }
 
 /*
@@ -36,29 +33,36 @@
 
 .track {
   display: flex;
-  gap: var(--gap);
   height: 100%;
   pointer-events: auto;
-  transform: translateX(
-    max(-1 * var(--at) * var(--step), -1 * var(--last) * var(--step) + var(--peek))
-  );
+  transform: translateX(calc((100% - var(--card)) / 2 - var(--at) * var(--card)));
   /* De lado é o cartão; para cima e para baixo a página rola. */
   touch-action: pan-y pinch-zoom;
 }
 
-.deck.single .track {
-  transform: none;
-}
-
+/* A forma do cartão depende da altura que ele tem (ver "Cartão alto"). */
 .slot {
   display: flex;
-  flex: 0 0 calc(100% - var(--peek));
+  flex: 0 0 var(--card);
   min-width: 0;
+  container: home-slot / size;
+}
+
+/* O vizinho parado, menor e mais claro: `poseAt(1)` de `home-deck-pose.ts`, que o desenha no caminho até o meio. */
+.slot:not(:has(.current)) {
+  scale: 0.9;
+  opacity: 0.55;
+  cursor: pointer;
+}
+
+.track.held .slot {
+  will-change: scale, opacity;
 }
 
 /* A borda em degradê das áreas de toque da TV e do PC, e a superfície suave da saudação. */
 .card {
   position: relative;
+  isolation: isolate;
   display: flex;
   flex: 1 1 auto;
   flex-direction: column;
@@ -72,10 +76,6 @@
     var(--a-rim) border-box;
   box-shadow: var(--shadow-2);
   text-align: center;
-}
-
-.slot:not(:has(.current)) {
-  cursor: pointer;
 }
 
 /* Módulo em breve: cartão vazado, com a borda tracejada na cor das linhas. */
@@ -117,14 +117,38 @@
   flex: 1 0 0;
 }
 
-.ico {
+.mark {
+  position: relative;
   flex: 0 1 138px;
-  width: auto;
-  height: auto;
   min-height: 48px;
   aspect-ratio: 1;
   --a-on-module-app: #fff;
   --module-icon-radius: var(--radius-xl);
+}
+
+.ico {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+/* A luz calma atrás do ícone: por baixo de tudo o que está no cartão. */
+.halo {
+  position: absolute;
+  z-index: -1;
+  inset: -46%;
+  border-radius: 50%;
+  background: radial-gradient(
+    closest-side,
+    color-mix(in srgb, var(--a-accent) 26%, transparent),
+    transparent
+  );
+  pointer-events: none;
+}
+
+.card.planned .halo {
+  opacity: 0.35;
 }
 
 .card.planned .ico {
@@ -236,7 +260,7 @@ app-home-soon-badge + .says {
   content: none;
 }
 
-.with-controls .ico {
+.with-controls .mark {
   grid-row: 1 / 3;
   width: 56px;
   min-height: 0;
@@ -379,7 +403,7 @@ app-home-soon-badge + .says {
     mask-image: linear-gradient(
       to right,
       transparent,
-      #000 var(--gutter),
+      #000 var(--space-8),
       #000 calc(100% - var(--space-8)),
       transparent
     );
@@ -412,10 +436,17 @@ app-home-soon-badge + .says {
     display: contents;
   }
 
-  .ico {
+  .deck {
+    --card: calc(100% - 40px);
+  }
+
+  .deck.single {
+    --card: 100%;
+  }
+
+  .mark {
     grid-row: 1 / -1;
     width: clamp(64px, 24vh, 96px);
-    margin: 0;
     --module-icon-radius: var(--radius-lg);
   }
 
@@ -447,7 +478,7 @@ app-home-soon-badge + .says {
     padding-block: var(--space-2);
   }
 
-  .with-controls .ico {
+  .with-controls .mark {
     width: 44px;
     --module-icon-radius: var(--radius-sm);
   }
@@ -484,6 +515,66 @@ app-home-soon-badge + .says {
   }
 }
 
+/*
+ * Cartão alto: o ícone grande no meio, com o nome e o estado embaixo dele. A linha do estado tem o lugar dela antes de ele
+ * chegar. Num cartão mais baixo o ícone encolhe antes de tirar altura dos controles, e abaixo disto fica ao lado do nome.
+ */
+@container home-slot (min-height: 404px) {
+  .card.with-controls {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto auto calc(var(--space-1) + 1.3rem) minmax(0, 1fr) auto;
+    justify-items: center;
+    text-align: center;
+  }
+
+  .card.name-only {
+    grid-template-rows: auto auto 0 minmax(0, 1fr) auto;
+  }
+
+  .with-controls .mark {
+    grid-row: 1;
+    width: 76px;
+  }
+
+  .with-controls h3 {
+    grid-row: 2;
+    margin-top: var(--space-2);
+    font-size: 1.5rem;
+  }
+
+  .with-controls .state {
+    grid-row: 3;
+    grid-column: 1;
+    margin-top: var(--space-1);
+  }
+
+  .with-controls .state-text {
+    -webkit-line-clamp: 1;
+    line-clamp: 1;
+  }
+
+  .controls {
+    grid-row: 4;
+    justify-self: stretch;
+    text-align: start;
+  }
+
+  .with-controls .card-link {
+    grid-row: 5;
+  }
+}
+
+@container home-slot (min-height: 448px) {
+  .with-controls .mark {
+    width: 104px;
+    --module-icon-radius: var(--radius-lg);
+  }
+
+  .with-controls h3 {
+    margin-top: var(--space-3);
+  }
+}
+
 @media (min-height: 720px) {
   .about {
     display: block;
@@ -493,5 +584,16 @@ app-home-soon-badge + .says {
 @media (prefers-reduced-motion: no-preference) {
   .ico {
     transition: transform var(--dur-fast) var(--ease-out);
+  }
+
+  .current .halo {
+    animation: home-halo 6s ease-in-out infinite;
+  }
+}
+
+@keyframes home-halo {
+  50% {
+    opacity: 0.65;
+    scale: 1.14;
   }
 }
