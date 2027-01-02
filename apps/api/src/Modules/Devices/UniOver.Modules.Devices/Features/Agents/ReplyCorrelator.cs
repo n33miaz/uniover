@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Runtime.CompilerServices;
 using Microsoft.Extensions.Options;
 using UniOver.Modules.Devices.Contracts.Agents;
 
@@ -82,7 +83,9 @@ internal sealed class ReplyCorrelator(TimeProvider? time = null, IOptions<Device
     private readonly TimeProvider _time = time ?? TimeProvider.System;
     private readonly TimeSpan _hold = options?.Value.ReplyHold ?? TimeSpan.Zero;
     private readonly ConcurrentDictionary<Guid, Pending> _pending = new();
-    private readonly ConcurrentDictionary<object, byte> _closing = new(ReferenceEqualityComparer.Instance);
+
+    // Weak: a link that left by handover is not kept in memory for the life of the server.
+    private readonly ConditionalWeakTable<object, object> _closing = [];
     private readonly object _gate = new();
     private readonly Dictionary<string, ITimer> _holds = new(StringComparer.Ordinal);
 
@@ -183,7 +186,7 @@ internal sealed class ReplyCorrelator(TimeProvider? time = null, IOptions<Device
             cancellationToken);
     }
 
-    public void StopSending(object session) => _closing.TryAdd(session, 0);
+    public void StopSending(object session) => _closing.TryAdd(session, _gate);
 
     private async Task<bool> WaitUntilAsync(Func<bool> done, TimeSpan timeout, CancellationToken cancellationToken)
     {
@@ -257,7 +260,7 @@ internal sealed class ReplyCorrelator(TimeProvider? time = null, IOptions<Device
             lock (_gate)
             {
                 // Checked under the same lock that IsAwaitingOn takes: either the close sees this command, or the command sees the close.
-                if (_failed || Completion.Task.IsCompleted || owner._closing.ContainsKey(session))
+                if (_failed || Completion.Task.IsCompleted || owner._closing.TryGetValue(session, out _))
                 {
                     return false;
                 }
