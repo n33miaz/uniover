@@ -40,6 +40,7 @@ public static class VacuumModule
         services.AddScoped<VacuumRobots>();
         services.AddScoped<VacuumCarriers>();
         services.AddScoped<VacuumPcs>();
+        services.AddSingleton<VacuumPcTurns>();
         services.AddSingleton<VacuumReplies>();
         services.AddSingleton<IAgentMessageHandler>(sp => sp.GetRequiredService<VacuumReplies>());
         services.AddSingleton<VacuumKeeper>();

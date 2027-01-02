@@ -19,6 +19,9 @@ internal enum PcAct
     Refuse,
     Silence,
 
+    /// <summary>Done, without the message that the contract sends before the result.</summary>
+    Bare,
+
     /// <summary>The connection falls with the message received and no answer.</summary>
     Fall,
 }
@@ -27,21 +30,27 @@ internal sealed record PcAnswer(PcAct Act, string? Code = null, string Message =
 {
     public static readonly PcAnswer Done = new(PcAct.Done);
     public static readonly PcAnswer Silence = new(PcAct.Silence);
+    public static readonly PcAnswer Bare = new(PcAct.Bare);
     public static readonly PcAnswer Fall = new(PcAct.Fall);
 
     public static PcAnswer Refuse(string code, string message = "recusado") => new(PcAct.Refuse, code, message);
 }
 
 /// <summary>A message that the false agent received, without the envelope.</summary>
-internal sealed record PcMessage(string Type, JsonElement Body);
+internal sealed record PcMessage(string Type, JsonElement Body, Guid Id);
 
 /// <summary>A false agent that keeps what it received, in order, and answers as the contract says.</summary>
 internal sealed class VacuumPc(PairedAgent pc, FakeAgent agent) : IAsyncDisposable
 {
     public const string PublicKey = "BAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";
 
+    private const string OtherKey = "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBA=";
+
     private readonly ConcurrentQueue<PcMessage> _received = new();
     private Task _reading = Task.CompletedTask;
+
+    /// <summary>The delivery that is open: one at a time, and for one key.</summary>
+    private string? _open;
 
     public PairedAgent Pc { get; } = pc;
 
@@ -52,6 +61,12 @@ internal sealed class VacuumPc(PairedAgent pc, FakeAgent agent) : IAsyncDisposab
 
     /// <summary>Runs with the message received and the answer not sent yet.</summary>
     public Func<PcMessage, Task>? Before { get; set; }
+
+    /// <summary>The robot that its states name; null is the one that was asked for.</summary>
+    public Guid? StateOf { get; set; }
+
+    /// <summary>Whether a second offer or state, with something else in it, follows the first one.</summary>
+    public bool Repeats { get; set; }
 
     public static JsonArray Controls => new(
         new JsonObject { ["id"] = "cleaning", ["kind"] = "switch", ["place"] = "main", ["label"] = "Limpar", ["value"] = true },
@@ -67,6 +82,9 @@ internal sealed class VacuumPc(PairedAgent pc, FakeAgent agent) : IAsyncDisposab
         },
         new JsonObject { ["id"] = "battery", ["kind"] = "info", ["place"] = "main", ["label"] = "Bateria", ["value"] = 87, ["unit"] = "%" });
 
+    private static JsonArray Other => new(
+        new JsonObject { ["id"] = "pause", ["kind"] = "action", ["place"] = "main", ["label"] = "Pausar" });
+
     public IReadOnlyList<PcMessage> Received(string? type = null) => [.. _received.Where(m => type is null || m.Type == type)];
 
     public void Start() => _reading = ReadAsync();
@@ -75,7 +93,7 @@ internal sealed class VacuumPc(PairedAgent pc, FakeAgent agent) : IAsyncDisposab
     {
         while (await NextAsync() is { } envelope)
         {
-            var message = new PcMessage(envelope.GetProperty("type").GetString()!, envelope.GetProperty("body"));
+            var message = new PcMessage(envelope.GetProperty("type").GetString()!, envelope.GetProperty("body"), envelope.GetProperty("id").GetGuid());
             if (!message.Type.StartsWith("vacuum.", StringComparison.Ordinal))
             {
                 continue;
@@ -96,7 +114,7 @@ internal sealed class VacuumPc(PairedAgent pc, FakeAgent agent) : IAsyncDisposab
 
             if (answer.Act != PcAct.Silence)
             {
-                await AnswerAsync(message, envelope.GetProperty("id").GetGuid(), answer);
+                await AnswerAsync(message, answer);
             }
         }
     }
@@ -114,28 +132,38 @@ internal sealed class VacuumPc(PairedAgent pc, FakeAgent agent) : IAsyncDisposab
         }
     }
 
-    private async Task AnswerAsync(PcMessage message, Guid id, PcAnswer answer)
+    /// <summary>Answers a message. A test does it by itself after a <see cref="PcAct.Silence"/>.</summary>
+    public async Task AnswerAsync(PcMessage message, PcAnswer answer)
     {
+        if (answer.Act == PcAct.Done && message.Type == "vacuum.key.put.v1"
+            && Interlocked.Exchange(ref _open, null) != message.Body.GetProperty("transferId").GetString())
+        {
+            answer = PcAnswer.Refuse("expired");
+        }
+
         if (answer.Act == PcAct.Done && message.Type == "vacuum.key.begin.v1")
         {
-            await agent.SendTextAsync(agent.Envelope("vacuum.key.offer.v1", new JsonObject
-            {
-                ["transferId"] = message.Body.GetProperty("transferId").GetString(),
-                ["publicKey"] = PublicKey,
-            }, id));
+            _open = message.Body.GetProperty("transferId").GetString();
+            await ReplyAsync("vacuum.key.offer.v1", key => new JsonObject { ["transferId"] = _open, ["publicKey"] = key ? PublicKey : OtherKey }, message.Id);
         }
         else if (answer.Act == PcAct.Done && message.Type is ("vacuum.read.v1" or "vacuum.command.v1"))
         {
-            await agent.SendTextAsync(agent.Envelope("vacuum.state.v1", new JsonObject
-            {
-                ["robotId"] = message.Body.GetProperty("robotId").GetString(),
-                ["controls"] = Controls,
-            }, id));
+            var robot = StateOf?.ToString() ?? message.Body.GetProperty("robotId").GetString();
+            await ReplyAsync("vacuum.state.v1", all => new JsonObject { ["robotId"] = robot, ["controls"] = all ? Controls : Other }, message.Id);
         }
 
-        await agent.SendTextAsync(agent.Envelope("command.result.v1", answer.Act == PcAct.Done
+        await agent.SendTextAsync(agent.Envelope("command.result.v1", answer.Act is PcAct.Done or PcAct.Bare
             ? new JsonObject { ["ok"] = true }
-            : new JsonObject { ["ok"] = false, ["error"] = new JsonObject { ["code"] = answer.Code, ["message"] = answer.Message } }, id));
+            : new JsonObject { ["ok"] = false, ["error"] = new JsonObject { ["code"] = answer.Code, ["message"] = answer.Message } }, message.Id));
+    }
+
+    private async Task ReplyAsync(string type, Func<bool, JsonObject> body, Guid id)
+    {
+        await agent.SendTextAsync(agent.Envelope(type, body(true), id));
+        if (Repeats)
+        {
+            await agent.SendTextAsync(agent.Envelope(type, body(false), id));
+        }
     }
 
     public async ValueTask DisposeAsync()
@@ -325,6 +353,29 @@ internal sealed class VacuumPcApp : IAsyncDisposable
         await using var command = new NpgsqlCommand($"SELECT count(*) FROM {from}", connection);
 #pragma warning restore CA2100
         return (long)(await command.ExecuteScalarAsync(Ct))!;
+    }
+
+    public async Task ExecuteAsync(FormattableString sql)
+    {
+        await using var connection = new NpgsqlConnection(App.Database.OwnerConnection);
+        await connection.OpenAsync(Ct);
+        await using var command = Command(connection, sql);
+        await command.ExecuteNonQueryAsync(Ct);
+    }
+
+    /// <summary>A statement with its values as parameters.</summary>
+    public static NpgsqlCommand Command(NpgsqlConnection connection, FormattableString sql)
+    {
+        var names = Enumerable.Range(0, sql.ArgumentCount).Select(i => $"@p{i}").ToArray();
+#pragma warning disable CA2100 // Fixed text written in the tests; the values are parameters.
+        var command = new NpgsqlCommand(string.Format(System.Globalization.CultureInfo.InvariantCulture, sql.Format, names), connection);
+#pragma warning restore CA2100
+        for (var i = 0; i < names.Length; i++)
+        {
+            command.Parameters.AddWithValue(names[i], sql.GetArgument(i)!);
+        }
+
+        return command;
     }
 
     /// <summary>Every row of every table of the API, as text.</summary>

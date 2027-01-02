@@ -259,6 +259,53 @@ public sealed class VacuumCommandsTests(PostgresFixture postgres)
         pc.Received(Read).Should().BeEmpty();
     }
 
+    [Fact]
+    public async Task A_state_of_another_robot_or_none_is_not_an_answer()
+    {
+        await using var app = await VacuumPcApp.StartAsync(postgres);
+        var pc = await app.ReadyPcAsync();
+        pc.StateOf = Guid.NewGuid();
+
+        (await app.RefusalAsync(HttpMethod.Get, app.StateUrl)).Should().Be((HttpStatusCode.Conflict, "failed"));
+        (await app.CommandAsync()).GetRawText().Should().Be("""{"outcome":"uncertain"}""");
+
+        pc.Answers[Read] = PcAnswer.Bare;
+        pc.Answers[Command] = PcAnswer.Bare;
+        (await app.RefusalAsync(HttpMethod.Get, app.StateUrl)).Should().Be((HttpStatusCode.Conflict, "failed"));
+        (await app.CommandAsync()).GetRawText().Should().Be("""{"outcome":"uncertain"}""");
+    }
+
+    [Fact]
+    public async Task Of_two_states_for_the_same_request_the_first_one_counts()
+    {
+        await using var app = await VacuumPcApp.StartAsync(postgres);
+        var pc = await app.ReadyPcAsync();
+        pc.Repeats = true;
+
+        foreach (var answer in new[] { await app.OkAsync(HttpMethod.Get, app.StateUrl), await app.CommandAsync() })
+        {
+            JsonElement.DeepEquals(answer.GetProperty("controls"), JsonSerializer.SerializeToElement(VacuumPc.Controls))
+                .Should().BeTrue(answer.GetRawText());
+        }
+    }
+
+    [Fact]
+    public async Task A_pc_that_left_the_account_does_not_hide_another_that_is_ready()
+    {
+        await using var app = await VacuumPcApp.StartAsync(postgres);
+        var left = await app.ReadyPcAsync("PC Perdido");
+        var pc = await app.ReadyPcAsync();
+
+        // Its row and its connection are still there, as in the instants before the API ends them.
+        await app.ExecuteAsync($"UPDATE devices.agents SET revoked_at = now() WHERE id = {left.Pc.Id}");
+
+        (await app.CommandAsync()).GetProperty("outcome").GetString().Should().Be("done");
+        await app.OkAsync(HttpMethod.Get, app.StateUrl);
+        left.Received(Command).Should().BeEmpty();
+        left.Received(Read).Should().BeEmpty();
+        pc.Received(Command).Should().ContainSingle();
+    }
+
     /// <param name="type">The message in which the robot refuses the key.</param>
     [Theory]
     [InlineData(Read)]

@@ -17,8 +17,9 @@ internal sealed record VacuumCarrierRequest(string? AgentId);
 /// <param name="PublicKey">The key that the PC made for this delivery: an uncompressed P-256 point, in base64.</param>
 internal sealed record VacuumDeliveryResponse(Guid TransferId, string PublicKey);
 
+/// <param name="TransferId">The delivery that the PC opened for this robot. It serves once.</param>
 /// <param name="Sealed">The key of the robot, sealed by the app to the key of the delivery.</param>
-internal sealed record VacuumKeyRequest(Guid TransferId, string? Sealed);
+internal sealed record VacuumKeyRequest(Guid? TransferId, string? Sealed);
 
 /// <param name="Value">A word of the options, true or false; absent in an action.</param>
 internal sealed record VacuumCommandRequest(string? Control, JsonElement? Value = null);
@@ -101,9 +102,14 @@ internal static partial class VacuumCarrierEndpoints
             return VacuumEndpoints.Unauthenticated();
         }
 
+        if (request.TransferId is not { } transferId || transferId == Guid.Empty)
+        {
+            return VacuumEndpoints.Invalid("transferId", "Informe a entrega aberta no PC.");
+        }
+
         return request.Sealed is { Length: >= 128 and <= 2048 } sealedKey && Base64().IsMatch(sealedKey)
             ? Answer(
-                await carriers.GiveAsync(userId, id, agentId, request.TransferId, sealedKey, cancellationToken), _ => TypedResults.NoContent())
+                await carriers.GiveAsync(userId, id, agentId, transferId, sealedKey, cancellationToken), _ => TypedResults.NoContent())
             : VacuumEndpoints.Invalid("sealed", "Informe a chave selada pelo app.");
     }
 
@@ -169,8 +175,8 @@ internal static partial class VacuumCarrierEndpoints
             AgentErrors.StalledCode => "O PC está lento e não respondeu.",
             AgentErrors.TimeoutCode => "O PC não respondeu a tempo.",
             VacuumCodes.AgentOutdated => "Atualize o UniOver no PC.",
-            "busy" => "O PC já está atendendo outro pedido.",
-            "expired" => "O tempo para entregar a chave acabou. Comece de novo.",
+            VacuumCodes.Busy => "O PC já está atendendo outro pedido.",
+            VacuumCodes.Expired => "Esta entrega da chave não vale mais. Comece de novo.",
             "no_screen" => "O PC não tem uma tela aberta para mostrar o código.",
             "sealed_invalid" => "O PC não conseguiu abrir a chave.",
             "unreachable" => "O robô não respondeu ao PC.",

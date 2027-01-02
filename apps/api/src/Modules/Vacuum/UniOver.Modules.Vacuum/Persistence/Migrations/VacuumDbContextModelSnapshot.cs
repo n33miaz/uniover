@@ -117,6 +117,18 @@ namespace UniOver.Modules.Vacuum.Persistence.Migrations
                         .HasColumnType("character varying(16)")
                         .HasColumnName("state");
 
+                    b.Property<Guid?>("TransferId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("transfer_id");
+
+                    b.Property<Guid?>("TransferSession")
+                        .HasColumnType("uuid")
+                        .HasColumnName("transfer_session");
+
+                    b.Property<DateTimeOffset?>("TransferUntil")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("transfer_until");
+
                     b.HasKey("RobotId", "AgentSlug")
                         .HasName("pk_carriers");
 
