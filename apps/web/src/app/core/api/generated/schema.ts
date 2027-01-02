@@ -26830,12 +26830,16 @@ export interface components {
       name: null | string;
     };
     VacuumRobotResponse: {
-      carriers: components['schemas']['VacuumCarrierResponse'][];
-      hash: string;
+      carriers?: null | components['schemas']['VacuumCarrierResponse'][];
+      hash?: null | string;
       /** Format: uuid */
       id: string;
       name: string;
       owned: boolean;
+      /** Format: uuid */
+      sharedBy?: null | string;
+      /** Format: date-time */
+      until?: null | string;
     };
     VacuumRobotsResponse: {
       robots: components['schemas']['VacuumRobotResponse'][];

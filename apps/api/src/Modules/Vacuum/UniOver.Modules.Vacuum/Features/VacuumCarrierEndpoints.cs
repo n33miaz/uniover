@@ -52,13 +52,16 @@ internal static partial class VacuumCarrierEndpoints
     public static void MapVacuumCarriers(this IEndpointRouteBuilder group)
     {
         group.MapPost("/robots/{id:guid}/carriers", BeginAsync).ForPcs()
+            .AddEndpointFilter<VacuumHolderFilter>()
             .Produces<VacuumDeliveryResponse>()
             .ProducesProblem(StatusCodes.Status400BadRequest);
         group.MapPut("/robots/{id:guid}/carriers/{agentId}/key", GiveAsync).ForPcs()
+            .AddEndpointFilter<VacuumHolderFilter>()
             .Produces(StatusCodes.Status204NoContent)
             .ProducesProblem(StatusCodes.Status400BadRequest);
         group.MapDelete("/robots/{id:guid}/carriers/{agentId}", TakeAsync)
             .RequireAuthorization(VacuumAccess.Policy)
+            .AddEndpointFilter<VacuumHolderFilter>()
             .RequireRateLimiting(RateLimitPolicies.Commands)
             .Produces(StatusCodes.Status204NoContent)
             .ProducesProblem(StatusCodes.Status404NotFound)

@@ -7,16 +7,62 @@ using UniOver.SharedKernel;
 
 namespace UniOver.Modules.Vacuum.Features;
 
-/// <summary>The robots of an account. The account always comes from the session, and a robot is only looked for among its own.</summary>
-internal sealed class VacuumRobots(VacuumDbContext db, VacuumKeeper keeper, TimeProvider time)
+/// <summary>A robot that an account reaches, its own or a received one.</summary>
+/// <param name="Until">The first instant without it; null = no end, as an own one.</param>
+internal sealed record VacuumReach(VacuumRobot Robot, bool Owned, DateTimeOffset? Until = null);
+
+/// <summary>
+/// The robots of an account and the ones it receives. The account always comes from the session; a change only looks among its own.
+/// </summary>
+internal sealed class VacuumRobots(VacuumDbContext db, VacuumFamily family, VacuumKeeper keeper, TimeProvider time)
 {
-    public Task<List<VacuumRobot>> ListAsync(Guid ownerId, CancellationToken cancellationToken) =>
-        db.Robots.AsNoTracking().Where(r => r.OwnerId == ownerId).OrderBy(r => r.CreatedAt).ThenBy(r => r.Id).ToListAsync(cancellationToken);
+    /// <summary>The robots that this account may read and command, its own first.</summary>
+    public async Task<IReadOnlyList<VacuumReach>> ReachableAsync(Guid userId, CancellationToken cancellationToken)
+    {
+        var holds = await family.HoldsAsync(userId, cancellationToken);
+        var received = await family.ReceivedAsync(userId, cancellationToken);
+        var holders = received.Select(r => r.HolderId).Distinct().ToList();
+        var robots = await db.Robots.AsNoTracking()
+            .Where(r => (holds && r.OwnerId == userId) || holders.Contains(r.OwnerId))
+            .OrderBy(r => r.OwnerId != userId).ThenBy(r => r.CreatedAt).ThenBy(r => r.Id)
+            .ToListAsync(cancellationToken);
+
+        var reached = new List<VacuumReach>(robots.Count);
+        foreach (var robot in robots)
+        {
+            if (robot.OwnerId == userId)
+            {
+                reached.Add(new VacuumReach(robot, Owned: true));
+            }
+            else if (Ends(received, robot) is { Count: > 0 } ends)
+            {
+                reached.Add(new VacuumReach(robot, Owned: false, ends.Contains(null) ? null : ends.Max()));
+            }
+        }
+
+        return reached;
+    }
 
     /// <summary>
-    /// The robot that this account may read and command, or null: the only place that decides it. Today it is the holder.
+    /// The robot that this account may read and command, or null: the only place that decides it. The holder of a received one is the
+    /// account that the robot belongs to now.
     /// </summary>
-    public Task<VacuumRobot?> UsableAsync(Guid userId, Guid id, CancellationToken cancellationToken) => OwnedAsync(userId, id, cancellationToken);
+    public async Task<VacuumRobot?> UsableAsync(Guid userId, Guid id, CancellationToken cancellationToken)
+    {
+        if (await db.Robots.AsNoTracking().SingleOrDefaultAsync(r => r.Id == id, cancellationToken) is not { } robot)
+        {
+            return null;
+        }
+
+        var usable = robot.OwnerId == userId
+            ? await family.HoldsAsync(userId, cancellationToken)
+            : Ends(await family.ReceivedAsync(userId, cancellationToken), robot).Count > 0;
+        return usable ? robot : null;
+    }
+
+    /// <summary>When each share that brings this robot ends; empty when none does.</summary>
+    private static List<DateTimeOffset?> Ends(IReadOnlyList<ReceivedAccess> received, VacuumRobot robot) =>
+        [.. received.Where(r => r.HolderId == robot.OwnerId && (r.ItemId is null || r.ItemId == robot.Id)).Select(r => r.Until)];
 
     /// <summary>The robot that this account holds, or null.</summary>
     public Task<VacuumRobot?> OwnedAsync(Guid ownerId, Guid id, CancellationToken cancellationToken) =>

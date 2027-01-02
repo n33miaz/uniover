@@ -212,14 +212,20 @@ internal sealed class VacuumPcApp : IAsyncDisposable
 
     public Guid Robot { get; private set; }
 
-    public static async Task<VacuumPcApp> StartAsync(PostgresFixture postgres)
+    public static async Task<VacuumPcApp> StartAsync(PostgresFixture postgres, params (string Key, string Value)[] settings)
     {
-        var transport = await PcSharingApp.StartAsync(postgres, new Dictionary<string, string?>
+        var extra = new Dictionary<string, string?>
         {
             ["Modules:Vacuum:Enabled"] = "true",
             // As in production: a PC that fell still counts as connected for a while.
             ["Modules:Devices:Transport:PresenceGraceSeconds"] = "150",
-        });
+        };
+        foreach (var (key, value) in settings)
+        {
+            extra[key] = value;
+        }
+
+        var transport = await PcSharingApp.StartAsync(postgres, extra);
         var app = new VacuumPcApp(transport, await transport.PersonAsync("Alice", [.. PcSharingApp.Permissions, Module]));
         app.Robot = await app.AddRobotAsync(app.Holder, 'a');
         return app;

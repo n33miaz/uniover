@@ -41,6 +41,7 @@ internal static class FamilyRules
         },
         [AccessPermissions.ShoppingModule] = new(StringComparer.Ordinal) { [ShareScopes.Use] = null },
         [ClimateAccess.Module] = new(StringComparer.Ordinal) { [ShareScopes.Use] = null },
+        [VacuumAccess.Module] = new(StringComparer.Ordinal) { [ShareScopes.Use] = null },
     };
 
     /// <param name="memberships">Every family the person is in.</param>
