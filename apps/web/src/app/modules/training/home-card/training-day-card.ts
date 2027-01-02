@@ -1,6 +1,7 @@
 import {
   ChangeDetectionStrategy,
   Component,
+  DestroyRef,
   computed,
   effect,
   inject,
@@ -90,6 +91,7 @@ export class TrainingDayCard {
   private readonly done = signal<boolean | null>(null);
   protected readonly full = signal(false);
   private starting = false;
+  private destroyed = false;
 
   private readonly ready = computed(
     () =>
@@ -154,16 +156,20 @@ export class TrainingDayCard {
     effect(() => {
       this.sessions.revision();
       if (!this.current()) return;
-      untracked(() => {
-        void this.store.loadHome();
-        void this.readDone();
-      });
+      untracked(() => this.read());
     });
+    inject(DestroyRef).onDestroy(() => (this.destroyed = true));
   }
 
   /** The app comes back without loading again: the day may be another. */
   protected refreshDay(): void {
     if (!this.current() || document.visibilityState === 'hidden') return;
+    this.read();
+  }
+
+  /** The open workout too: it may have started or ended where this page does not hear of it. */
+  private read(): void {
+    void this.store.loadCore();
     void this.store.loadHome();
     void this.readDone();
   }
@@ -250,10 +256,13 @@ export class TrainingDayCard {
     this.full.set(false);
     try {
       const outcome = await this.store.start(routineId);
-      if (outcome === 'started' || outcome === 'resumed')
-        await this.router.navigateByUrl('/treino/sessao');
-      else if (outcome === 'program-choice') await this.router.navigateByUrl('/treino');
-      else if (outcome === 'blocked') await this.store.loadCore();
+      // The person may be on another card or page by now: nothing takes them from there.
+      const here = !this.destroyed && this.current();
+      if (outcome === 'started' || outcome === 'resumed') {
+        if (here) await this.router.navigateByUrl('/treino/sessao');
+      } else if (outcome === 'program-choice') {
+        if (here) await this.router.navigateByUrl('/treino');
+      } else if (outcome === 'blocked') await this.store.loadCore();
       else if (outcome === 'storage-full') this.full.set(true);
     } finally {
       this.starting = false;

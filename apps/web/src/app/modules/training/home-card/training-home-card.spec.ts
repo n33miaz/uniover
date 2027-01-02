@@ -2,6 +2,7 @@ import { TestBed, type ComponentFixture } from '@angular/core/testing';
 import { Router } from '@angular/router';
 import { SessionRepository } from '../data/sessions/session-repository';
 import { TrainingSync } from '../data/sync/training-sync';
+import { TrainingAccountDbs } from '../data/training-account-dbs';
 import { TEST_ACCOUNT } from '../../../core/offline-queue/queue-test-kit';
 import { catalog, eventually, item, saveRoutine, setupScreen } from '../shell/screen-test-kit';
 import { TrainingHomeCard } from './training-home-card';
@@ -94,6 +95,73 @@ describe('TrainingHomeCard', () => {
     expect(text('.title')).toBe('Sem Rotinas Ainda');
     fixture.componentRef.setInput('current', true);
     await eventually(fixture, () => expect(read).toHaveBeenCalled());
+  });
+
+  const bring = (current: boolean) => {
+    fixture.componentRef.setInput('current', current);
+    fixture.detectChanges();
+  };
+  const pause = async () => {
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    fixture.detectChanges();
+  };
+  const dayCard = () => el.querySelector('app-training-day-card');
+
+  it('does not mount the data of a database that gets ready after another card came', async () => {
+    const dbs = TestBed.inject(TrainingAccountDbs);
+    let adopted!: () => void;
+    vi.spyOn(dbs, 'ensure').mockReturnValueOnce({
+      accountId: TEST_ACCOUNT,
+      db: kit.trainingDb,
+      isReady: () => false,
+      ready: new Promise<void>((resolve) => (adopted = resolve)),
+    } as never);
+    mount();
+    bring(false);
+    adopted();
+    await pause();
+    expect(dayCard()).toBeNull();
+  });
+
+  it('does not mount it again off screen when the account goes and comes back', async () => {
+    await withCatalog();
+    mount();
+    await shows('.title', 'Sem Rotinas Ainda');
+    bring(false);
+    kit.account.signInAs('another-account');
+    await pause();
+    kit.account.signInAs(TEST_ACCOUNT);
+    await pause();
+    expect(dayCard()).toBeNull();
+  });
+
+  it.each([
+    ['comes back to the front', () => (bring(false), bring(true))],
+    ['is shown again with the app', () => window.dispatchEvent(new Event('pageshow'))],
+  ])('reads the open workout again when the card %s', async (_, back) => {
+    await withCatalog();
+    await program(['A', THURSDAY]);
+    mount();
+    await shows('button', 'Começar');
+    // Written from outside this page: nothing here tells the card.
+    await workout({});
+    back();
+    await shows('.title', 'Treino Aberto em Outro Aparelho');
+  });
+
+  it.each([
+    ['another card comes', () => bring(false)],
+    ['the card is destroyed', () => fixture.destroy()],
+  ])('does not open the workout when %s while it starts', async (_, leave) => {
+    await withCatalog();
+    await program(['A', THURSDAY]);
+    const go = vi.spyOn(TestBed.inject(Router), 'navigateByUrl').mockResolvedValue(true);
+    mount();
+    await shows('button', 'Começar');
+    el.querySelector('button')!.click();
+    leave();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(go).not.toHaveBeenCalled();
   });
 
   it('does not say that a device that never read the account has no workouts', async () => {

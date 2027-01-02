@@ -52,11 +52,19 @@ export class TrainingHomeCard {
     effect(() => {
       const id = this.account.id();
       this.account.legacyDecided();
+      // What was ready for the account before is not ready for this one, even if that one comes back.
+      untracked(() => {
+        if (this.readyFor() !== id) this.readyFor.set(null);
+      });
       if (id === null || !this.current()) return;
       untracked(() => {
         const handle = this.dbs.ensure(id);
         if (handle.isReady()) this.readyFor.set(id);
-        else void handle.ready.then(() => this.account.id() === id && this.readyFor.set(id));
+        else
+          void handle.ready.then(() => {
+            // Another card may have come meanwhile: then nothing is mounted until this one is back.
+            if (this.account.id() === id && this.current()) this.readyFor.set(id);
+          });
       });
     });
   }
