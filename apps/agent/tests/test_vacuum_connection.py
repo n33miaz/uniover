@@ -15,6 +15,7 @@ from uniover_agent.composition import vacuum as vacuum_module
 from uniover_agent.composition.connection import run
 from uniover_agent.composition.system import EXIT_CREDENTIAL_REJECTED, silence_noisy_loggers
 from uniover_agent.config import Settings
+from uniover_agent.core import api_features
 from uniover_agent.core.vacuum_keys import LIST_NAME, VacuumVault
 from uniover_agent.ports.vacuum import VacuumRobot
 
@@ -217,6 +218,30 @@ async def test_a_handover_erases_only_after_the_other_process_left(
 
     await run_with(home, script, handover=True, update_handover=True)
     assert kept == [{LIST_NAME}, set()]
+
+
+async def test_a_pc_with_only_the_robot_asks_again_what_the_api_accepts(
+    home: Home, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    asked = 0
+
+    async def fetch(base_url: str, wait_seconds: float = 10.0) -> frozenset[str] | None:
+        nonlocal asked
+        asked += 1
+        return VACUUM if asked > 3 else None  # the API was asleep
+
+    monkeypatch.setattr(connection_module, "fetch_api_features", fetch)
+    monkeypatch.setattr(api_features, "FIRST_RETRY_SECONDS", 0.05)
+    declared: list[bool] = []
+
+    async def script(connection: ServerConnection) -> None:
+        api = Api(connection)
+        declared.append("vacuum.v1" in (await api.hello())["body"]["capabilities"])
+        declared.append("vacuum.v1" in (await api.hello())["body"]["capabilities"])
+        await connection.close(4403, "revoked")
+
+    await run_with(home, script, pc_control=False, self_care=False)
+    assert declared == [False, True]
 
 
 @pytest.mark.parametrize(
