@@ -492,8 +492,19 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
-      # Reaproveita o cache do Gradle que o deploy grava (só leitura aqui): o download pelo GitHub às vezes devolve 504.
+      # deploy.yml only builds the release APK, so the test dependencies reach the cache from this job, written on develop.
       - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+        with:
+          cache-read-only: ${{ github.ref != 'refs/heads/develop' }}
+      # The Gradle distribution and Maven Central sometimes answer 429 or 5xx for minutes: download with a growing wait
+      # before the tests, which run once. Test: .github/scripts/nightly-tv-launcher.test.mjs.
+      - name: Download the test dependencies
+        run: |
+          for wait in 0 30 90 180; do
+            sleep "$wait"
+            ./gradlew --no-daemon :app:robolectricRuntime :app:compileDebugUnitTestSources && break
+            [ "$wait" = 180 ] && { echo "::error::the test dependencies did not download after 4 attempts."; exit 1; }
+          done
       # O SDK do Android já vem na imagem do runner.
       - name: Testes de unidade e de tela
         run: ./gradlew --no-daemon testDebugUnitTest
