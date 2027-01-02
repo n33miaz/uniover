@@ -25,6 +25,7 @@ from uniover_agent.adapters.tv_nearby import (
 from uniover_agent.composition.samsung_phone import driven_ids
 from uniover_agent.composition.system import EXIT_FAILURE, EXIT_OK
 from uniover_agent.composition.tv_parked import ParkedTvs, power_on_the_named_tv
+from uniover_agent.composition.tv_parked_off import ParkedPowerOff, power_off_the_named_tv
 from uniover_agent.composition.tv_setup import TvSetup
 from uniover_agent.config import Settings, config_path
 from uniover_agent.core import (
@@ -37,11 +38,12 @@ from uniover_agent.core import (
 from uniover_agent.core.tv.discovery import SELECT_CAPABILITY, tv_select_handler
 from uniover_agent.core.tv.locator import normalize_id
 from uniover_agent.core.tv.question_target import (
+    POWER_OFF_TARGET_CAPABILITY,
     POWER_ON_TARGET_CAPABILITY,
     TARGET_CAPABILITY,
     only_for_this_tv,
 )
-from uniover_agent.ports import Clock, Transport
+from uniover_agent.ports import Clock, SecretStore, Transport
 
 
 @dataclass(frozen=True, slots=True)
@@ -89,7 +91,9 @@ def build_search(
     )
 
 
-def attach_discovery(setup: TvSetup, settings: Settings, clock: Clock) -> None:
+def attach_discovery(
+    setup: TvSetup, settings: Settings, clock: Clock, secrets: SecretStore | None = None
+) -> None:
     """Acrescenta `tv.discover.v1`: ao adicionar uma TV, o app mostra as que estão na rede."""
     search = build_search(settings.tv_host, setup.known, setup.transport, setup.envelopes)
     setup.handlers.update(search.handlers)
@@ -118,6 +122,14 @@ def attach_discovery(setup: TvSetup, settings: Settings, clock: Clock) -> None:
             setup.handlers["tv.power.on.v1"], parked, search.switching, is_this_tv
         )
         setup.capabilities.append(POWER_ON_TARGET_CAPABILITY)
+    setup.handlers["tv.power.off.v1"] = power_off_the_named_tv(
+        setup.handlers.get("tv.power.off.v1"),
+        parked,
+        ParkedPowerOff(parked, settings, clock, secrets),
+        search.switching,
+        is_this_tv,
+    )
+    setup.capabilities.append(POWER_OFF_TARGET_CAPABILITY)
 
     asking = [name for name in ("tv.permission.request.v1", "tv.pair.v1") if name in setup.handlers]
     for name in asking:

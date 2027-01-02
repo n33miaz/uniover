@@ -16,6 +16,8 @@ from uniover_agent.core.tv.session_types import TV_UNREACHABLE
 TARGET_CAPABILITY: Final = "tv.target.v1"
 # The same for `tv.power.on.v1`, which an older agent refuses with a `tvId`.
 POWER_ON_TARGET_CAPABILITY: Final = "tv.power.on.target.v1"
+# And for `tv.power.off.v1`.
+POWER_OFF_TARGET_CAPABILITY: Final = "tv.power.off.target.v1"
 TV_NOT_SELECTED: Final = "tv_not_selected"
 NOT_SELECTED_MESSAGE: Final = "este PC controla outra TV; escolha esta TV nele e tente de novo"
 

@@ -155,6 +155,14 @@ def _default_factory(host: str, token: str | None, name: str) -> SamsungClient:
     return client
 
 
+def brief_client(host: str, token: str | None, name: str) -> SamsungClient:
+    """A client that closes at once when the TV does not accept it, so that no question stays."""
+    client = _default_factory(host, token, name)
+    if isinstance(client, _SamsungTvWs):
+        client.keep_pending = False
+    return client
+
+
 async def fetch_samsung_info(host: str) -> dict[str, Any] | None:
     """O REST da própria TV (`/api/v2/`): energia, `duid` e MAC Wi-Fi numa só leitura."""
     return await get_json_bounded(

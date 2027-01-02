@@ -1,7 +1,7 @@
 """The TVs this PC drove and is not driving now (`tvs.json`): followed, and turned on when asked.
 
 Everything here reads who a TV says it is, or sends the wake packet a person asked for. No session
-is opened with one of these TVs and none of them is asked anything.
+is opened with one of these TVs here (`tv_parked_off` does) and none of them is asked anything.
 """
 
 import asyncio
@@ -36,12 +36,12 @@ def _kind(record: TvRecord) -> TvKindName:
     return cast(TvKindName, record["tv_kind"])
 
 
-def _known(record: TvRecord) -> TvKnown:
+def known_of(record: TvRecord) -> TvKnown:
     return TvKnown(record.get("tv_id_hint"), record.get("tv_mac"))
 
 
-def _opaque_ids(record: TvRecord) -> set[str]:
-    known = _known(record)
+def opaque_ids(record: TvRecord) -> set[str]:
+    known = known_of(record)
     values = [value for value in (known.hint, *known.macs) if value]
     return {opaque_id(DiscoveredTv(record["tv_host"], _kind(record), (v,))) for v in values}
 
@@ -52,7 +52,7 @@ class ParkedTvs:
     def __init__(
         self, config: Path, settings: Settings, clock: Clock, *, leaving: Callable[[], bool]
     ) -> None:
-        self._config, self._settings, self._clock = config, settings, clock
+        self.config, self._settings, self._clock = config, settings, clock
         self._leaving = leaving
         # The search of each TV keeps its own pace between turns.
         self._searches: dict[frozenset[str], Find] = {}
@@ -61,34 +61,39 @@ class ParkedTvs:
 
     def named(self, tv_id: str) -> TvRecord | None:
         """The TV with that opaque id; `None` when no record has it, or more than one does."""
-        found = [record for record in parked_tvs(self._config) if tv_id in _opaque_ids(record)]
+        found = [record for record in parked_tvs(self.config) if tv_id in opaque_ids(record)]
         return found[0] if len(found) == 1 else None
 
     # ---- where it is ----
 
     async def _is_at(self, host: str, record: TvRecord) -> bool:
         identity = await identify_tv(_kind(record), host)
-        return identity is not None and _known(record).matches(identity)
+        return identity is not None and known_of(record).matches(identity)
 
     async def silent(self, tv_id: str) -> bool:
-        """Is it a TV this PC knows that answers neither where it was last seen nor at an address
-        that Windows has for it now?"""
+        """Is it a TV this PC knows that answers nowhere this PC would look?"""
         record = self.named(tv_id)
-        if record is None:
-            return False
+        return record is not None and await self.address_of(record) is None
+
+    async def address_of(self, record: TvRecord) -> str | None:
+        """Where this very TV answers: where it was last seen, or at an address that Windows has for
+        it now."""
         try:
             table = await arp_table()
         except OSError:
             table = {}
-        hosts = [record["tv_host"], *(h for mac in _known(record).macs for h in table.get(mac, []))]
+        hosts = [
+            record["tv_host"],
+            *(h for mac in known_of(record).macs for h in table.get(mac, [])),
+        ]
         for host in dict.fromkeys(hosts):
             if await self._is_at(host, record):
-                return False
-        return True
+                return host
+        return None
 
     async def step(self) -> None:
         """Looks for one of the TVs; the next call looks for the next one."""
-        records = parked_tvs(self._config)
+        records = parked_tvs(self.config)
         if not records or self._leaving():
             return
         record = records[self._turn % len(records)]
@@ -97,12 +102,12 @@ class ParkedTvs:
             return
         located = await self._search_of(record)(record["tv_host"])
         # The file may have changed during the search: a TV chosen meanwhile is not parked any more.
-        if located is None or self._leaving() or record not in parked_tvs(self._config):
+        if located is None or self._leaving() or record not in parked_tvs(self.config):
             return
         moved = {**record, "tv_host": located.host}
         if located.mac:
             moved.setdefault("tv_mac", located.mac)
-        remember_tvs(self._config, moved)
+        remember_tvs(self.config, moved)
         _log.info("uma TV que este PC não controla agora mudou de endereço; guardei o novo")
 
     def _search_of(self, record: TvRecord) -> Find:
@@ -111,7 +116,7 @@ class ParkedTvs:
             self._searches[key] = build_locator(
                 _kind(record),
                 record["tv_host"],
-                _known(record),
+                known_of(record),
                 self._clock,
                 empty_searches_limit=self._settings.tv_locator_empty_searches,
                 slow_search_seconds=self._settings.tv_locator_slow_search_seconds,
@@ -130,12 +135,12 @@ class ParkedTvs:
 
     async def _is_on(self, record: TvRecord) -> bool:
         if _kind(record) == "samsung":
-            return await read_samsung(record["tv_host"], _known(record)) == "on"
+            return await read_samsung(record["tv_host"], known_of(record)) == "on"
         return False  # the others do not say it without a session
 
     async def power_on(self, record: TvRecord) -> PowerOnResult | None:
         """The wake packet to the hardware address of this TV; `None` when none could leave."""
-        mac = next(iter(_known(record).macs), None)
+        mac = next(iter(known_of(record).macs), None)
         if mac is None:
             return None
         if mac in self._waking:
@@ -159,6 +164,12 @@ class ParkedTvs:
             if self._clock.monotonic() >= until or await self._is_on(record):
                 return
             await send_wake_on_lan(mac, record["tv_host"])
+
+    def stop_waking(self, record: TvRecord) -> None:
+        """Somebody wants it off now: no packet of an earlier request may turn it on again."""
+        for mac in known_of(record).macs:
+            if (task := self._waking.get(mac)) is not None:
+                task.cancel()
 
     async def aclose(self) -> None:
         for task in list(self._waking.values()):
