@@ -182,7 +182,8 @@ internal sealed class FakeAgent : IAsyncDisposable
                 using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(2));
                 await _socket.CloseAsync(WebSocketCloseStatus.NormalClosure, "bye", timeout.Token);
             }
-            catch (Exception ex) when (ex is WebSocketException or OperationCanceledException)
+            catch (Exception ex) when (ex is WebSocketException or OperationCanceledException
+                or IOException { InnerException: ObjectDisposedException })
             {
                 // Já caiu.
             }
