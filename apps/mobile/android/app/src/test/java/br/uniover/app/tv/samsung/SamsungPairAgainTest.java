@@ -265,8 +265,25 @@ public class SamsungPairAgainTest {
     }
 
     @Test
-    public void aRefusalStaysUntilAPairingFromThePhone() throws Exception {
+    public void oneRefusalIsTriedOnceMoreAfterTheRest() throws Exception {
         bench.answers(FakeSamsungTv.Allow.REFUSE);
+        assertEquals(TvError.NOT_PAIRED, bench.result());
+        bench.accepts();
+        int before = bench.openings();
+        assertEquals(TvError.NOT_PAIRED, bench.result());
+        assertEquals("never twice in a row", before, bench.openings());
+        bench.restart();
+        SystemClock.sleep(bench.options.unansweredRestMs);
+        bench.dateAhead = bench.options.unansweredRestMs;
+        assertEquals("open", bench.result());
+    }
+
+    @Test
+    public void twoRefusalsStayUntilAPairingFromThePhone() throws Exception {
+        bench.answers(FakeSamsungTv.Allow.REFUSE);
+        assertEquals(TvError.NOT_PAIRED, bench.result());
+        SystemClock.sleep(bench.options.unansweredRestMs);
+        bench.dateAhead = bench.options.unansweredRestMs;
         assertEquals(TvError.NOT_PAIRED, bench.result());
         int before = bench.openings();
         bench.restart();

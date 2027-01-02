@@ -27,6 +27,8 @@ final class SamsungOptions {
     long[] silentRestMs = { 0, 60_000 };
     /** After this many openings in a row without an accept, by a TV that is on, it is left alone for a long rest. */
     int silentOpenings = 3;
+    /** The separate sessions in which the TV must refuse the token before only a new pairing opens it again. */
+    int refusals = 2;
     /** The rest after the TV gave up its question once: it may still be on the screen. */
     long gaveUpRestMs = 60_000;
     /** The long rest of a TV that never answered; after it the token is tried once more. */

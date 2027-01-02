@@ -84,6 +84,12 @@ public class RokuMovedTest {
     }
 
     @Test
+    public void aRokuWhoseAddressWentToAnotherOneMoved() throws Exception {
+        roku.info("X000000TEST2", "");
+        assertTrue(family.mayHaveMoved(paired(HERE.getHostAddress())));
+    }
+
+    @Test
     public void aRokuThatAnswersOrRefusesWhereItWasDidNotMove() throws Exception {
         assertTrue(family.mayHaveMoved(paired(OLD)));
         assertFalse(family.mayHaveMoved(paired(HERE.getHostAddress())));
