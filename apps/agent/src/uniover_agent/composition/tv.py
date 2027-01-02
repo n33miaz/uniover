@@ -489,12 +489,16 @@ def build_samsung_tv(  # noqa: PLR0913, PLR0915, PLR0917 - idem `build_tv`
         )
         phone.leave()  # the PC has its own now, and it comes first
         ids = samsung_identity_of(known.hint, known.mac)
-        forget_samsung_inputs_refusal(secrets, settings.tv_name, ids)
         if inputs is not None:
             inputs.paired()
-        if value == current and pin is not None and (seen := pin.confirm()) is not None:
-            # The same token, allowed again: the TV may have a new certificate.
-            remember_samsung_certificate(secrets, settings.tv_name, ids, seen)
+        seen = pin.confirm() if pin is not None else None
+        try:
+            forget_samsung_inputs_refusal(secrets, settings.tv_name, ids)
+            if value == current and seen is not None:
+                # The same token, allowed again: the TV may have a new certificate.
+                remember_samsung_certificate(secrets, settings.tv_name, ids, seen)
+        except Exception as exc:  # the accept is worth more than its record
+            _log.warning("não guardei o aceite da TV Samsung (%s)", type(exc).__name__)
         return value
 
     def keep_token(value: str) -> None:
@@ -504,11 +508,12 @@ def build_samsung_tv(  # noqa: PLR0913, PLR0915, PLR0917 - idem `build_tv`
             phone.renew(value)
             return
         ids = samsung_identity_of(known.hint, known.mac)
+        seen = pin.confirm() if pin else None  # before the vault, which may fail
         # Without a name yet, the token still has to be recorded once the TV says who it is.
         access.token, access.mine = value, bool(ids)
         set_aside_samsung_token(secrets, settings.tv_name, ids)
         displaced = kept_samsung_tokens(secrets, settings.tv_name, ids)
-        save_samsung_token(secrets, settings.tv_name, ids, value, pin.confirm() if pin else None)
+        save_samsung_token(secrets, settings.tv_name, ids, value, seen)
 
     def learn_identity(found: TvIdentity) -> None:
         nonlocal displaced

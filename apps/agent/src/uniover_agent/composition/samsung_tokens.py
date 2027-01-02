@@ -14,6 +14,7 @@ entry by the opaque id the API knows the TV by; `samsung-phone-of:<name>` leads 
 the TV gives itself. Nothing here moves one kind of permission into the slot of the other.
 """
 
+import contextlib
 import json
 from collections.abc import Iterable
 from dataclasses import asdict, replace
@@ -75,9 +76,23 @@ def _read(secrets: SecretStore, key: str) -> SavedToken | None:
 
 def _write(secrets: SecretStore, key: str, saved: SavedToken | None) -> None:
     """The certificate goes last and an old one goes first: stopping halfway leaves a token
-    without a certificate (which is not sent), never one paired with another TV's."""
-    if _read(secrets, key) == saved:
+    without a certificate (which is not sent), never one paired with another TV's. A vault that
+    fails on the way gets back what it had."""
+    before = _read(secrets, key)
+    if before == saved:
         return
+    if before and saved and before.token == saved.token and saved.certificate is not None:
+        secrets.set(_certificate_key(key), saved.certificate)
+        return
+    try:
+        _replace(secrets, key, saved)
+    except Exception:
+        with contextlib.suppress(Exception):
+            _replace(secrets, key, before)
+        raise
+
+
+def _replace(secrets: SecretStore, key: str, saved: SavedToken | None) -> None:
     secrets.delete(_certificate_key(key))
     if saved is None:
         secrets.delete(key)
@@ -131,12 +146,12 @@ def samsung_identity_of(*names: str | None) -> tuple[str, ...]:
 
 
 def _kept_token(secrets: SecretStore, tv_name: str, identity: tuple[str, ...]) -> SavedToken | None:
-    """Earlier versions named the entry with the configuration's own spelling: tried last."""
+    """Earlier versions named the entry with the configuration's own spelling: tried last. One
+    with its certificate comes first: the other may be half of a save that stopped."""
     older = (name for key in identity for name in (f"uuid:{key}", key.replace(":", "-")))
-    for name in (*identity, *older):
-        if saved := _read(secrets, samsung_kept_key(tv_name, name)):
-            return saved
-    return None
+    found = [_read(secrets, samsung_kept_key(tv_name, name)) for name in (*identity, *older)]
+    kept = [saved for saved in found if saved is not None]
+    return next((saved for saved in kept if saved.certificate), kept[0] if kept else None)
 
 
 def adopt_samsung_token(
@@ -184,13 +199,20 @@ def select_samsung_token(
         return active, active is not None
     recorded = secrets.get(samsung_owner_key(tv_name))
     owner = next(iter(samsung_identity_of(recorded)), None)
+    half = active is not None and samsung_certificate(secrets, tv_name) is None
     if active is not None and owner in identity:
+        whole = _kept_token(secrets, tv_name, identity) if half else None
+        if whole is not None and whole.certificate is not None:
+            save_samsung_token(secrets, tv_name, identity, *whole)
+            return whole.token, True
         if recorded != identity[0]:
             certificate = samsung_certificate(secrets, tv_name)
             save_samsung_token(secrets, tv_name, identity, active, certificate)
         return active, True
     if active is not None and owner is not None:
-        _write(secrets, samsung_kept_key(tv_name, owner), _read(secrets, slot))
+        former = _kept_token(secrets, tv_name, (owner,)) if half else None
+        if former is None or former.certificate is None:
+            _write(secrets, samsung_kept_key(tv_name, owner), _read(secrets, slot))
         for mark in _mark_slots(tv_name):
             _set_mark(secrets, _kept_mark_key(mark, owner), secrets.get(mark) is not None)
     kept = _kept_token(secrets, tv_name, identity)
@@ -253,14 +275,15 @@ def save_samsung_token(
     saved = SavedToken(token, certificate)
     if certificate is not None:
         secrets.set(SAMSUNG_FIRST_START_KEY, "[]")
+    # Under every identifier: the config may later keep only one of them. Before the slot: a save
+    # that stops halfway leaves a whole pair in one of the two.
+    for key in identity:
+        _write(secrets, samsung_kept_key(tv_name, key), saved)
     _write(secrets, samsung_token_name(tv_name), saved)
     if not identity:
         secrets.delete(samsung_owner_key(tv_name))
         return
     secrets.set(samsung_owner_key(tv_name), identity[0])
-    # Under every identifier: the config may later keep only one of them.
-    for key in identity:
-        _write(secrets, samsung_kept_key(tv_name, key), saved)
 
 
 def keep_samsung_token_names(
