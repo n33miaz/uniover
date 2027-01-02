@@ -20,9 +20,11 @@
   </span>
 </div>
 
-@if (scene(); as drawn) {
-  <app-climate-setup-scene [scene]="drawn" [missing]="problem()?.step === 'app'" />
-}
+<app-climate-setup-scene
+  [scene]="scene()"
+  [missing]="step() === 'app' && problem()?.step === 'app'"
+  [refused]="refusedToken()"
+/>
 
 <section class="view" [attr.aria-busy]="busy()">
   @if (problem(); as why) {

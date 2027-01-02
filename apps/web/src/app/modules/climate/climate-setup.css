@@ -224,12 +224,6 @@ summary {
   .bar {
     grid-column: 1 / -1;
   }
-  /* A step without a drawing stays in the middle. */
-  .bar + .view {
-    width: min(100%, 30rem);
-    grid-column: 1 / -1;
-    justify-self: center;
-  }
   app-climate-setup-scene {
     max-height: 380px;
     align-self: center;

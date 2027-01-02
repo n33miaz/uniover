@@ -1,3 +1,4 @@
+import { NgTemplateOutlet } from '@angular/common';
 import {
   ChangeDetectionStrategy,
   Component,
@@ -8,8 +9,10 @@ import {
   linkedSignal,
 } from '@angular/core';
 import { PrefersReducedMotion } from '../../shared/ui/prefers-reduced-motion';
+import { LG_SITE } from './climate-brands';
 
-export type SetupScene = 'brand' | 'app';
+/** One drawing per step of the setup; `link` is the wait for the maker, and stays when it refuses the token. */
+export type SetupScene = 'brand' | 'app' | 'site' | 'create' | 'paste' | 'link' | 'done';
 
 interface Film {
   /** How long each beat stays, in ms: the first is the drawing at rest, the last its end. Then it starts again. */
@@ -23,7 +26,29 @@ const FILMS: Partial<Record<SetupScene, Film>> = {
     beats: [700, 1700, 1100, 1100, 1200, 2600],
     finger: [null, '160px, 96px', null, '96px, 193px', '196px, 227px', null],
   },
+  site: {
+    beats: [700, 1900, 1900, 2600],
+    finger: [null, '284px, 74px', '264px, 112px', '226px, 199px'],
+  },
+  create: {
+    beats: [700, 1500, 2200, 1900, 1500, 2600],
+    finger: [null, '246px, 182px', '210px, 96px', '58px, 133px', '232px, 217px', null],
+  },
+  paste: {
+    beats: [700, 1900, 2000, 2200],
+    finger: [null, '144px, 108px', '276px, 157px', '280px, 206px'],
+  },
 };
+
+/** Where each piece of the party of the end goes, around the unit. */
+const BITS = Array.from({ length: 18 }, (_, at) => {
+  const angle = (at / 18) * 2 * Math.PI;
+  const reach = at % 2 ? 1 : 0.72;
+  return {
+    x: `${Math.round(Math.cos(angle) * 165 * reach)}px`,
+    y: `${Math.round(Math.sin(angle) * 120 * reach)}px`,
+  };
+});
 
 /**
  * What is drawn above the words of each step: only a picture, the words say everything. Each drawing plays what to touch, in
@@ -32,14 +57,20 @@ const FILMS: Partial<Record<SetupScene, Film>> = {
  */
 @Component({
   selector: 'app-climate-setup-scene',
+  imports: [NgTemplateOutlet],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './climate-setup-scene.html',
-  styleUrl: './climate-setup-scene.css',
+  styleUrls: [
+    './climate-setup-scene.css',
+    './climate-setup-scene-site.css',
+    './climate-setup-scene-end.css',
+  ],
   host: {
     'aria-hidden': 'true',
     '[attr.data-scene]': 'scene()',
     '[class]': 'reached()',
     '[class.missing]': 'missing()',
+    '[class.refused]': 'refused()',
   },
 })
 export class ClimateSetupScene {
@@ -48,6 +79,11 @@ export class ClimateSetupScene {
   readonly scene = input.required<SetupScene>();
   /** The terms of the maker were not accepted: the drawing starts where they are. */
   readonly missing = input(false);
+  readonly refused = input(false);
+
+  protected readonly site = LG_SITE;
+  protected readonly address = new URL(LG_SITE.url).host;
+  protected readonly bits = BITS;
 
   private readonly film = computed(() => FILMS[this.scene()]);
   private readonly last = computed(() => (this.film()?.beats.length ?? 1) - 1);
