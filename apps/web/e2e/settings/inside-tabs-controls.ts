@@ -192,7 +192,8 @@ export const CONTROLS: Readonly<Record<string, readonly string[]>> = {
   ],
 };
 
-/** What is new since then: a removed computer keeps its dates in a fold. */
+/** What is new since then: why sessions end, and the dates of a removed computer in a fold. */
 export const ADDED: Readonly<Record<string, readonly string[]>> = {
+  Sistema: ['button "30 Dias"', 'button "7 Dias"', 'button "Atualizar"'],
   Dispositivos: ['fold "Detalhes"'],
 };
