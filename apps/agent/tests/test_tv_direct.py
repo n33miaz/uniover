@@ -641,6 +641,14 @@ async def wait_for(predicate: Callable[[], bool], seconds: float = 3.0) -> None:
         await asyncio.sleep(0.005)
 
 
+def wait_blocking(predicate: Callable[[], bool], seconds: float = 5.0) -> None:
+    """Espera sem ceder a vez: o laço principal segue parado enquanto as outras threads andam."""
+    deadline = time.monotonic() + seconds
+    while not predicate():
+        assert time.monotonic() < deadline, "a condição não ficou verdadeira a tempo"
+        time.sleep(0.005)
+
+
 async def open_on_the_lane(rig: ThreadRig, scopes: list[str]) -> None:
     host = rig.pc.host
     direct = rig.pc.direct
@@ -685,7 +693,8 @@ async def test_a_blocked_main_loop_never_blocks_the_input_loop_and_the_excess_is
         rig.phone(INPUT_CHANNEL, tv_message("UP", f"k{n}"))
     rig.phone(POINTER_CHANNEL, {"k": "ping", "n": 9, "t": int(time.time() * 1000)})
     # O laço principal parado (a falta de memória medida em produção): `sleep` libera o GIL.
-    time.sleep(0.5)  # noqa: ASYNC251
+    # O sinal de vida é o último da fila da entrada: com o pong, as 40 teclas já passaram.
+    wait_blocking(lambda: any(m.get("k") == "pong" for _, m in list(rig.peer.sent)))
 
     # Sem ceder a vez ao laço principal: a entrada respondeu o sinal de vida e recusou o excesso.
     pongs = [m for c, m in rig.peer.sent if c == POINTER_CHANNEL and m.get("k") == "pong"]
@@ -891,12 +900,16 @@ async def test_revoking_with_keys_parked_in_the_bridge_executes_none_of_them(
         rig.phone(INPUT_CHANNEL, tv_message("UP", f"k{n}"))
     # A revogação chega (laço da entrada) com o laço principal parado: as teclas ficaram na ponte.
     closing: list[asyncio.Future[None]] = []
+    closed = threading.Event()
 
     def revoke() -> None:
         closing.append(asyncio.ensure_future(direct.close(SESSION, "revoked")))
+        closing[0].add_done_callback(lambda _: closed.set())
 
     host.post(revoke)
-    time.sleep(0.5)  # noqa: ASYNC251
+    # Espera o fim do `close` sem ceder a vez: um prazo fixo não basta numa máquina carregada.
+    assert closed.wait(timeout=5.0), "o fechamento não terminou com o laço principal parado"
+    closing[0].result()
 
     assert direct.session_id is None
     assert rig.tv.keys == []  # o laço principal ainda não viu nada
