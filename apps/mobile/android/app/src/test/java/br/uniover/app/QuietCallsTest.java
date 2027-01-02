@@ -32,7 +32,11 @@ import org.robolectric.shadows.ShadowWebView;
 @RunWith(RobolectricTestRunner.class)
 @Config(
     instrumentedPackages = "androidx.webkit",
-    shadows = { MainActivityPasskeysTest.FakeFeature.class, MainActivityPasskeysTest.FakeServiceWorkers.class }
+    shadows = {
+        MainActivityPasskeysTest.FakeFeature.class,
+        MainActivityPasskeysTest.FakeSettings.class,
+        MainActivityPasskeysTest.FakeServiceWorkers.class
+    }
 )
 public class QuietCallsTest {
 
