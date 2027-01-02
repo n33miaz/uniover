@@ -14,6 +14,7 @@
         </li>
       </ul>
       <app-download-help [from]="'browser'" [kind]="offer().kind" [browser]="browser()" />
+      <ng-container *ngTemplateOutlet="owner" />
       <button
         type="button"
         class="next primary ui-btn block"
@@ -36,6 +37,7 @@
         </li>
       </ul>
       <app-download-help [from]="'windows'" [kind]="offer().kind" [browser]="browser()" />
+      <ng-container *ngTemplateOutlet="owner" />
       <button
         type="button"
         class="next primary ui-btn block"
@@ -62,6 +64,8 @@
           Ele se conecta sozinho à sua conta. Na primeira vez leva alguns minutos.
         </li>
       </ul>
+      <!-- O programa já pode ter a conta desta página: trocá-la aqui não mudaria a dele. -->
+      <app-pc-owner [canSwitch]="false" />
       <button
         type="button"
         class="next ui-btn block"
@@ -82,6 +86,7 @@
         <p class="lead" i18n="@@devices.connect-page.approve-here">
           O código aparece junto do QR, na janela do UniOver.
         </p>
+        <ng-container *ngTemplateOutlet="owner" />
         <button
           type="button"
           class="approve primary ui-btn block"
@@ -93,6 +98,9 @@
         <p class="or" i18n="@@devices.connect-page.approve-or-phone">
           Ou aponte a câmera do celular para o QR.
         </p>
+        <p class="phone-account or" i18n="@@devices.owner.phone">
+          Pelo celular, vale a conta que está aberta nele.
+        </p>
       } @else {
         <ul class="todo">
           <li i18n="@@devices.connect-page.approve-scan">
@@ -101,6 +109,7 @@
           <li i18n="@@devices.connect-page.approve-tap">
             Aponte a câmera para o QR. O computador se conecta sozinho.
           </li>
+          <li i18n="@@devices.owner.phone">Pelo celular, vale a conta que está aberta nele.</li>
           @if (!signedIn()) {
             <li i18n="@@devices.connect-page.approve-sign-in">
               Sem o celular por perto, entre na sua conta aqui e aprove com o código.
@@ -174,6 +183,7 @@
       <h1 tabindex="-1" i18n="@@devices.connect-page.connected-title">
         {{ pc()?.name }} Está Conectado
       </h1>
+      <app-pc-owner [state]="'is'" />
       <dl class="after">
         <div>
           <dt i18n="@@devices.connect-page.after-phone">No celular</dt>
@@ -197,3 +207,7 @@
     </section>
   }
 }
+
+<ng-template #owner>
+  <app-pc-owner (switchAccount)="switchAccount.emit()" />
+</ng-template>

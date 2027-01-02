@@ -2,6 +2,7 @@ import { FAILURE_HELP, failureHelpFor, type FailureHelpKind } from './failure-he
 
 const KINDS: { readonly [K in FailureHelpKind]: K } = {
   network: 'network',
+  'server-returning': 'server-returning',
   session: 'session',
   forbidden: 'forbidden',
   'pc-off': 'pc-off',
@@ -29,6 +30,11 @@ describe('FAILURE_HELP', () => {
       title: 'Sem Internet',
       message: 'O celular não está conseguindo falar com o servidor.',
       fix: 'Confira a internet do celular.',
+    });
+    expect(FAILURE_HELP['server-returning']).toEqual({
+      title: 'Sem Resposta',
+      message: 'O UniOver está iniciando. Tente de novo em instantes.',
+      fix: 'Espere alguns segundos.',
     });
     expect(FAILURE_HELP.session).toEqual({
       title: 'Sessão Expirada',

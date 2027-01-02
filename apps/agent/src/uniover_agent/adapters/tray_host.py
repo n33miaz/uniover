@@ -131,6 +131,8 @@ def _write_state(  # noqa: PLR0913 - estado, destino e opções da gravação
         "viewing": view.screen_session,
         # O que o item da trava faz e o texto dele (nulo esconde o item).
         "lock": {"step": view.lock, "label": LOCK_LABELS[view.lock]} if view.lock else None,
+        # O que o item dos arquivos faz e a linha curta sob o nome dele (nulo esconde o item).
+        "files": {"step": view.files.step, "detail": view.files.detail} if view.files else None,
         "menu": [
             None if entry is None else {"action": entry.action, "label": entry.label}
             for entry in MENU
@@ -385,7 +387,7 @@ def run_host(  # noqa: PLR0912, PLR0913, PLR0917, PLR0915 - integra processo e c
                         continue
                 elif line.startswith("ACTION "):
                     # "Parar de mostrar a tela" traz junto a visualização que o menu mostrava, e o
-                    # item da trava, o que ele dizia fazer.
+                    # item da trava e o dos arquivos, o que ele dizia fazer.
                     action, _, shown = line[7:].partition(" ")
                     if any(
                         isinstance(entry, MenuEntry) and entry.action == action for entry in MENU

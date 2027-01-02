@@ -95,6 +95,10 @@ public sealed record AuditSourceInfo(
 /// <c>To</c> não. <c>PersonId</c> casa a conta que agiu e, onde a fonte sabe, a conta que sofreu a ação.
 /// </summary>
 /// <param name="Limit">Quantas linhas a fonte devolve, no máximo (o agregador pede uma a mais para saber se há próxima página).</param>
+/// <param name="Things">
+/// Only what was done to these things of the source (the TVs, the PCs), by id; null = all. With it, <c>PersonId</c> matches only who acted,
+/// and an empty list gives nothing and makes no query. Ask it only of a source that knows the things.
+/// </param>
 public sealed record AuditQuery(
     int Limit,
     DateTimeOffset? From = null,
@@ -102,7 +106,8 @@ public sealed record AuditQuery(
     Guid? PersonId = null,
     IReadOnlyList<string>? Actions = null,
     AuditOutcome? Outcome = null,
-    AuditCursor? After = null);
+    AuditCursor? After = null,
+    IReadOnlyCollection<Guid>? Things = null);
 
 /// <summary>
 /// Porta de LEITURA da trilha de auditoria de um módulo. Cada módulo dono de uma tabela de auditoria implementa esta

@@ -16,6 +16,7 @@ import { HelpSheet } from './help-sheet';
         [help]="view.help"
         [canRetry]="view.canRetry"
         [opener]="help.opener"
+        [ended]="view.ended"
         (retry)="help.retry(view.key)"
         (closed)="help.close(view.key)"
       />

@@ -50,7 +50,8 @@ async function prepare(page: Page, scheme: Scheme, orient: Orientation) {
   if (size) await page.setViewportSize(size);
 }
 
-const secretLink = '/convite#' + 'a'.repeat(43);
+/** An invite that the simulated API knows: its form opens. */
+const secretLink = () => `/convite#${mock.seedInvite().token}`;
 const STRONG = 'Uma-senha-bem-longa-9!';
 
 async function openLogin(page: Page) {
@@ -58,12 +59,12 @@ async function openLogin(page: Page) {
   await expect(page.getByRole('heading', { level: 1, name: 'Entrar' })).toBeVisible();
 }
 
-async function openInvite(page: Page, link = secretLink) {
+async function openInvite(page: Page, link = secretLink()) {
   await page.goto(link);
 }
 
 /** Abre o convite de novo do zero (a tela de entrada no meio garante outra instância da tela, sem espera correndo). */
-async function reopenInvite(page: Page, link = secretLink) {
+async function reopenInvite(page: Page, link = secretLink()) {
   await page.goto('/entrar');
   await openInvite(page, link);
 }
@@ -237,9 +238,7 @@ for (const scheme of SCHEMES) {
       });
 
       test('convite: não vale mais, sem link e link incompleto', async ({ page }, info) => {
-        await openInvite(page);
-        await fillInvite(page);
-        await submitInvite(page).click();
+        await openInvite(page, '/convite#' + 'a'.repeat(43));
         await expect(page.getByRole('alert')).toContainText('Este convite não vale mais');
         await shoot(page, info, 'convite-nao-vale-mais', scheme, orient);
 

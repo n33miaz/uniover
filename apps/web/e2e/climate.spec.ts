@@ -4,6 +4,7 @@ import { ClimateMock, mockClimateApi } from './climate-mock';
 import { expect, expectNoHorizontalScroll, test } from './fixtures';
 import { expectNoA11yViolations, settle, smallTargets } from './screens/screen-helpers';
 import { installFakeEventSource, mockTvApi } from './tv/tv-mock';
+import { openModule } from './home/open-module';
 
 // The API is mocked by Playwright routes, which do not see what goes through the service worker.
 test.use({ serviceWorkers: 'block' });
@@ -52,7 +53,7 @@ test('from the card of the home to a changed degree and a schedule', async ({ pa
   });
 
   await page.goto('/');
-  await page.getByRole('link', { name: 'Ar: Abrir controle' }).click();
+  await openModule(page, 'climate');
   await expect(page).toHaveURL(/\/ar$/);
   await expect(dial(page)).toHaveAttribute('aria-valuenow', '22');
 
@@ -80,22 +81,57 @@ test('from the card of the home to a changed degree and a schedule', async ({ pa
   await expect(page.getByText(/Desliga em (29|30) min/)).toBeVisible();
 });
 
-test('with the module off there is no card, the address goes home, and the day has one question', async ({
+/**
+ * Stops the time of the page, so that the rest of the degrees and the frames only pass with `runFor`, however slow the
+ * machine is. It needs `page.clock.install()` before the screen opens.
+ */
+async function holdTime(page: Page) {
+  await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 5000);
+}
+
+/** To the TV and back, with no reload: the home opens again in the same start of the app. */
+async function leaveAndReturn(page: Page) {
+  const start = () => page.evaluate(() => performance.timeOrigin);
+  const before = await start();
+  await openModule(page, 'tv');
+  await expect(page).toHaveURL(/\/tv\/?$/);
+  await page.getByRole('link', { name: 'Voltar ao Início' }).click();
+  await expect(page).toHaveURL('/');
+  await expect(page.locator('article[data-module="tv"]')).toBeVisible();
+  await settle(page);
+  expect(await start()).toBe(before);
+}
+
+test('with the module off there is no card, the address goes home, and each start asks once', async ({
   page,
 }) => {
   climate.on = false;
   await page.goto('/');
   await expect(page.locator('article[data-module="tv"]')).toBeVisible();
   await expect.poll(readings).toBe(1);
+  await leaveAndReturn(page);
+  expect(readings()).toBe(1);
+
   await page.reload();
   await expect(page.locator('article[data-module="tv"]')).toBeVisible();
-  await settle(page);
+  await expect.poll(readings).toBe(2);
+  await leaveAndReturn(page);
   await expect(page.locator('article[data-module="climate"]')).toHaveCount(0);
-  expect(readings()).toBe(1);
+  expect(readings()).toBe(2);
 
   await page.goto('/ar');
   await expect(page).toHaveURL(/\/$/);
   await expect(page.locator('article[data-module="tv"]')).toBeVisible();
+});
+
+test('with the module on the day has one question, also after a reload', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.locator('article[data-module="climate"]')).toBeVisible();
+  await expect.poll(readings).toBe(1);
+  await page.reload();
+  await expect(page.locator('article[data-module="climate"]')).toBeVisible();
+  await leaveAndReturn(page);
+  expect(readings()).toBe(1);
 });
 
 test('the name opens the units, and one of them takes the page', async ({ page }) => {
@@ -170,6 +206,63 @@ test('the header and the pill sit where the TV has them', async ({ page }) => {
   await expect(page.getByRole('dialog', { name: 'Desligar o ar?' })).toBeVisible();
   expect(await places(page, keys)).toEqual(tvKeys);
 });
+
+/** What the eye compares in a header: the place, the letter and the colours of each piece, in the order of the page. */
+const looks = (page: Page) =>
+  page.evaluate(() => {
+    const pieces =
+      '.back, .circle.bare, .head app-status-dot, .power, .head app-tv-icon:not(.chevron)';
+    const head = document.querySelector('.head')!;
+    return [head, ...head.querySelectorAll(pieces)].map((piece) => {
+      const { left, top, width, height } = piece.getBoundingClientRect();
+      const { backgroundColor, borderColor, borderRadius } = getComputedStyle(piece);
+      const key = piece.matches('.circle');
+      const color = piece.matches('.power') ? getComputedStyle(piece).color : '';
+      const box = [left, top, width, height].map(Math.round).join(' ');
+      return [
+        piece.classList[0] ?? piece.localName,
+        box,
+        color,
+        backgroundColor,
+        key && borderColor,
+        borderRadius,
+      ];
+    });
+  });
+
+for (const [width, height] of [
+  [360, 640],
+  [412, 800],
+] as const)
+  test(`the header has the measures of the TV header, ${width}`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    const title = () =>
+      page.locator('.head .title-text').evaluate((text) => {
+        const { top, left, width, height } = text.getBoundingClientRect();
+        const { fontSize, fontWeight, color } = getComputedStyle(text);
+        // The letters differ; the line they stand on, its middle and its type do not.
+        return [Math.round(top), height, Math.round(left + width / 2), fontSize, fontWeight, color];
+      });
+    await page.goto('/tv');
+    await expect(page.locator('app-directional-ring')).toBeVisible();
+    await uncovered(page);
+    const [tv, tvTitle] = [await looks(page), await title()];
+    await open(page);
+    expect(await looks(page)).toEqual(tv);
+    expect(await title()).toEqual(tvTitle);
+
+    // Off, the key that turns it on is green, as in the TV.
+    climate.units[0] = { ...climate.units[0], state: { ...climate.units[0].state, power: false } };
+    await open(page);
+    const [power, green] = await page.locator('.head .power').evaluate((key) => {
+      const probe = document.body.appendChild(document.createElement('i'));
+      probe.style.color = 'var(--a-accent)';
+      const colors = [getComputedStyle(key).color, getComputedStyle(probe).color];
+      probe.remove();
+      return colors;
+    });
+    expect(power).toBe(green);
+  });
 
 for (const [width, height] of [
   [390, 664],
@@ -288,13 +381,16 @@ test('the arrow keys turn the dial, and a failure puts it back with the reason',
 test('a mode without temperature keeps only the number, and the next one brings the dial back', async ({
   page,
 }) => {
+  await page.clock.install();
   await open(page);
   const mode = (name: string) => page.locator('.modes').getByRole('button', { name });
   const keys = page.getByRole('button', { name: /^(Mais|Menos) um grau$/ });
   for (const name of ['Seco', 'Vento']) {
     // Degrees that still rest when the mode changes do not reach a mode without temperature.
+    await holdTime(page);
     await page.getByRole('button', { name: 'Mais um grau' }).click();
     await mode(name).click();
+    await page.clock.resume();
     await expect(page.getByText('Confirmado pelo ar')).toBeVisible();
     await expect(dial(page)).toHaveCount(0);
     await expect(keys).toHaveCount(0);
@@ -390,24 +486,194 @@ test('with reduced motion nothing moves, and the state is still clear', async ({
   expect(await moving()).toBe(0);
 });
 
-test('the arc glides to the degrees and only transform and opacity move', async ({ page }) => {
+/** Everything that starts to move in the page from now on, and where the arc and the number are in each frame. */
+async function watchMoves(page: Page) {
+  const seen = await page.evaluateHandle(() => {
+    const starts: string[] = [];
+    const turns: number[] = [];
+    let glides = 0;
+    const say = (event: Event) => {
+      const node = event.target as Element;
+      if (node.closest('app-climate-air')) return;
+      const what =
+        (event as TransitionEvent).propertyName ?? (event as AnimationEvent).animationName;
+      starts.push(`${node.classList[0] ?? node.localName} ${what}`);
+    };
+    document.addEventListener('transitionrun', say, true);
+    document.addEventListener('animationstart', say, true);
+    const dial = document.querySelector<HTMLElement>('app-climate-dial')!;
+    const number = dial.querySelector('.number')!;
+    let was = false;
+    new MutationObserver(() => {
+      const is = number.classList.contains('gliding');
+      if (is && !was) glides++;
+      was = is;
+    }).observe(number, { attributeFilter: ['class'] });
+    const frame = () => {
+      turns.push(Number(dial.style.getPropertyValue('--turn')));
+      requestAnimationFrame(frame);
+    };
+    frame();
+    return { read: () => ({ starts: [...new Set(starts)], turns: [...turns], glides }) };
+  });
+  return () => seen.evaluate((all) => all.read());
+}
+const onlyGrows = (turns: readonly number[]) =>
+  turns.every((turn, at) => at === 0 || turn >= turns[at - 1]);
+/** What still moves, besides the air behind the ring. */
+const stillMoving = (page: Page) =>
+  page.evaluate(() => [
+    ...document
+      .getAnimations()
+      .filter(({ playState }) => playState === 'running')
+      .filter(({ effect }) => !(effect as KeyframeEffect).target?.closest('app-climate-air'))
+      .map(({ playState }) => playState),
+    ...[...document.querySelectorAll('.gliding')].map(() => 'gliding'),
+  ]);
+
+test('one touch on plus starts one movement of the number and the arc, and the icon stays still', async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await page.clock.install();
+  await open(page);
+  await holdTime(page);
+  const read = await watchMoves(page);
+  const more = page.getByRole('button', { name: 'Mais um grau' });
+  await more.click();
+  // The key lights and the browser takes that style before the time that puts it out passes.
+  await page.clock.runFor(16);
+  await more.evaluate((key) => getComputedStyle(key, '::before').opacity);
+  // The whole glide and the rest of the degrees, with every frame of the way.
+  await page.clock.runFor(1000);
+  await page.clock.resume();
+  await expect(page.getByText('Confirmado pelo ar')).toBeVisible();
+  await settle(page);
+  const { starts, turns, glides } = await read();
+  // The light of the key, and nothing else: no icon, no border, no second wave. The message under the readings only fades.
+  const message = /^(said|line) \S*fade-(in|out)$/;
+  expect(starts.filter((start) => !message.test(start))).toEqual(['pill-btn opacity']);
+  expect(starts.some((start) => message.test(start))).toBe(true);
+  expect(glides).toBe(1);
+  expect(onlyGrows(turns)).toBe(true);
+  expect(new Set(turns).size).toBeGreaterThan(4);
+  expect(turns.at(-1)).toBeCloseTo(7 / 14, 5);
+  expect(await stillMoving(page)).toEqual([]);
+});
+
+test('ten quick touches end at the right degree with no animation left running', async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  climate.units[0] = { ...climate.units[0], state: { ...climate.units[0].state, target: 17 } };
+  await page.clock.install();
+  await open(page);
+  await holdTime(page);
+  const read = await watchMoves(page);
+  const more = page.getByRole('button', { name: 'Mais um grau' });
+  // A tenth of a second of the page between two touches, well inside the rest of the degrees.
+  for (let touch = 0; touch < 10; touch++) {
+    await more.click();
+    await page.clock.runFor(100);
+  }
+  await page.clock.runFor(1000);
+  await page.clock.resume();
+  await expect(page.locator('.number')).toHaveText('27°');
+  await expect(page.getByText('Confirmado pelo ar')).toBeVisible();
+  await settle(page);
+  const { turns } = await read();
+  expect(onlyGrows(turns)).toBe(true);
+  expect(turns.at(-1)).toBeCloseTo(11 / 14, 5);
+  expect(await stillMoving(page)).toEqual([]);
+  expect(commands().map(({ body }) => body)).toEqual([{ target: 27 }]);
+});
+
+test('a held key keeps one glide going until it is let go', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  climate.units[0] = { ...climate.units[0], state: { ...climate.units[0].state, target: 17 } };
+  await open(page);
+  const read = await watchMoves(page);
+  await page.getByRole('button', { name: 'Mais um grau' }).hover();
+  await page.mouse.down();
+  await page.waitForFunction(() => parseInt(document.querySelector('.number')!.textContent!) >= 22);
+  await page.mouse.up();
+  await expect(page.getByText('Confirmado pelo ar')).toBeVisible();
+  const { turns, glides } = await read();
+  const chosen = parseInt((await page.locator('.number').textContent())!);
+  expect(glides).toBe(1);
+  expect(onlyGrows(turns)).toBe(true);
+  expect(turns.at(-1)).toBeCloseTo((chosen - 16) / 14, 5);
+  expect(commands().map(({ body }) => body)).toEqual([{ target: chosen }]);
+});
+
+test('particles stop when the unit is off, the page is hidden, a sheet is open or motion is reduced', async ({
+  page,
+}) => {
   await page.emulateMedia({ reducedMotion: 'no-preference' });
   await open(page);
-  // Every transition the ring and the keys start, from now on.
-  const moved = await page.locator('.remote').evaluateHandle((remote) => {
-    const names = new Set<string>();
-    remote.addEventListener('transitionrun', (event) =>
-      names.add((event as TransitionEvent).propertyName),
+  const grains = page.locator('app-climate-air i');
+  const moving = () =>
+    page.evaluate(
+      () =>
+        document
+          .getAnimations()
+          .filter(({ effect }) => (effect as KeyframeEffect).target?.closest('app-climate-air'))
+          .length,
     );
-    return names;
-  });
-  const names = () => moved.evaluate((all) => [...all]);
-  await page.getByRole('button', { name: 'Mais um grau' }).click();
-  // `--turn` is the number that the transforms of the arc and of the knob read.
-  await expect.poll(names).toContain('--turn');
+  const runs = async () => {
+    await expect.poll(moving).toBeGreaterThan(0);
+    expect(await grains.count()).toBeLessThanOrEqual(24);
+  };
+  const stops = async () => {
+    await expect(grains).toHaveCount(0);
+    await expect.poll(moving).toBe(0);
+  };
+  await runs();
+  // They are under the degrees and take no touch.
+  expect(
+    await page.locator('.number').evaluate((number) => {
+      const air = document.querySelector('app-climate-air')!;
+      const after = air.compareDocumentPosition(number) & Node.DOCUMENT_POSITION_FOLLOWING;
+      return [after > 0, getComputedStyle(air).pointerEvents];
+    }),
+  ).toEqual([true, 'none']);
+
+  await page.getByRole('button', { name: 'Sala, trocar de ar' }).click();
+  await stops();
+  await page.keyboard.press('Escape');
+  await runs();
+
+  const visible = (state: string) =>
+    page.evaluate((value) => {
+      Object.defineProperty(document, 'visibilityState', { value, configurable: true });
+      document.dispatchEvent(new Event('visibilitychange'));
+    }, state);
+  await visible('hidden');
+  await stops();
+  await visible('visible');
+  await runs();
+
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await stops();
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await runs();
+
+  await page.getByRole('button', { name: 'Desligar Sala' }).click();
+  await page.getByRole('button', { name: 'Desligar', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Ligar Sala' })).toBeVisible();
+  await stops();
+});
+
+test('a change of mode moves only what the screen composes, and then all is still', async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await open(page);
+  const read = await watchMoves(page);
   await page.locator('.modes').getByRole('button', { name: 'Quente' }).click();
   await expect(page.getByText('Confirmado pelo ar')).toBeVisible();
   await settle(page);
-  const allowed = ['--turn', 'opacity', 'transform', 'translate', 'scale', 'filter'];
-  expect((await names()).filter((key) => !allowed.includes(key))).toEqual([]);
+  const allowed = /(opacity|transform|translate|scale|filter|fx-pop|fade-in|fade-out)$/;
+  expect((await read()).starts.filter((start) => !allowed.test(start))).toEqual([]);
+  expect(await stillMoving(page)).toEqual([]);
 });

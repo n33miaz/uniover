@@ -19,11 +19,15 @@ test.beforeEach(async ({ context, page }) => {
   invite = await mockFamilyInvite(context, identity);
 });
 
-/** The texts that do not fit: cut at the side, or in more than one line. The note of today about the record has two. */
+/** The texts that do not fit: cut at the side, or in more than one line. The notes about the record and about who sees what have more. */
 const badTexts = (page: Page) =>
   page.locator('app-auth-layout .card').evaluate((card) =>
     [...card.querySelectorAll<HTMLElement>('h1, h2, p, a, label, button')]
-      .filter((el) => el.checkVisibility() && !el.matches('.ui-visually-hidden, .toggle, .audit'))
+      .filter(
+        (el) =>
+          el.checkVisibility() &&
+          !el.matches('.ui-visually-hidden, .toggle, .audit, .account, app-family-enter-who p'),
+      )
       .filter((el) => {
         const range = document.createRange();
         range.selectNodeContents(el);

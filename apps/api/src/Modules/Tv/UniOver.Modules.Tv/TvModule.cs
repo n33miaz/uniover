@@ -31,6 +31,7 @@ using UniOver.Modules.Tv.Features.AdbRebind;
 using UniOver.Modules.Tv.Features.OpenSettings;
 using UniOver.Modules.Tv.Features.Pair;
 using UniOver.Modules.Tv.Features.Permission;
+using UniOver.Modules.Tv.Features.PhoneAccess;
 using UniOver.Modules.Tv.Features.PowerOff;
 using UniOver.Modules.Tv.Features.PowerOn;
 using UniOver.Modules.Tv.Features.PowerSchedule;
@@ -70,7 +71,7 @@ public static class TvModule
         // Sem nenhuma TV salva a API sobe normalmente e os comandos respondem 503.
         services.AddOptions<TvModuleOptions>()
             .Bind(configuration.GetSection(TvModuleOptions.SectionName))
-            .Validate(TvModuleOptions.IsValid, "Modules:Tv tem valor fora do permitido (tempos positivos; reabertura não menor que o comando; desligar não menor que a reabertura; inbox guardado de 31 a 3650 dias; link de compartilhar de 1 a 720 horas; sobreposição de canais de 1 a 60 segundos).")
+            .Validate(TvModuleOptions.IsValid, "Modules:Tv tem valor fora do permitido (tempos positivos; reabertura não menor que o comando; desligar não menor que a reabertura; inbox guardado de 31 a 3650 dias; link de compartilhar de 1 a 720 horas; sobreposição de canais de 1 a 60 segundos; conferência da permissão do celular de 10 a 1440 minutos; TV em uso de 10 a 3600 segundos; PC fora do alcance da TV de 30 a 3600 segundos, com 1 a 1440 minutos entre as procuras por outro PC; app que saiu da TV depois de 1 a 10 listas, com 0 a 1440 minutos entre elas; limites de ícones por conta positivos).")
             .ValidateOnStart();
 
         // Cada rota da TV cita a política da sua permissão (catálogo do BuildingBlocks, lida do banco com cache curto); só o
@@ -112,6 +113,7 @@ public static class TvModule
         services.AddSingleton<ITvCleanupReports, InMemoryTvCleanupReports>();
         services.AddSingleton<ITvDiscoveryReports, InMemoryTvDiscoveryReports>();
         services.AddSingleton<ITvInputReports, InMemoryTvInputReports>();
+        services.AddSingleton<TvAccessOffers>();
         services.AddSingleton<ITvLivreRequests, TvLivreRequests>();
         services.AddSingleton<TvStatePersister>();
         services.AddScoped<TvStateProvider>();
@@ -154,6 +156,8 @@ public static class TvModule
         services.AddTvShareLinks();
         services.AddScoped<ChooseDefaultTvHandler>();
         services.AddScoped<ITvShortcutReader, EfShortcutReader>();
+        services.AddScoped<TvAppIcons>();
+        services.AddScoped<IUserAccessListener>(sp => sp.GetRequiredService<TvAppIcons>());
         // A trilha dos comandos entra numa fila e é gravada depois (o comando não espera o banco). A troca do computador e a
         // edição de atalhos seguem no ITvCommandAudit síncrono acima: gravam os próprios dados no mesmo SaveChanges.
         services.AddSingleton<TvAuditQueue>();
@@ -185,6 +189,7 @@ public static class TvModule
         services.AddScoped<TvInputsHandler>();
         services.AddScoped<AdbRebindHandler>();
         services.AddSingleton<PresenceThrottle>();
+        services.AddSingleton<TvPageTouches>();
         services.AddScoped<PresenceHandler>();
         services.AddScoped<SiriTokensHandler>();
         services.AddScoped<SiriCommandHandler>();
@@ -202,6 +207,9 @@ public static class TvModule
         services.AddScoped<BindAgentHandler>();
         services.AddScoped<ManageTvsHandler>();
         services.AddScoped<TvsWithoutPcHandler>();
+        services.AddScoped<OpenTvHandler>();
+        services.AddSingleton<TvPcSwitchWorker>();
+        services.AddScoped<TvPcSwitch>();
         services.AddScoped<PermissionHandler>();
         services.AddScoped<PairHandler>();
         services.AddSingleton<PairThrottle>();
@@ -209,6 +217,19 @@ public static class TvModule
         services.AddScoped<NearbyTvIds>();
         services.AddScoped<NearbyTvsHandler>();
         services.AddScoped<SelectNearbyTvHandler>();
+        services.AddScoped<NearbyTvReplacement>();
+        services.AddScoped<PhoneAccessPcs>();
+        services.AddScoped<BeginPhoneAccessHandler>();
+        services.AddScoped<PutPhoneAccessHandler>();
+        services.AddScoped<DropPhoneAccessHandler>();
+        services.AddSingleton<PhoneAccessGate>();
+        services.AddSingleton<PhoneAccessRetries>();
+        services.AddScoped<PhoneAccessDrops>();
+        services.AddScoped<PhoneAccessReconciler>();
+        services.AddSingleton<PhoneAccessWorker>();
+        services.AddHostedService(sp => sp.GetRequiredService<PhoneAccessWorker>());
+        services.AddSingleton<IAgentPresenceListener>(sp => sp.GetRequiredService<PhoneAccessWorker>());
+        services.AddSingleton<IUserAccessListener>(sp => sp.GetRequiredService<PhoneAccessWorker>());
         services.AddScoped<NearbyPcResolver>();
         services.AddScoped<IPairedTvRegistrar, PairedTvRegistrar>();
         return services;
@@ -247,12 +268,14 @@ public static class TvModule
         group.MapGetConfig();
         group.MapBindAgent();
         group.MapTvs();
+        group.MapOpenTv();
         group.MapChooseDefaultTv();
         group.MapTvShareLinks();
         group.MapPermission();
         group.MapPair();
         group.MapNearbyTvs();
         group.MapSelectNearbyTv();
+        group.MapPhoneAccess();
         group.MapSiriTokens();
 
         // A ordem dos Atalhos do iPhone fica fora do grupo da TV: o filtro dele exige uma sessão, e aqui a credencial é a chave.

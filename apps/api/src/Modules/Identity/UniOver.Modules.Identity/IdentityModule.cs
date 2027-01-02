@@ -30,6 +30,7 @@ using UniOver.Modules.Identity.Features.PeopleUsage;
 using UniOver.Modules.Identity.Features.PasswordRecovery;
 using UniOver.Modules.Identity.Features.InstallHint;
 using UniOver.Modules.Identity.Features.Preferences;
+using UniOver.Modules.Identity.Features.PreviewGuestInvite;
 using UniOver.Modules.Identity.Features.ListPasskeys;
 using UniOver.Modules.Identity.Features.Login;
 using UniOver.Modules.Identity.Features.Logout;
@@ -39,6 +40,7 @@ using UniOver.Modules.Identity.Features.RemovePasskey;
 using UniOver.Modules.Identity.Features.PauseGuest;
 using UniOver.Modules.Identity.Features.RevokeGuest;
 using UniOver.Modules.Identity.Features.RevokeGuestInvite;
+using UniOver.Modules.Identity.Features.SessionEnds;
 using UniOver.Modules.Identity.Features.Sessions;
 using UniOver.Modules.Identity.Features.RenamePasskey;
 using UniOver.Modules.Identity.Features.RequestStepUp;
@@ -75,8 +77,10 @@ public static class IdentityModule
             .Bind(configuration.GetSection(IdentityModuleOptions.SectionName + ":RecoveryEmail"))
             .Validate(o => o.IsValid(), "RecoveryEmail exige provedor, credenciais, remetente e URL HTTPS quando habilitado.")
             .ValidateOnStart();
-        services.AddHttpClient<ResendRecoveryEmailSender>(client => client.Timeout = TimeSpan.FromSeconds(8));
-        services.AddHttpClient<GmailRecoveryEmailSender>(client => client.Timeout = TimeSpan.FromSeconds(12));
+
+        // The senders write their own line, with a code only: the loggers of the factory would write the message of a network failure.
+        services.AddHttpClient<ResendRecoveryEmailSender>(client => client.Timeout = TimeSpan.FromSeconds(8)).RemoveAllLoggers();
+        services.AddHttpClient<GmailRecoveryEmailSender>(client => client.Timeout = TimeSpan.FromSeconds(12)).RemoveAllLoggers();
         services.AddSingleton<GmailAccessTokenCache>();
         services.AddTransient<IRecoveryEmailSender>(sp =>
             sp.GetRequiredService<IOptions<PasswordRecoveryEmailOptions>>().Value.UsesGmail
@@ -84,6 +88,7 @@ public static class IdentityModule
                 : sp.GetRequiredService<ResendRecoveryEmailSender>());
         services.AddSingleton<RecoveryEmailQueue>();
         services.AddSingleton<IHostedService, RecoveryEmailWorker>();
+        services.AddHostedService<RecoveryEmailStartupNotice>();
 
         services.TryAddSingleton(TimeProvider.System);
         services.AddModuleDbContext<IdentityDbContext>(
@@ -110,6 +115,7 @@ public static class IdentityModule
         services.AddSingleton<AccessTokenIssuer>();
         services.AddSingleton<AuthCookieWriter>();
         services.AddSingleton<SessionEndLog>();
+        services.AddSessionEnds();
         services.AddScoped<LoginAuditWriter>();
         services.AddScoped<UserAccessNotifier>();
 
@@ -158,6 +164,7 @@ public static class IdentityModule
         services.AddScoped<LoginHandler>();
         services.AddScoped<ChangePasswordHandler>();
         services.AddScoped<RequestPasswordRecoveryHandler>();
+        services.AddScoped<TestRecoveryEmailHandler>();
         services.AddScoped<CompletePasswordRecoveryHandler>();
         services.AddScoped<RecoverWithCodeHandler>();
         services.AddScoped<TotpEnrollmentHandler>();
@@ -170,17 +177,20 @@ public static class IdentityModule
         services.AddScoped<StartQrLoginHandler>();
         services.AddScoped<PollQrLoginHandler>();
         services.AddScoped<QrLoginDecisionHandler>();
+        services.AddScoped<QrApprovalCheckHandler>();
         services.AddScoped<StreamTicketHandler>();
         services.AddScoped<GetMeHandler>();
         services.AddScoped<CreateGuestInviteHandler>();
         services.AddScoped<ListGuestInvitesHandler>();
         services.AddScoped<RevokeGuestInviteHandler>();
+        services.AddScoped<PreviewGuestInviteHandler>();
         services.AddScoped<AcceptGuestInviteHandler>();
         services.AddScoped<ListGuestsHandler>();
         services.AddScoped<PeopleUsageHandler>();
         services.AddScoped<HouseholdService>();
         services.AddScoped<HouseholdShareStore>();
         services.AddScoped<HouseholdThings>();
+        services.AddScoped<MemberUsageReader>();
         services.AddScoped<AcceptNewHandler>();
         services.AddScoped<UniOver.Modules.Identity.Contracts.IHouseholdDirectory, HouseholdDirectory>();
         services.AddScoped<RevokeGuestHandler>();
@@ -238,6 +248,7 @@ public static class IdentityModule
         group.MapLogin();
         group.MapChangePassword();
         group.MapRequestPasswordRecovery();
+        group.MapTestRecoveryEmail();
         group.MapCompletePasswordRecovery();
         group.MapRecoverWithCode();
         group.MapTotpEnrollment();
@@ -248,6 +259,7 @@ public static class IdentityModule
         group.MapStartQrLogin();
         group.MapPollQrLogin();
         group.MapQrLoginDecisions();
+        group.MapQrApprovalCheck();
         group.MapStreamTicket();
         group.MapGetMe();
         group.MapUpdateProfile();
@@ -257,6 +269,7 @@ public static class IdentityModule
         group.MapCreateGuestInvite();
         group.MapListGuestInvites();
         group.MapRevokeGuestInvite();
+        group.MapPreviewGuestInvite();
         group.MapAcceptGuestInvite();
         group.MapHouseholds();
         group.MapListGuests();
@@ -269,6 +282,7 @@ public static class IdentityModule
         group.MapMyUsage();
         group.MapSystemSettings();
         group.MapCapacity();
+        group.MapSessionEnds();
         group.MapSessions();
         group.MapBeginPasskeyRegistration();
         group.MapCompletePasskeyRegistration();

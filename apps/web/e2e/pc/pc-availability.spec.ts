@@ -6,6 +6,7 @@ import { installFakeEventSource, mockTvApi } from '../tv/tv-mock';
 import { padCenter } from './pc-fingers';
 import { PcMock, mockPcApi } from './pc-mock';
 import { openPc, status } from './pc-open';
+import { openModule } from '../home/open-module';
 
 // A API é simulada pelas rotas do Playwright, que não enxergam o que passa pelo service worker.
 test.use({ serviceWorkers: 'block' });
@@ -42,7 +43,7 @@ test.describe('Início', () => {
     pc.status = { available: true, online: true, apps: [] };
     await page.goto('/');
     await expect(card).not.toContainText('Em Breve');
-    await card.getByRole('link', { name: 'PC: Abrir controle' }).click();
+    await openModule(page, 'pc');
     await expect(page).toHaveURL(/\/pc\/$/);
     await expect(status(page)).toHaveText('Conectado');
   });

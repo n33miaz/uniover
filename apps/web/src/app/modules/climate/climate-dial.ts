@@ -1,13 +1,21 @@
+import { DOCUMENT } from '@angular/common';
 import {
   ChangeDetectionStrategy,
   Component,
+  DestroyRef,
   ElementRef,
   computed,
+  effect,
+  inject,
   input,
   linkedSignal,
   output,
+  untracked,
   viewChild,
 } from '@angular/core';
+import { PrefersReducedMotion } from '../../shared/ui/prefers-reduced-motion';
+import { ClimateAir } from './climate-air';
+import { Glide } from './climate-glide';
 import { ClimateIcon } from './climate-icon';
 import { degrees, stateLabel } from './climate-labels';
 import {
@@ -43,20 +51,32 @@ function fractionOf({ state }: ClimateUnit, limits: ClimateLimits | null): numbe
  * The ring of a unit, the twin of the directional ring of the TV: the same border, disc and light on entry. Inside it an arc
  * and the degrees, turned with the finger or the arrow keys. In fan mode a fan takes the place of the number and there is
  * nothing to turn. A mode without limits shows the number, which nobody can turn, below the fan when it is the fan mode.
- * `--turn` is how full the arc is: the two halves of the arc and the knob only rotate by it (`climate-dial.css`).
+ * `--turn` is how full the arc is: the two halves of the arc and the knob only rotate by it (`climate-dial.css`). The number
+ * is read from the same value while it glides, so the two are one movement.
  */
 @Component({
   selector: 'app-climate-dial',
-  imports: [ClimateIcon],
+  imports: [ClimateAir, ClimateIcon],
   changeDetection: ChangeDetectionStrategy.OnPush,
-  host: { '[style.--turn]': 'fraction()', '[class.held]': 'held() !== null' },
+  host: { '[class.held]': 'held() !== null' },
   template: `
-    <div #ring class="ring" [class.off]="!unit().state.power">
-      <!-- Another unit is another light: it goes round once. -->
-      @for (id of [unit().id]; track id) {
-        <span class="rim ui-sweep sweep" aria-hidden="true"></span>
-      }
+    <div
+      #ring
+      class="ring"
+      [class.off]="!unit().state.power"
+      [attr.data-mood]="mood()"
+      (pointerdown)="air().stir()"
+    >
+      <span class="rim ui-sweep sweep" aria-hidden="true"></span>
       <span class="plate"></span>
+      @for (key of [mood()]; track key) {
+        <span class="tint" [attr.data-mood]="key" [animate.leave]="'gone'"></span>
+      }
+      <app-climate-air
+        [mode]="unit().state.mode"
+        [strength]="strength()"
+        [running]="mood() !== null && !paused()"
+      />
       <svg viewBox="0 0 200 200" aria-hidden="true">
         <circle class="track" cx="100" cy="100" [attr.r]="radius" pathLength="360" />
       </svg>
@@ -89,9 +109,7 @@ function fractionOf({ state }: ClimateUnit, limits: ClimateLimits | null): numbe
         }
         @if (!limits()) {
           <div class="number">
-            @for (text of [shown()]; track text) {
-              <span [attr.data-move]="move()">{{ text }}</span>
-            }
+            <span>{{ shown() }}</span>
           </div>
         } @else if (!fan()) {
           <div
@@ -107,22 +125,31 @@ function fractionOf({ state }: ClimateUnit, limits: ClimateLimits | null): numbe
             [attr.aria-disabled]="turns() ? null : 'true'"
             (keydown)="key($event)"
           >
-            @for (text of [shown()]; track text) {
-              <span [attr.data-move]="move()">{{ text }}</span>
-            }
+            <span>{{ shown() }}</span>
+            <!-- While it glides, the two degrees it is between (CSS writes them, so the text above stays the only one). -->
+            <i class="rolls" aria-hidden="true">
+              <i class="roll"></i>
+              <i class="roll"></i>
+            </i>
           </div>
         }
-        <p class="mode">{{ label() }}</p>
+        @for (text of [label()]; track text) {
+          <p class="mode">{{ text }}</p>
+        }
         @if (blocked(); as reason) {
           <p class="why">{{ reason }}</p>
         }
       </div>
     </div>
   `,
-  styleUrl: './climate-dial.css',
+  styleUrls: ['./climate-mood.css', './climate-dial.css'],
 })
 export class ClimateDial {
   readonly unit = input.required<ClimateUnit>();
+  /** The wind, from 0 to 1. */
+  readonly strength = input(0.5);
+  /** Something covers the ring: the air behind it rests. */
+  readonly paused = input(false);
   /** The degrees under a finger that is still turning. */
   readonly previewed = output<number>();
   /** The degrees that were chosen. */
@@ -131,6 +158,17 @@ export class ClimateDial {
   readonly nudged = output<1 | -1>();
 
   private readonly ring = viewChild.required<ElementRef<HTMLElement>>('ring');
+  protected readonly air = viewChild.required(ClimateAir);
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
+  private readonly still = inject(PrefersReducedMotion).reduced;
+  private readonly glide = new Glide(inject(DOCUMENT).defaultView!, (turn, moving) =>
+    this.draw(turn, moving),
+  );
+  /** The colour of the ring: the one of the mode, and none while the unit is off. */
+  protected readonly mood = computed(() => {
+    const { online, state } = this.unit();
+    return online && state.power ? (state.mode ?? 'auto') : null;
+  });
   protected readonly radius = RADIUS;
   protected readonly center = CENTER;
   protected readonly label = computed(() => stateLabel(this.unit()));
@@ -142,14 +180,6 @@ export class ClimateDial {
   private readonly value = computed(() => {
     const { target, current } = this.unit().state;
     return target ?? (this.limits() ? null : current);
-  });
-  /** The side a new number comes in from: below when it grows, above when it falls. */
-  protected readonly move = linkedSignal<number | null, 'up' | 'down' | null>({
-    source: this.value,
-    computation: (now, before) => {
-      if (now === null || before === undefined || before.source === null) return null;
-      return now > before.source ? 'up' : 'down';
-    },
   });
   protected readonly shown = computed(() => {
     const value = this.value();
@@ -176,6 +206,34 @@ export class ClimateDial {
       ? $localize`:@@climate.dial.unknown:Não informada`
       : $localize`:@@climate.dial.value:${degrees(target)}:degrees: graus`;
   });
+
+  constructor() {
+    inject(DestroyRef).onDestroy(() => this.glide.stop());
+    effect(() => {
+      const end = this.fraction();
+      const how = { still: this.still(), held: this.held() !== null };
+      untracked(() => this.glide.to(end, how));
+    });
+  }
+
+  /** The arc and the two degrees the number is between, both from the same place of the glide. */
+  private draw(turn: number, moving: boolean): void {
+    this.host.style.setProperty('--turn', String(turn));
+    const number = this.host.querySelector('.number');
+    const rolls = number?.querySelectorAll<HTMLElement>('.roll') ?? [];
+    const limits = this.limits();
+    const rolling = moving && !!limits && this.unit().state.target !== null && rolls.length === 2;
+    number?.classList.toggle('gliding', rolling);
+    if (!rolling) return;
+    const steps = (turn * (limits.max - limits.min)) / limits.step;
+    const low = Math.floor(steps);
+    rolls.forEach((roll, above) => {
+      const text = `${degrees(fitTarget(limits.min + (low + above) * limits.step, limits))}°`;
+      if (roll.dataset['text'] !== text) roll.dataset['text'] = text;
+      roll.style.setProperty('--at', String(low + above - steps));
+    });
+  }
+
   protected key(event: KeyboardEvent): void {
     const limits = this.limits();
     if (!limits || !this.turns()) return;

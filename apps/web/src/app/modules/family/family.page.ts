@@ -1,36 +1,52 @@
-import { Component, computed, inject, signal, viewChild } from '@angular/core';
+import {
+  Component,
+  ElementRef,
+  Injector,
+  computed,
+  inject,
+  signal,
+  viewChild,
+} from '@angular/core';
 import { RouterLink } from '@angular/router';
-import { listOf } from './family-words';
 import { SessionState } from '../../core/session/session-state';
 import { ClockService } from '../../core/time/clock.service';
 import { LoadingFrame } from '../../shared/ui/skeleton/loading-frame';
-import { Skeleton } from '../../shared/ui/skeleton/skeleton';
 import { untilText } from '../../shared/ui/received-from';
+import { ModuleIcon } from '../../shared/usage/module-icon';
 import { FamilyApi, familyError, type Household } from './family-api';
-import type { Kind, Member, Offer } from './family-api';
+import type { Member, Offer } from './family-api';
+import { FamilyAccounts } from './family-accounts';
 import { FamilyAsk } from './family-ask';
 import { FamilyBefore } from './family-before';
 import { FamilyConfirm } from './family-confirm';
 import { extendLabel } from './family-length';
 import { FamilyLinks } from './family-links';
-import { sharesText, usedBy } from './family-shares';
+import { FirstOpening, focusAfterRow } from './family-motion';
+import { FamilyShape } from './family-shape';
+import { rowsOf, sharesText } from './family-shares';
+import { FAMILY_MODULES, initialOf } from './family-words';
 
 const DAY = 24 * 60 * 60_000;
 
-/** "Família": what the family uses, each person and until when, the families of others. */
+/**
+ * "Família": inviting, each person and until when, what the family uses, the links that wait, the families of others,
+ * and, for who administers people, the other accounts.
+ */
 @Component({
   selector: 'app-family-page',
   imports: [
+    FamilyAccounts,
     FamilyAsk,
     FamilyBefore,
     FamilyConfirm,
+    ModuleIcon,
     FamilyLinks,
+    FamilyShape,
     LoadingFrame,
     RouterLink,
-    Skeleton,
   ],
   // The drawing of the opening leaves by this mark: an address without one of its own opens with the one of the Início.
-  host: { 'data-screen-ready': 'home' },
+  host: { 'data-screen-ready': 'home', '[class.ui-stagger]': 'entering' },
   templateUrl: './family.page.html',
   styleUrl: './family.css',
 })
@@ -38,8 +54,12 @@ export class FamilyPage {
   private readonly api = inject(FamilyApi);
   private readonly me = inject(SessionState).accountId;
   private readonly now = inject(ClockService).now;
+  private readonly injector = inject(Injector);
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
   private readonly confirm = viewChild.required(FamilyConfirm);
 
+  /** The groups come in one after the other only the first time. */
+  protected readonly entering = inject(FirstOpening).take('home');
   protected readonly state = signal<'loading' | 'failed' | 'ready'>('loading');
   protected readonly own = signal<Household | null>(null);
   private readonly things = signal<readonly Offer[]>([]);
@@ -49,18 +69,27 @@ export class FamilyPage {
   /** The family that the screen asks about leaving. */
   protected readonly asking = signal<string | null>(null);
 
-  protected readonly familyUses = computed(() =>
-    sharesText(this.own()?.shares ?? [], this.things()),
+  /** The modules the family uses: an icon for each one, and the names for who does not see them. */
+  protected readonly used = computed(() =>
+    FAMILY_MODULES.filter((module) => rowsOf(this.own()?.shares ?? [], module).length > 0),
   );
+  protected readonly usesName = computed(() => {
+    const things = sharesText(this.own()?.shares ?? [], this.things());
+    return $localize`:@@family.uses-name:A Família Usa: ${things}:things:`;
+  });
   protected readonly people = computed(() =>
     (this.own()?.members ?? [])
       .filter(({ isOwner }) => !isOwner)
       .map((member) => ({
         ...member,
-        uses: this.usesOf(member),
+        initial: initialOf(member.displayName),
         end: member.until ? untilText(member.until, this.now()) : null,
         extend: this.canExtend(member) ? extendLabel(member.length!) : null,
       })),
+  );
+  /** Who is already on the page, for the accounts below not to say it again. */
+  protected readonly inFamily = computed(
+    () => new Set((this.own()?.members ?? []).map(({ userId }) => userId)),
   );
   protected readonly alsoIn = computed(() =>
     this.others().map(({ id, name, members }) => {
@@ -68,7 +97,6 @@ export class FamilyPage {
       return {
         id,
         name,
-        people: listOf(members.filter((m) => m !== mine).map((m) => m.displayName)),
         end: mine?.until ? untilText(mine.until, this.now()) : null,
         paused: mine?.paused === true,
       };
@@ -103,15 +131,11 @@ export class FamilyPage {
 
   protected leave(id: string, yes: boolean): Promise<void> | void {
     if (!yes) return this.asking.set(null);
-    return this.run(() => this.api.leave(id));
-  }
-
-  private usesOf({ kind, shares }: Member): string {
-    const own = shares ?? [];
-    if (kind === 'family' && own.length === 0) {
-      return $localize`:@@family.everything:Tudo da família`;
-    }
-    return sharesText(usedBy(kind as Kind, own, this.own()?.shares ?? []), this.things());
+    let focusNext: (() => void) | undefined;
+    return this.run(async () => {
+      await this.api.leave(id);
+      focusNext = focusAfterRow(this.host, id, this.injector);
+    }).then(() => focusNext?.());
   }
 
   /** A chosen day only goes on when it is the last one: before that the API refuses it. */

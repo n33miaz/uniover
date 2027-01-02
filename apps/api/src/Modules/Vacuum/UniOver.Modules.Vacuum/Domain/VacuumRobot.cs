@@ -8,6 +8,8 @@ public sealed class VacuumRobot
 {
     public const int NameMaxLength = 60;
 
+    public const int MaxPerAccount = 20;
+
     /// <summary>A SHA-256 in lowercase hexadecimal, as the app writes it.</summary>
     public const int HashLength = 64;
 

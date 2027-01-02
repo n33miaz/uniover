@@ -374,20 +374,20 @@ test.describe('ajustes', () => {
     await expect(page.getByRole('heading', { level: 2, name: 'Você' })).toBeVisible();
   });
 
-  test('é uma lista: cada tela de Configurações tem a sua linha, com resumo e o caminho', async ({
+  test('é uma lista: cada tela de Configurações tem a sua linha, com o nome e o caminho', async ({
     page,
   }, info) => {
     const rows = page.locator('a.ui-row');
     await expect(rows.locator('.ui-row-title')).toHaveText([
       'Perfil',
       'Segurança',
+      'Família',
       'Dispositivos',
       'Instalar o UniOver',
-      'Família',
-      'Pessoas e Permissões',
-      'TVs por Pessoa',
       'Tours',
       'Sobre',
+      'Pessoas e Permissões',
+      'TVs por Pessoa',
       'Sistema',
       'Atividades',
     ]);

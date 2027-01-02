@@ -180,16 +180,17 @@ describe('TvStore', () => {
       expect(store.notice()).toBeNull();
     });
 
-    it('"waking" shows the TV turning on until it answers or the wait ends', async () => {
+    it('"waking" shows the TV turning on until the wait ends, and the true state after it', async () => {
       await startedOff();
       api.powerOn.mockResolvedValue('waking');
       await store.wake();
       await flush();
-      expect(store.status()).toBe('tv-waking');
+      expect(store.expectedPower()).toBe('on');
       expect(api.state).not.toHaveBeenCalled();
       expect(store.notice()).toBeNull();
-      await vi.advanceTimersByTimeAsync(60_000);
-      expect(store.status()).toBe('unresponsive');
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect(store.expectedPower()).toBeNull();
+      expect(store.status()).toBe('tv-off');
     });
 
     it('"waking" does not undo a newer state that came by the stream', async () => {
@@ -215,7 +216,7 @@ describe('TvStore', () => {
       expect(help()).toBeNull();
     });
 
-    it('a 202 changes nothing on the screen', async () => {
+    it('an answer without a result says that the PC needs an update', async () => {
       await startedOff();
       api.powerOn.mockResolvedValue(null);
       await store.wake();
@@ -224,7 +225,11 @@ describe('TvStore', () => {
       expect(api.wake).not.toHaveBeenCalled();
       expect(api.state).not.toHaveBeenCalled();
       expect(store.status()).toBe('tv-off');
-      expect(store.notice()).toBeNull();
+      expect(store.expectedPower()).toBeNull();
+      expect(store.notice()).toEqual({
+        kind: 'error',
+        text: 'Este computador precisa de uma atualização para fazer isso.',
+      });
       expect(help()).toBeNull();
     });
 

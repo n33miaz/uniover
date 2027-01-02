@@ -1,5 +1,6 @@
 using UniOver.BuildingBlocks.Web;
 using UniOver.Modules.Devices.Contracts.PcControl;
+using UniOver.Modules.Tv.Domain;
 
 namespace UniOver.Modules.Tv;
 
@@ -46,6 +47,22 @@ public sealed class TvModuleOptions
     /// mensagem dele, o elo é <c>pc_offline</c> e o último estado da TV não é mais mostrado como atual.
     /// </summary>
     public int LinkStaleSeconds { get; set; } = 90;
+
+    /// <summary>
+    /// Most shortcuts one TV stores; over it, the ones nobody chose go. A list of the agent carries at most 500 apps, and this is twice that.
+    /// </summary>
+    public int ShortcutsPerTv { get; set; } = 1000;
+
+    /// <summary>
+    /// Most bytes of icon in the shortcuts of one TV. A full list of 500 apps, each with the largest icon accepted (32 KB), fits.
+    /// </summary>
+    public int ShortcutIconBytesPerTv { get; set; } = 16 * 1024 * 1024;
+
+    /// <summary>Most app icons one account keeps apart from its TVs; over it, the oldest go.</summary>
+    public int AppIconsPerOwner { get; set; } = 500;
+
+    /// <summary>Most bytes of image in those icons of one account; over it, the oldest go.</summary>
+    public int AppIconBytesPerOwner { get; set; } = 8 * 1024 * 1024;
 
     /// <summary>Espera antes de gravar uma mudança de estado, para juntar oscilações rápidas numa escrita só.</summary>
     public int StateDebounceSeconds { get; set; } = 2;
@@ -119,6 +136,30 @@ public sealed class TvModuleOptions
     public int DirectOverlapSeconds { get; set; } = 15;
 
     /// <summary>
+    /// The longest wait before it is checked again whether who gave the permission of a phone to a PC still has the TV and the PC (ADR
+    /// 0062). Long on purpose: events and requests start the check, and each wake of this timer wakes the free database.
+    /// </summary>
+    public int PhoneAccessCheckMinutes { get; set; } = 360;
+
+    /// <summary>
+    /// For how long, after another account commands a TV or touches its page, the TV counts as in use, and taking its PC to another TV is
+    /// asked about first.
+    /// </summary>
+    public int InUseSeconds { get; set; } = 300;
+
+    /// <summary>
+    /// Whether a TV in use, whose PC does not reach it, goes by itself to another connected PC of the same account that finds the same TV and
+    /// has none.
+    /// </summary>
+    public bool SwitchLostPc { get; set; } = true;
+
+    /// <summary>For how long a PC has to be away before its TV may go to another one: a restart or an update is not the end of it.</summary>
+    public int PcLostSeconds { get; set; } = 120;
+
+    /// <summary>The least time between two looks for another PC for the same TV, each of which searches the network of a home.</summary>
+    public int PcSwitchRestMinutes { get; set; } = 10;
+
+    /// <summary>
     /// Whether a PC shared with an account (ADR 0050) is offered to connect a TV while it drives none. Off, only the PCs the account
     /// paired are listed and accepted; the TVs already connected through a shared PC stay as they are.
     /// </summary>
@@ -131,9 +172,28 @@ public sealed class TvModuleOptions
     /// </summary>
     public bool Family { get; set; } = true;
 
+    /// <summary>
+    /// How many lists in a row, all from a TV that is on, have to come without an app before it leaves the remote. A TV that is starting
+    /// or turning off answers with a part of its apps.
+    /// </summary>
+    public int AppGoneAfterLists { get; set; } = 2;
+
+    /// <summary>How far apart two of those lists have to be: two asked for in a row find the TV in the same moment.</summary>
+    public int AppGoneMinimumGapMinutes { get; set; } = 10;
+
     public SseStreamOptions Sse { get; set; } = new();
 
+    public AppGoneRule AppGone => new(AppGoneAfterLists, TimeSpan.FromMinutes(AppGoneMinimumGapMinutes));
+
     public TimeSpan DirectOverlap => TimeSpan.FromSeconds(DirectOverlapSeconds);
+
+    public TimeSpan PhoneAccessCheck => TimeSpan.FromMinutes(PhoneAccessCheckMinutes);
+
+    public TimeSpan InUse => TimeSpan.FromSeconds(InUseSeconds);
+
+    public TimeSpan PcLost => TimeSpan.FromSeconds(PcLostSeconds);
+
+    public TimeSpan PcSwitchRest => TimeSpan.FromMinutes(PcSwitchRestMinutes);
 
     public TimeSpan ShareLinkLifetime => TimeSpan.FromHours(ShareLinkHours);
 
@@ -178,6 +238,10 @@ public sealed class TvModuleOptions
             && options.LivreTimeoutSeconds > 0
             && options.StateDebounceSeconds >= 0
             && options.LinkStaleSeconds > 0
+            && options.ShortcutsPerTv > 0
+            && options.ShortcutIconBytesPerTv > 0
+            && options.AppIconsPerOwner > 0
+            && options.AppIconBytesPerOwner > 0
             && options.PowerOffReserveMinutes is >= 1 and <= 24 * 60
             && options.PowerOffStartupWindowMinutes is >= 0 and <= 60
             && options.PowerOffStartupPollSeconds is >= 1 and <= 600
@@ -193,6 +257,12 @@ public sealed class TvModuleOptions
             && options.MaxTvsWithoutPcPerAccount is >= 1 and <= 1000
             && options.ForgettingAppDays is >= 1 and <= 365
             && options.DirectOverlapSeconds is >= 1 and <= 60
+            && options.PhoneAccessCheckMinutes is >= 10 and <= 24 * 60
+            && options.InUseSeconds is >= 10 and <= 3600
+            && options.PcLostSeconds is >= 30 and <= 3600
+            && options.PcSwitchRestMinutes is >= 1 and <= 24 * 60
+            && options.AppGoneAfterLists is >= 1 and <= 10
+            && options.AppGoneMinimumGapMinutes is >= 0 and <= 24 * 60
             && options.Sse.IsValid();
     }
 }

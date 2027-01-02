@@ -66,15 +66,17 @@ que o código é como é, sem precisar adivinhar.
 | [0048](0048-desligamento-agendado-pelo-celular.md) | O celular pode guardar o desligamento agendado da TV | Aceito |
 | [0049](0049-entradas-da-samsung-por-nome.md) | Entradas da TV Samsung por nome: canal local da TV primeiro, SmartThings adiado | Aceito |
 | [0050](0050-compartilhar-o-pc-por-link.md) | Compartilhar o PC por link | Proposto |
-| [0051](0051-administracao-de-pessoas-e-tempo-de-uso.md) | Administração de pessoas e tempo de uso | Proposto |
+| [0051](0051-administracao-de-pessoas-e-tempo-de-uso.md) | Administração de pessoas e tempo de uso | Proposto (alcance da cabeça da família tratado em 0064) |
 | [0052](0052-instalacao-antiga-e-substituida.md) | Uma instalação com o nome antigo é substituída antes do uso: revisão no `start_url` e build do app | Aceito |
 | [0053](0053-prova-antes-de-encerrar-a-sessao.md) | Pedir a prova do aparelho antes de encerrar a sessão | Aceito |
 | [0054](0054-prova-do-aparelho-sem-o-cookie.md) | O aparelho mantém a sessão pela chave, sem depender do cookie | Aceito |
 | [0055](0055-icone-novo-no-iphone-pela-entrada-por-qr.md) | No iPhone, o ícone novo entra na conta por um código que o app antigo confirma | Aceito |
 | [0056](0056-como-saber-que-a-tv-esta-desligada.md) | Como saber que a TV está desligada | Proposto |
 | [0057](0057-ar-condicionado-pela-nuvem-oficial.md) | Ar-condicionado pela nuvem oficial do fabricante | Proposto |
-| [0058](0058-familia-e-convidados.md) | Família e convidados: um acesso só, com fim, no lugar dos links de cada módulo | Proposto |
+| [0058](0058-familia-e-convidados.md) | Família e convidados: um acesso só, com fim, no lugar dos links de cada módulo | Proposto (uso de um membro tratado em 0064) |
 | [0059](0059-aspirador-pelo-agente.md) | Aspirador pelo agente, com a chave selada até o PC | Proposto |
 | [0060](0060-pc-access-from-any-network.md) | Reach the PC from any network | Proposed (API implemented, off by default; agent and client pending) |
 | [0061](0061-tv-do-celular-tambem-por-um-pc.md) | A TV pareada pelo celular também funciona por um PC ligado | Proposto (decisão 1 substituída por 0062) |
 | [0062](0062-tv-permission-from-the-phone.md) | The PC uses the TV permission given to the phone | Proposed |
+| [0063](0063-files-one-acceptance-at-installation.md) | The files of the PC are accepted once, at installation | Proposed |
+| [0064](0064-uso-de-um-membro-para-a-cabeca-da-familia.md) | O uso de um membro, para quem é a cabeça da família | Aceito (a leitura está na API; limites e minutos extras, ainda não) |

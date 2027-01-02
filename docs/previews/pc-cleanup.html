@@ -1,0 +1,367 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<title>Limpeza do PC: proposta</title>
+<style>
+/* Colors, radii and times are the tokens of DESIGN.md. */
+:root {
+  color-scheme: light;
+  --bg: #f2f5f1; --surface: #fff; --surface-2: #f6f8f5; --elev: #e5ebe4; --ink: #17201a; --ink2: #46544a; --ink3: #5c6c60;
+  --line: #d0dad0; --accent: #3b6b4b; --soft: #dcebdf; --on: #fff; --ok: #0e7a5c; --warn: #8a5200;
+  --c-temp: #3b6b4b; --c-browserCache: #3f5f8a; --c-systemCache: #8a5200; --c-recycleBin: #7a4a68;
+  --ease: cubic-bezier(.22, .8, .24, 1); --shadow: 0 1px 1px rgb(23 32 26 / .05), 0 7px 10px -3px rgb(23 32 26 / .07), 0 16px 24px -8px rgb(23 32 26 / .1);
+}
+:root[data-theme=dark] {
+  color-scheme: dark;
+  --bg: #101512; --surface: #181f1a; --surface-2: #131914; --elev: #222b24; --ink: #e9efea; --ink2: #b0bdb3; --ink3: #8fa093;
+  --line: #2f3b33; --accent: #98c4a3; --soft: #243a2b; --on: #0a160d; --ok: #3fc7a3; --warn: #e8a63c;
+  --c-temp: #98c4a3; --c-browserCache: #8fb3d9; --c-systemCache: #e8a63c; --c-recycleBin: #d3a1c0;
+  --shadow: 0 1px 1px rgb(0 0 0 / .2), 0 16px 24px -8px rgb(0 0 0 / .35);
+}
+* { box-sizing: border-box; }
+:root[data-theme=dark] .seg button[aria-pressed=true] { background: var(--line); }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.4 system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; }
+h1, h2, h3, p, ol, ul { margin: 0; padding: 0; }
+h1, h2, h3 { line-height: 1.2; letter-spacing: -.02em; font-weight: 750; text-wrap: balance; }
+p { text-wrap: pretty; }
+ol, ul { list-style: none; }
+button { font: inherit; color: inherit; cursor: pointer; border: 0; background: none; padding: 0; }
+button:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+button:disabled { cursor: default; }
+svg { display: block; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+
+/* Page around the two screens */
+.page { max-width: 1420px; margin: auto; padding: 24px 16px 48px; display: grid; gap: 24px; }
+.page > * { min-width: 0; }
+.top { display: flex; flex-wrap: wrap; gap: 12px 20px; align-items: center; justify-content: space-between; }
+.top h1 { font-size: clamp(1.25rem, 6vw, 1.75rem); }
+.tools { display: flex; flex-wrap: wrap; gap: 8px; }
+.seg { display: flex; padding: 4px; gap: 4px; background: var(--elev); border-radius: 14px; }
+.seg button { min-height: 44px; min-width: 0; padding: 0 clamp(4px, 2vw, 14px); border-radius: 10px; font-weight: 650; color: var(--ink2); flex: 1 1 auto; transition: background .2s, color .2s; white-space: nowrap; }
+.seg button[aria-pressed=true] { background: var(--surface); color: var(--ink); box-shadow: 0 1px 3px rgb(0 0 0 / .14); }
+.about { display: grid; gap: 4px; max-width: 44rem; }
+.about h2 { font-size: 1.25rem; }
+.about p { color: var(--ink2); }
+.stage { display: grid; grid-template-columns: 390px minmax(0, 1fr); gap: 32px; align-items: start; }
+.stage figure { margin: 0; display: grid; gap: 10px; min-width: 0; }
+figcaption { font-weight: 650; color: var(--ink2); }
+.scroll { overflow-x: auto; border-radius: 16px; }
+.frame { container-type: inline-size; position: relative; overflow: hidden; background: var(--bg); border: 1px solid var(--line); display: flex; flex-direction: column; height: 720px; }
+.phone .frame { border-radius: 36px; }
+.pc .frame { border-radius: 16px; min-width: 760px; }
+.which { display: none; }
+.rules { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); gap: 20px 32px; border-top: 1px solid var(--line); padding-top: 24px; }
+.rules h2 { font-size: 1rem; margin-bottom: 4px; }
+.rules p { color: var(--ink2); font-size: .9375rem; }
+
+/* One screen */
+.bar { display: flex; align-items: center; gap: 12px; padding: 14px 16px 8px; }
+.bar h3 { flex: 1; font-size: 1.35rem; }
+.round { width: 44px; height: 44px; border-radius: 50%; border: 1px solid var(--line); background: var(--surface); display: grid; place-items: center; flex: none; transition: transform .12s var(--ease); }
+.round:active, .btn:active:not(:disabled) { transform: scale(.97); }
+.round svg { width: 20px; }
+.body { flex: 1; min-height: 0; overflow: auto; padding: 8px 16px 16px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; align-content: start; }
+.foot { padding: 12px 16px 20px; }
+.btn { min-height: 48px; width: 100%; border-radius: 14px; font-weight: 650; border: 1px solid var(--line); background: var(--surface); padding: 0 16px; font-variant-numeric: tabular-nums; transition: transform .12s var(--ease), opacity .2s; }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--on); }
+.btn:disabled { opacity: .55; }
+.big { font-size: 2.5rem; font-weight: 750; letter-spacing: -.03em; line-height: 1; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.big small { font-size: 1.25rem; letter-spacing: 0; margin-left: 4px; }
+.say { color: var(--ink2); font-size: .9375rem; min-height: 1.4em; }
+.group { background: var(--surface); border: 1px solid var(--line); border-radius: 20px; overflow: hidden; }
+.row { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 60px; padding: 10px 16px; text-align: left; }
+.row + .row { border-top: 1px solid var(--line); }
+.row .txt { flex: 1; min-width: 0; display: grid; }
+.row b { font-weight: 650; }
+.row small { color: var(--ink2); font-size: .875rem; }
+.row .gb { font-weight: 650; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ico { width: 40px; height: 40px; border-radius: 12px; display: grid; place-items: center; flex: none; color: var(--tone, var(--accent)); background: color-mix(in srgb, var(--tone, var(--accent)) 15%, var(--surface)); }
+.ico svg { width: 22px; }
+.switch { width: 46px; height: 28px; border-radius: 99px; background: var(--ink3); position: relative; flex: none; transition: background .2s; }
+.switch::after { content: ''; position: absolute; inset: 3px auto 3px 3px; width: 22px; border-radius: 50%; background: var(--surface); transition: transform .2s var(--ease); }
+[aria-checked=true] > .switch { background: var(--accent); }
+[aria-checked=true] > .switch::after { transform: translateX(18px); }
+.none { text-align: center; color: var(--ink2); margin: auto; max-width: 20rem; display: grid; gap: 12px; justify-items: center; padding: 24px; }
+.none .ico { width: 56px; height: 56px; border-radius: 18px; }
+.none h3 { color: var(--ink); font-size: 1.25rem; }
+
+/* A: ring */
+.ring { position: relative; width: min(200px, 54cqw); margin: 0 auto; aspect-ratio: 1; }
+.ring svg { width: 100%; transform: rotate(-90deg); stroke-linecap: butt; }
+.ring circle { stroke-width: 12; }
+.ring .track { stroke: var(--elev); }
+.ring .arc { transition: stroke-dasharray .7s var(--ease), stroke-dashoffset .7s var(--ease); }
+.ring .scan { stroke: var(--accent); stroke-dasharray: 18 82; opacity: 0; transform-origin: center; transition: opacity .2s; }
+[data-phase=scanning] .ring .scan { opacity: 1; animation: turn 1.1s linear infinite; }
+.ring > div { position: absolute; inset: 0; display: grid; align-content: center; justify-items: center; gap: 6px; text-align: center; }
+@keyframes turn { to { transform: rotate(360deg); } }
+
+/* B: blocks */
+.blocks { display: flex; gap: 8px; height: 300px; }
+.blocks > div { display: flex; flex-direction: column; gap: 8px; flex: 1; min-width: 0; }
+.block { flex: 1 1 0; min-height: 76px; border-radius: 20px; padding: 14px; text-align: left; display: flex; flex-direction: column; justify-content: space-between; overflow: hidden; color: var(--ink);
+  border: 2px dashed var(--line); background: transparent; transition: flex-grow .7s var(--ease), background .2s, border-color .2s, transform .5s var(--ease), opacity .4s; }
+.block[aria-checked=true] { border: 2px solid var(--tone); background: color-mix(in srgb, var(--tone) 18%, var(--surface)); }
+.block span { display: flex; justify-content: space-between; gap: 8px; font-weight: 650; line-height: 1.2; }
+.block svg { width: 20px; flex: none; color: var(--tone); }
+.block .tick { opacity: 0; transform: scale(.6); transition: .2s var(--ease); }
+.block[aria-checked=true] .tick { opacity: 1; transform: none; }
+.block .gb { font-size: 1.25rem; font-weight: 750; font-variant-numeric: tabular-nums; }
+[data-phase=idle] .block, [data-phase=scanning] .block { opacity: .5; }
+[data-phase=scanning] .block { animation: pulse 1.2s ease-in-out infinite alternate; }
+[data-phase=cleaning] .block[aria-checked=true] { transform: scale(.94); opacity: .55; }
+@keyframes pulse { to { opacity: .9; } }
+.head { display: grid; gap: 6px; }
+
+/* C: automatic */
+.hero { background: linear-gradient(150deg, color-mix(in srgb, var(--accent) 22%, var(--surface)), color-mix(in srgb, var(--accent) 4%, var(--surface))); border: 1px solid color-mix(in srgb, var(--accent) 30%, var(--line)); border-radius: 28px; padding: 22px; display: grid; gap: 14px; }
+.stack { height: 14px; display: flex; gap: 3px; }
+.stack i { border-radius: 7px; background: var(--tone); flex: 0 1 0; min-width: 0; opacity: 1; transition: flex-grow .7s var(--ease), opacity .3s; }
+.stack i.off { opacity: .25; }
+.stack.wait { background: var(--elev); border-radius: 7px; }
+.fold { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: 0fr; opacity: 0; transition: grid-template-rows .3s var(--ease), opacity .2s; visibility: hidden; }
+.fold.open { grid-template-rows: 1fr; opacity: 1; visibility: visible; }
+.fold > div { overflow: hidden; min-height: 0; }
+.fold .seg { margin: 12px 16px; }
+.cap { font-size: .9375rem; font-weight: 700; margin-bottom: 8px; }
+
+/* Sheets */
+.shade { position: absolute; inset: 0; background: rgb(10 16 12 / .45); opacity: 0; visibility: hidden; transition: opacity .2s, visibility 0s .2s; display: grid; align-items: end; z-index: 2; }
+.shade.open { opacity: 1; visibility: visible; transition: opacity .2s; }
+.sheet { background: var(--surface); border-radius: 28px 28px 0 0; padding: 22px 16px 20px; display: grid; gap: 16px; transform: translateY(40px); transition: transform .36s var(--ease); max-height: 88%; overflow: auto; }
+.shade.open .sheet { transform: none; }
+.sheet h3 { font-size: 1.25rem; }
+.sheet .group { background: var(--surface-2); }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+
+@container (max-width: 345px) {
+  .row { gap: 8px; padding-inline: 12px; }
+  .row .ico { width: 32px; height: 32px; border-radius: 10px; }
+  .row .ico svg { width: 18px; }
+  .block { padding: 10px; }
+  .block svg { width: 16px; }
+  .block span { gap: 4px; }
+  .fold .seg { margin-inline: 8px; }
+}
+/* The same screen with room: two columns, and the sheet becomes a dialog */
+@container (min-width: 700px) {
+  .bar, .body, .foot { padding-inline: 28px; }
+  .body { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 28px; align-items: start; }
+  .body .wide { grid-column: 1 / -1; }
+  .foot .btn { max-width: 340px; display: block; margin-left: auto; }
+  .ring { width: 280px; margin-top: 20px; }
+  .blocks { height: 400px; }
+  .shade { place-items: center; }
+  .sheet { border-radius: 24px; width: 440px; padding: 24px; box-shadow: var(--shadow); }
+}
+@media (max-width: 1180px) {
+  .which { display: flex; }
+  .stage { grid-template-columns: minmax(0, 1fr); }
+  .stage figure { display: none; }
+  .stage[data-show=phone] .phone, .stage[data-show=pc] .pc { display: grid; }
+  .phone { width: min(100%, 390px); margin-inline: auto !important; }
+  .top, .tools, .seg { width: 100%; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition-duration: .01ms !important; transition-delay: 0s !important; animation: none !important; }
+  .sheet { transform: none; }
+}
+</style>
+</head>
+<body>
+<main class="page">
+  <header class="top">
+    <h1>Limpeza do PC</h1>
+    <div class="tools">
+      <div class="seg" role="group" aria-label="Quem está vendo" data-set="who"><button data-v="owner">Dono do PC</button><button data-v="guest">Outra pessoa</button></div>
+      <div class="seg" role="group" aria-label="Tema" data-set="theme"><button data-v="light">Claro</button><button data-v="dark">Escuro</button></div>
+    </div>
+  </header>
+  <div class="seg" role="group" aria-label="Opção" data-set="option"><button data-v="A">A. Anel</button><button data-v="B">B. Blocos</button><button data-v="C">C. Automática</button></div>
+  <section class="about" aria-live="polite"><h2 id="name"></h2><p id="why"></p></section>
+  <div class="seg which" role="group" aria-label="Aparelho" data-set="show"><button data-v="phone">Celular</button><button data-v="pc">Computador</button></div>
+  <div class="stage" id="stage">
+    <figure class="phone"><figcaption>Celular</figcaption><div class="frame"></div></figure>
+    <figure class="pc"><figcaption>Computador</figcaption><div class="scroll"><div class="frame"></div></div></figure>
+  </div>
+  <section class="rules">
+    <div><h2>Nunca arquivos pessoais</h2><p>Documentos, downloads, fotos, histórico e senhas do navegador ficam fora. Nenhum atalho de pasta é seguido.</p></div>
+    <div><h2>Lixeira só se você marcar</h2><p>Ela guarda o que a pessoa apagou e ainda pode querer. Começa desmarcada nas três opções.</p></div>
+    <div><h2>Só o dono do PC</h2><p>Para outra pessoa da casa, a tela não mostra tamanhos nem botão de limpar.</p></div>
+    <div><h2>Números de exemplo</h2><p>Esta página é uma proposta: não lê o computador e não apaga nada.</p></div>
+  </section>
+</main>
+<script>
+'use strict';
+const ICON = {
+  temp: '<path d="M12 7v5l3 2"/><circle cx="12" cy="12" r="8.5"/>',
+  browserCache: '<circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c5 5 5 12 0 17M12 3.5c-5 5-5 12 0 17"/>',
+  systemCache: '<rect x="3.5" y="5" width="17" height="11.5" rx="2"/><path d="M9 20h6"/>',
+  recycleBin: '<path d="M5 7h14M10 7V4.5h4V7M7 7l1 12.5h8L17 7"/>',
+  back: '<path d="M14.5 5.5 8 12l6.5 6.5"/>', list: '<path d="M8 6.5h12M8 12h12M8 17.5h12M4 6.5h.01M4 12h.01M4 17.5h.01"/>',
+  tick: '<path d="m5 12.5 4.5 4.5L19 7.5"/>', lock: '<rect x="5" y="11" width="14" height="9" rx="2.5"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',
+  auto: '<path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3M19.5 4v4h-4"/>',
+};
+const icon = (name, cls = '') => `<svg viewBox="0 0 24 24" class="${cls}" aria-hidden="true">${ICON[name]}</svg>`;
+const KINDS = {
+  temp: { name: 'Temporários', hint: 'Mais de 7 dias', gb: 1.8, busy: 0.1 },
+  browserCache: { name: 'Navegadores', hint: 'Sites já vistos', gb: 1.4, busy: 0.2 },
+  systemCache: { name: 'Miniaturas', hint: 'O Windows refaz', gb: 0.4, busy: 0 },
+  recycleBin: { name: 'Lixeira', hint: 'Sem desfazer', gb: 2.3, busy: 0 },
+};
+const IDS = Object.keys(KINDS);
+const OPTIONS = {
+  A: ['Um número, uma decisão', 'Recomendada. O anel mostra quanto dá para liberar e de onde vem; desligar uma linha muda o total na hora.'],
+  B: ['O tamanho é o desenho', 'Cada bloco tem a altura do espaço que ocupa. Tocar marca ou desmarca. Mais visual, com menos texto.'],
+  C: ['Cuida sozinha, avisa depois', 'Segue a limpeza automática da TV: a pessoa liga, escolhe quando e vê o que foi feito. Nasce desligada.'],
+};
+const gb = (value) => value.toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+const view = { option: 'A', who: 'owner', show: 'phone', theme: matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light' };
+let state;
+let run = 0; // a newer run makes the timers of the older one do nothing
+function restart() {
+  run++;
+  state = { phase: 'idle', on: new Set(IDS.filter((id) => id !== 'recycleBin')), size: Object.fromEntries(IDS.map((id) => [id, 0])), freed: 0, left: 0,
+    sheet: '', auto: false, when: 'month', log: [['12 de outubro', 2.9, 'Temporários e navegadores'], ['3 de setembro', 4.1, 'Temporários, navegadores e lixeira']] };
+}
+const chosen = () => IDS.filter((id) => state.on.has(id)).reduce((sum, id) => sum + state.size[id], 0);
+const wait = (ms) => new Promise((done) => setTimeout(done, ms));
+
+async function scan() {
+  const mine = ++run;
+  Object.assign(state, { phase: 'scanning', freed: 0, left: 0 });
+  update();
+  for (const id of IDS) {
+    await wait(450);
+    if (mine !== run) return;
+    state.size[id] = KINDS[id].gb;
+    update();
+  }
+  await wait(400);
+  if (mine !== run) return;
+  state.phase = 'ready';
+  update();
+}
+async function clean() {
+  const mine = ++run, ids = IDS.filter((id) => state.on.has(id)), before = chosen();
+  Object.assign(state, { sheet: '', phase: 'cleaning' });
+  update();
+  for (const id of ids) {
+    await wait(650);
+    if (mine !== run) return;
+    state.size[id] = KINDS[id].busy;
+    update();
+  }
+  await wait(500);
+  if (mine !== run) return;
+  state.left = chosen();
+  state.freed = before - state.left;
+  state.phase = 'done';
+  state.log.unshift(['Agora', state.freed, ids.map((id, i) => (i ? KINDS[id].name.toLowerCase() : KINDS[id].name)).join(', ')]);
+  update();
+}
+
+const sw = '<i class="switch"></i>';
+const kindRow = (id) => `<button class="row" role="switch" data-act="toggle" data-id="${id}" style="--tone:var(--c-${id})"><span class="ico">${icon(id)}</span><span class="txt"><b>${KINDS[id].name}</b><small>${KINDS[id].hint}</small></span><span class="gb" data-gb="${id}"></span>${sw}</button>`;
+const block = (id) => `<button class="block" role="switch" data-act="toggle" data-id="${id}" style="--tone:var(--c-${id})"><span>${KINDS[id].name}${icon('tick', 'tick')}</span><span class="gb" data-gb="${id}"></span></button>`;
+const BODY = {
+  A: () => `<div class="ring"><svg viewBox="0 0 120 120" aria-hidden="true"><circle class="track" cx="60" cy="60" r="52"/>${IDS.map((id) => `<circle class="arc" data-arc="${id}" pathLength="100" cx="60" cy="60" r="52" style="stroke:var(--c-${id})"/>`).join('')}<circle class="scan" pathLength="100" cx="60" cy="60" r="52"/></svg><div><span class="big"><span data-total></span><small>GB</small></span><span class="say" data-say></span></div></div><div class="group">${IDS.map(kindRow).join('')}</div>`,
+  B: () => `<div class="head wide"><span class="big"><span data-total></span><small>GB</small></span><span class="say" data-say></span></div><div class="blocks wide"><div>${block('temp')}${block('systemCache')}</div><div>${block('browserCache')}${block('recycleBin')}</div></div>`,
+  C: () => `<div class="hero"><div class="head"><span class="big"><span data-total></span><small>GB</small></span><span class="say" data-say></span></div><div class="stack" aria-hidden="true">${IDS.map((id) => `<i data-part="${id}" style="--tone:var(--c-${id})"></i>`).join('')}</div><button class="btn" data-act="choose">Escolher o Que Sai</button></div>
+    <div><div class="group"><button class="row" role="switch" data-act="auto"><span class="ico">${icon('auto')}</span><span class="txt"><b>Limpar sozinha</b><small>Nunca inclui a lixeira</small></span>${sw}</button><div class="fold"><div><div class="seg" role="group" aria-label="Quando"><button data-act="when" data-id="week">Semana</button><button data-act="when" data-id="month">Mês</button><button data-act="when" data-id="full">Disco cheio</button></div></div></div></div></div>
+    <div class="wide"><h3 class="cap">O Que Foi Feito</h3><ol class="group" data-log></ol></div>`,
+};
+function build() {
+  for (const frame of document.querySelectorAll('.frame')) {
+    if (view.who === 'guest') {
+      frame.innerHTML = `<div class="bar"><span class="round">${icon('back')}</span><h3>Limpeza</h3></div><div class="none"><span class="ico">${icon('lock')}</span><h3>Só o Dono do PC Limpa</h3><p>Peça a quem conectou este computador.</p></div>`;
+      continue;
+    }
+    frame.innerHTML = `<div class="bar"><span class="round">${icon('back')}</span><h3>Limpeza</h3>${view.option === 'C' ? '' : `<button class="round" data-act="log" aria-label="O que foi feito">${icon('list')}</button>`}</div>
+      <div class="body">${BODY[view.option]()}</div><div class="foot"><button class="btn primary" data-act="main"></button></div>
+      <div class="shade" data-sheet="confirm"><div class="sheet" role="dialog" aria-label="Confirmar limpeza"><h3>Liberar <span data-ask></span> GB?</h3><ul class="group" data-list></ul><p class="say" data-note></p><div class="pair"><button class="btn" data-act="close">Cancelar</button><button class="btn primary" data-act="clean">Limpar</button></div></div></div>
+      <div class="shade" data-sheet="choose"><div class="sheet" role="dialog" aria-label="Escolher o que sai"><h3>O Que Sai</h3><div class="group">${IDS.map(kindRow).join('')}</div><button class="btn primary" data-act="close">Pronto</button></div></div>
+      <div class="shade" data-sheet="log"><div class="sheet" role="dialog" aria-label="O que foi feito"><h3>O Que Foi Feito</h3><ol class="group" data-log></ol><button class="btn" data-act="close">Fechar</button></div></div>`;
+  }
+}
+const calm = matchMedia('(prefers-reduced-motion: reduce)');
+function count(node, target) { // a number that runs to its new value
+  const from = Number(node.dataset.value ?? target), start = performance.now(), turn = (node.turn = (node.turn ?? 0) + 1);
+  node.dataset.value = target;
+  const step = (now) => {
+    if (node.turn !== turn) return;
+    const t = calm.matches || from === target ? 1 : Math.min(1, Math.max(0, (now - start) / 600));
+    node.textContent = gb(from + (target - from) * (1 - (1 - t) ** 3));
+    if (t < 1) requestAnimationFrame(step);
+  };
+  step(start);
+}
+function update() {
+  const { phase } = state, total = chosen(), shown = phase === 'done' ? state.freed : total;
+  const say = { idle: 'Ainda não verificado', scanning: 'Verificando…', ready: 'para liberar', cleaning: 'Limpando…',
+    done: state.left > 0.05 ? `liberados; ${gb(state.left)} GB em uso` : 'liberados' }[phase];
+  const main = { idle: 'Verificar', scanning: 'Verificando…', ready: total ? `Liberar ${gb(total)} GB` : 'Nada Marcado', cleaning: 'Limpando…', done: 'Verificar de Novo' }[phase];
+  for (const frame of document.querySelectorAll('.frame')) {
+    frame.dataset.phase = phase;
+    const all = (query, act) => frame.querySelectorAll(query).forEach(act);
+    all('[data-total]', (n) => count(n, shown));
+    all('[data-say]', (n) => { n.textContent = say; });
+    all('[data-gb]', (n) => { n.textContent = state.size[n.dataset.gb] || phase === 'done' ? `${gb(state.size[n.dataset.gb])} GB` : ''; });
+    all('[data-act=toggle]', (n) => { n.setAttribute('aria-checked', state.on.has(n.dataset.id)); n.disabled = phase === 'scanning' || phase === 'cleaning'; });
+    all('.block', (n) => { n.style.flexGrow = 0.6 + state.size[n.dataset.id]; });
+    const whole = IDS.reduce((sum, id) => sum + state.size[id], 0);
+    let at = 0;
+    all('[data-arc]', (n) => {
+      const part = state.on.has(n.dataset.arc) && whole ? (state.size[n.dataset.arc] / Math.max(whole, 5.9)) * 100 : 0;
+      n.style.strokeDasharray = `${Math.max(0, part - 1)} 100`;
+      n.style.strokeDashoffset = -at;
+      n.style.opacity = part ? 1 : 0;
+      at += part;
+    });
+    all('.stack', (n) => n.classList.toggle('wait', !whole));
+    all('[data-part]', (n) => { n.style.flexGrow = state.size[n.dataset.part]; n.classList.toggle('off', !state.on.has(n.dataset.part)); });
+    all('[data-act=main]', (n) => { n.textContent = main; n.disabled = phase === 'scanning' || phase === 'cleaning' || (phase === 'ready' && !total); });
+    all('[data-act=auto]', (n) => n.setAttribute('aria-checked', state.auto));
+    all('.fold', (n) => n.classList.toggle('open', state.auto));
+    all('[data-act=when]', (n) => n.setAttribute('aria-pressed', n.dataset.id === state.when));
+    all('[data-log]', (n) => { n.innerHTML = state.log.map(([day, size, what]) => `<li class="row"><span class="txt"><b>${day}</b><small>${what}</small></span><span class="gb">${gb(size)} GB</span></li>`).join(''); });
+    all('[data-ask]', (n) => { n.textContent = gb(total); });
+    all('[data-list]', (n) => { n.innerHTML = IDS.filter((id) => state.on.has(id)).map((id) => `<li class="row" style="--tone:var(--c-${id})"><span class="ico">${icon(id)}</span><span class="txt"><b>${KINDS[id].name}</b></span><span class="gb">${gb(state.size[id])} GB</span></li>`).join(''); });
+    all('[data-note]', (n) => { n.textContent = state.on.has('recycleBin') ? 'A lixeira será esvaziada. Não dá para desfazer.' : 'O que estiver em uso fica.'; });
+    all('[data-sheet]', (n) => { const open = n.dataset.sheet === state.sheet; n.classList.toggle('open', open); n.inert = !open; });
+  }
+}
+function page() {
+  document.documentElement.dataset.theme = view.theme;
+  document.getElementById('stage').dataset.show = view.show;
+  [document.getElementById('name').textContent, document.getElementById('why').textContent] = OPTIONS[view.option];
+  document.querySelectorAll('[data-set] button').forEach((n) => n.setAttribute('aria-pressed', view[n.parentElement.dataset.set] === n.dataset.v));
+}
+const ACTS = {
+  main: () => (state.phase === 'ready' ? (state.sheet = 'confirm') : scan()),
+  toggle: (id) => state.on.delete(id) || state.on.add(id),
+  clean, close: () => { state.sheet = ''; }, log: () => { state.sheet = 'log'; }, choose: () => { state.sheet = 'choose'; },
+  auto: () => { state.auto = !state.auto; }, when: (id) => { state.when = id; },
+};
+document.addEventListener('click', (event) => {
+  if (event.target.matches('.shade')) { state.sheet = ''; return update(); }
+  const button = event.target.closest('button');
+  if (!button) return;
+  const set = button.parentElement.dataset.set;
+  if (set) {
+    view[set] = button.dataset.v;
+    page();
+    if (set === 'option' || set === 'who') { restart(); build(); update(); }
+  } else if (button.dataset.act) {
+    ACTS[button.dataset.act](button.dataset.id);
+    update();
+  }
+});
+document.addEventListener('keydown', (event) => { if (event.key === 'Escape' && state.sheet) { state.sheet = ''; update(); } });
+restart(); page(); build(); update();
+</script>
+</body>
+</html>

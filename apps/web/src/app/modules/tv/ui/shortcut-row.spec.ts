@@ -72,6 +72,7 @@ describe('ShortcutRow', () => {
     // O botão já tem o nome: a legenda é só para os olhos, e o azulejo sem ícone não o escreve duas vezes.
     expect(root.querySelector('.caption')!.getAttribute('aria-hidden')).toBe('true');
     expect(root.querySelector('.fallback.named')).toBeNull();
+    expect(root.querySelector('.fallback svg.symbol')).not.toBeNull();
     expect(names()).toEqual(['Atalho 1', 'Sala']);
   });
 
@@ -97,7 +98,7 @@ describe('ShortcutRow', () => {
     }
   });
 
-  it('writes the name of the app on a tile without an icon, hidden from readers: never a bare letter', () => {
+  it('puts the name of the app under the symbol of a tile without an icon, hidden from readers: never text alone', () => {
     fixture.componentRef.setInput('shortcuts', [
       makeShortcut(1),
       makeShortcut(2, { customLabel: 'Sala' }),
@@ -106,6 +107,7 @@ describe('ShortcutRow', () => {
     fixture.detectChanges();
     const fallbacks = [...root.querySelectorAll<HTMLElement>('.shortcut .fallback')];
     expect(fallbacks.map((tile) => tile.textContent?.trim())).toEqual(['Atalho 1', 'Sala', 'Band']);
+    expect(fallbacks.every((tile) => tile.querySelector('svg.symbol') !== null)).toBe(true);
     expect(fallbacks.every((tile) => tile.getAttribute('aria-hidden') === 'true')).toBe(true);
     expect(names()).toEqual(['Atalho 1', 'Sala', 'Band']);
   });

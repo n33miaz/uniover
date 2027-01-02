@@ -51,7 +51,7 @@ internal sealed class SiriTokensHandler(TvDbContext db, ITvCommandAudit audit, T
         var joined = await db.JoinedAmongAsync(rows.Select(t => t.TvId), cancellationToken);
         return new SiriTokenListResponse([.. rows.Select(t => (Key: t, TvId: joined.GetValueOrDefault(t.TvId, t.TvId)))
             .Where(t => names.ContainsKey(t.TvId)).Select(t => new SiriTokenSummary(
-                t.Key.Id, t.Key.Name, t.TvId, names[t.TvId], t.Key.Actions, t.Key.CreatedAt, t.Key.ExpiresAt, t.Key.LastUsedAt))]);
+                t.Key.Id, t.Key.Name, t.TvId, names[t.TvId], SiriActions.ActionsIn(t.Key.Actions), t.Key.CreatedAt, t.Key.ExpiresAt, t.Key.LastUsedAt))]);
     }
 
     /// <summary>

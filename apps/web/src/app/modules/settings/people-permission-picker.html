@@ -65,6 +65,66 @@
   <fieldset class="group">
     <legend class="ui-section-label">
       <span class="legend-in">
+        <app-settings-glyph name="climate" />
+        <span i18n="@@settings.people.group-climate">Ar</span>
+      </span>
+    </legend>
+    <ul class="ui-group switches">
+      <li>
+        <label class="option" [class.off]="locked(climateModule)">
+          <span class="option-text">
+            <span class="option-title">{{ optionText(climateModule) }}</span>
+            <span class="option-sub" i18n="@@settings.people.option.climate-hint"
+              >A pessoa conecta a própria conta LG ThinQ. Desligar apaga o token dela.</span
+            >
+          </span>
+          <input
+            type="checkbox"
+            role="switch"
+            class="ui-switch"
+            [checked]="has(climateModule)"
+            [disabled]="locked(climateModule)"
+            [attr.aria-describedby]="locked(climateModule) ? reasonId : null"
+            (change)="toggle(climateModule, $event)"
+          />
+        </label>
+      </li>
+    </ul>
+  </fieldset>
+
+  <fieldset class="group">
+    <legend class="ui-section-label">
+      <span class="legend-in">
+        <app-settings-glyph name="vacuum" />
+        <span i18n="@@settings.people.group-vacuum">Aspirador</span>
+      </span>
+    </legend>
+    <ul class="ui-group switches">
+      <li>
+        <label class="option" [class.off]="locked(vacuumModule)">
+          <span class="option-text">
+            <span class="option-title">{{ optionText(vacuumModule) }}</span>
+            <span class="option-sub" i18n="@@settings.people.option.vacuum-hint"
+              >A pessoa conecta o próprio robô, pelo app no Android.</span
+            >
+          </span>
+          <input
+            type="checkbox"
+            role="switch"
+            class="ui-switch"
+            [checked]="has(vacuumModule)"
+            [disabled]="locked(vacuumModule)"
+            [attr.aria-describedby]="locked(vacuumModule) ? reasonId : null"
+            (change)="toggle(vacuumModule, $event)"
+          />
+        </label>
+      </li>
+    </ul>
+  </fieldset>
+
+  <fieldset class="group">
+    <legend class="ui-section-label">
+      <span class="legend-in">
         <app-settings-glyph name="dumbbell" />
         <span i18n="@@settings.people.group-training">Treino</span>
       </span>

@@ -12,31 +12,33 @@ import { Skeleton } from '../../shared/ui/skeleton/skeleton';
       @if (kind() === 'list') {
         <div class="list">
           <span appSkeleton class="search"></span>
-          <span appSkeleton class="label"></span>
-          <div class="group">
-            <div>
-              <span appSkeleton class="tile"></span><span appSkeleton class="line"></span
-              ><span appSkeleton class="chevron"></span>
+          @for (group of groups; track $index) {
+            <div class="section">
+              @if (group.titled) {
+                <span appSkeleton class="label"></span>
+              }
+              <div class="group">
+                @for (row of group.rows; track row) {
+                  <div>
+                    <span appSkeleton class="tile"></span><span appSkeleton class="line"></span
+                    ><span appSkeleton class="chevron"></span>
+                  </div>
+                }
+              </div>
             </div>
-            <div>
-              <span appSkeleton class="tile"></span><span appSkeleton class="line"></span
-              ><span appSkeleton class="chevron"></span>
-            </div>
-          </div>
-          <span appSkeleton class="label"></span>
-          <div class="group">
-            <div>
-              <span appSkeleton class="tile"></span><span appSkeleton class="line"></span
-              ><span appSkeleton class="chevron"></span>
-            </div>
-            <div>
-              <span appSkeleton class="tile"></span><span appSkeleton class="line"></span
-              ><span appSkeleton class="chevron"></span>
-            </div>
-          </div>
+          }
         </div>
       } @else if (kind() === 'profile') {
         <div class="profile">
+          <span appSkeleton class="label"></span>
+          <div class="panel">
+            <span appSkeleton class="field"></span><span appSkeleton class="hint"></span
+            ><span appSkeleton class="button"></span>
+          </div>
+          <span appSkeleton class="label"></span>
+          <div class="card"><span appSkeleton></span></div>
+          <span appSkeleton class="label"></span>
+          <div class="card"><span appSkeleton></span><span appSkeleton class="short"></span></div>
           <span appSkeleton class="label"></span>
           <div class="identity">
             <div class="identity-who">
@@ -47,13 +49,6 @@ import { Skeleton } from '../../shared/ui/skeleton/skeleton';
             </div>
             <span appSkeleton class="chip"></span>
           </div>
-          <span appSkeleton class="label"></span>
-          <div class="panel">
-            <span appSkeleton class="field"></span><span appSkeleton class="hint"></span
-            ><span appSkeleton class="button"></span>
-          </div>
-          <span appSkeleton class="label"></span>
-          <div class="card"><span appSkeleton></span><span appSkeleton class="short"></span></div>
           <span appSkeleton class="label"></span>
           <div class="card">
             <span appSkeleton class="notice"></span><span appSkeleton class="button"></span>
@@ -88,9 +83,33 @@ import { Skeleton } from '../../shared/ui/skeleton/skeleton';
       height: 48px;
       border-radius: var(--radius);
     }
+    /* The gaps, the titles and the rows of the real list: nothing moves when it arrives. */
+    .list {
+      gap: var(--space-6);
+    }
+    .list .search {
+      height: 48px;
+    }
+    .list .section {
+      display: flex;
+      flex-direction: column;
+      gap: var(--space-2);
+    }
     .label {
       width: 5rem;
       height: 12px;
+    }
+    .appearance {
+      gap: var(--space-2);
+    }
+    .appearance .install {
+      margin-top: var(--space-4);
+    }
+    .list .label,
+    .appearance .label {
+      height: calc(1.2 * var(--fs-label));
+      min-height: 0;
+      margin-inline: var(--space-1);
     }
     .group {
       overflow: hidden;
@@ -102,7 +121,8 @@ import { Skeleton } from '../../shared/ui/skeleton/skeleton';
       display: flex;
       align-items: center;
       gap: var(--space-3);
-      min-height: 72px;
+      min-height: 64px;
+      box-sizing: border-box;
       padding: var(--space-3) var(--space-4);
     }
     .group > div + div {
@@ -191,13 +211,17 @@ import { Skeleton } from '../../shared/ui/skeleton/skeleton';
     .short {
       width: 40%;
     }
+    /* The frame of the theme card, with each choice where its picture and name are. */
     .themes {
       display: grid;
       grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: var(--space-4);
+      padding: var(--space-3);
+      border-radius: var(--radius-frame);
     }
     .theme {
-      height: 92px;
-      border-radius: var(--radius-sm);
+      height: calc(60px + var(--space-2) + 1.4 * var(--fs-small));
+      border-radius: calc(var(--radius-frame) - 1px - var(--space-3));
     }
     .install {
       align-items: center;
@@ -209,4 +233,12 @@ export class SettingsPageSkeleton {
   readonly kind = input<'list' | 'profile' | 'appearance'>('list');
   readonly label = input.required<string>();
   readonly marker = input.required<string>();
+
+  /** What every account has: who it is may still be unknown. The group of the administrator comes below, after the role. */
+  protected readonly groups = [
+    { titled: true, rows: [1, 2] },
+    { titled: false, rows: [1] },
+    { titled: true, rows: [1, 2] },
+    { titled: true, rows: [1, 2] },
+  ];
 }

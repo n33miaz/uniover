@@ -1,0 +1,41 @@
+.periods {
+  display: flex;
+  gap: var(--space-2);
+}
+
+.periods .on {
+  border-color: var(--a-accent);
+  background: var(--a-accent-soft);
+  color: var(--a-accent-ink);
+}
+
+/* A marca diz qual período vale sem depender da cor. */
+.periods .on::before {
+  content: '✓' / '';
+}
+
+/* O código do motivo pode ser longo e sem espaço. */
+.ui-row-sub {
+  overflow-wrap: anywhere;
+}
+
+/* O código do motivo é o mesmo do log: quem for corrigir procura por ele. */
+.code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+/* O número não encolhe nem quebra: o texto da linha é que cede a largura. */
+.amount,
+.apart dd {
+  flex: none;
+  margin: 0 0 0 auto;
+  font-variant-numeric: tabular-nums;
+  font-weight: 650;
+  white-space: nowrap;
+}
+
+.apart dt {
+  min-width: 0;
+  color: var(--a-ink2);
+  font-size: var(--fs-small);
+}

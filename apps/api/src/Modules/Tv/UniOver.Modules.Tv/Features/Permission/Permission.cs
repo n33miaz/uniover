@@ -9,6 +9,7 @@ using UniOver.Modules.Tv.Adapters;
 using UniOver.Modules.Tv.Domain;
 using UniOver.Modules.Tv.Features.Commands;
 using UniOver.Modules.Tv.Features.Nearby;
+using UniOver.Modules.Tv.Features.PhoneAccess;
 using UniOver.Modules.Tv.Features.Selection;
 using UniOver.Modules.Tv.Ports;
 
@@ -41,6 +42,7 @@ internal sealed class PermissionHandler(
     TvCommandRunner runner,
     IAgentPresenceReader presence,
     NearbyTvIds nearbyIds,
+    PhoneAccessWorker phoneAccess,
     IOptions<TvModuleOptions> options)
 {
     /// <summary>
@@ -53,13 +55,15 @@ internal sealed class PermissionHandler(
     private const string LeaseCommandName = "tv.permission.lease";
 
     /// <summary>
-    /// As TVs que a conta vê e que precisam do aceite.
+    /// As TVs que a conta vê e que precisam do aceite. Only the ones with a PC: nothing can ask for it on a TV without one, and a record
+    /// parked by an older version may still say that it is needed.
     /// </summary>
     public async Task<PermissionPendingResponse> PendingAsync(Guid userId, CancellationToken cancellationToken)
     {
         var visible = await selection.VisibleToAsync(userId, cancellationToken);
-        var items = await visible.Where(tv => tv.PermissionNeeded).OrderBy(tv => tv.Name).Select(tv => new PermissionPending(tv.Id, tv.Name)).ToListAsync(cancellationToken);
-        return new PermissionPendingResponse(items);
+        var tvs = await visible.OrderBy(tv => tv.Name).Select(tv => new { tv.Id, tv.Name, tv.AgentSlug, tv.PermissionNeeded }).ToListAsync(cancellationToken);
+        tvs.ForEach(tv => phoneAccess.Seen(tv.Id, tv.AgentSlug));
+        return new PermissionPendingResponse([.. tvs.Where(tv => tv.AgentSlug is not null && tv.PermissionNeeded).Select(tv => new PermissionPending(tv.Id, tv.Name))]);
     }
 
     /// <summary>
@@ -120,7 +124,7 @@ internal static class PermissionEndpoint
     {
         group.MapGet("/permission", PendingAsync).RequireAuthorization(TvAuth.Module).ServeWhoOnlyReceives()
             .Produces<PermissionPendingResponse>().ProducesProblem(StatusCodes.Status401Unauthorized);
-        group.MapPost("/permission/request", RequestAsync).RequireAuthorization(TvAuth.Control)
+        group.MapPost("/permission/request", RequestAsync).RequireAuthorization(TvAuth.Control).ConnectChosenTv()
             .RequireRateLimiting(RateLimitPolicies.Commands)
             .Produces<TvCommandOk>()
             .ProducesProblem(StatusCodes.Status401Unauthorized)
@@ -130,7 +134,7 @@ internal static class PermissionEndpoint
             .ProducesProblem(StatusCodes.Status502BadGateway)
             .ProducesProblem(StatusCodes.Status503ServiceUnavailable)
             .ProducesProblem(StatusCodes.Status504GatewayTimeout);
-        group.MapPost("/permission/lease", LeaseAsync).RequireAuthorization(TvAuth.PermissionLease)
+        group.MapPost("/permission/lease", LeaseAsync).RequireAuthorization(TvAuth.PermissionLease).ConnectChosenTv()
             .RequireRateLimiting(RateLimitPolicies.Commands)
             .Produces<PermissionLeaseResponse>()
             .ProducesProblem(StatusCodes.Status400BadRequest)
@@ -157,6 +161,7 @@ internal static class PermissionEndpoint
         HttpContext http,
         ITvCurrentSelection selection,
         PermissionHandler handler,
+        NearbyTvReplacement replacement,
         CancellationToken cancellationToken)
     {
         if (TvHttp.OriginOf(current, http) is not { } origin)
@@ -170,12 +175,18 @@ internal static class PermissionEndpoint
                 new Dictionary<string, string[]> { ["leaseId"] = ["Informe o identificador da tela de espera."] });
         }
 
+        if (await replacement.ConnectAsync(origin, cancellationToken) is { } refusal)
+        {
+            return refusal;
+        }
+
         var result = await handler.LeaseAsync(origin, selection.Current, request, cancellationToken);
         return result.Response is { } response ? TypedResults.Ok(response) : TvProblems.Fail(result.Failure!);
     }
 
     private static async Task<IResult> RequestAsync(
-        ICurrentUser current, HttpContext http, ITvCurrentSelection selection, PermissionHandler handler, CancellationToken cancellationToken)
+        ICurrentUser current, HttpContext http, ITvCurrentSelection selection, PermissionHandler handler, NearbyTvReplacement replacement,
+        CancellationToken cancellationToken)
     {
         if (TvHttp.OriginOf(current, http) is not { } origin)
         {
@@ -186,6 +197,11 @@ internal static class PermissionEndpoint
         if (!selection.Current.IsPersisted)
         {
             return TypedResults.NotFound();
+        }
+
+        if (await replacement.ConnectAsync(origin, cancellationToken) is { } refusal)
+        {
+            return refusal;
         }
 
         var result = await handler.RequestAsync(origin, selection.Current, cancellationToken);

@@ -37,7 +37,7 @@ from .support_handover_run import (
     store,
     wait_until,
 )
-from .test_pc_composition import FakeInput, FakeLauncher, FakePower
+from .support_pc_composition import FakeInput, FakeLauncher, FakePower
 
 
 async def test_the_new_run_connects_first_and_only_then_opens_what_belongs_to_the_old_one(

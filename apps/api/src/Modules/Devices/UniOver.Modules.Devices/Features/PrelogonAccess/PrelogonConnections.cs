@@ -116,6 +116,51 @@ internal sealed class PrelogonConnections(TimeProvider time, IOptions<DevicesMod
         return _sessions.CloseAsync(slug, AgentCloseReason.Revoked, cancellationToken);
     }
 
+    /// <summary>
+    /// Closes the channels that carry a connection asked for by these sign-ins of the account. The close is what makes the PC drop the
+    /// phone; it is a normal one, so the PC comes back with the same credential.
+    /// </summary>
+    public Task CloseAskedByAsync(Guid userId, Func<Guid, bool> ofSignIn, CancellationToken cancellationToken)
+    {
+        List<Live> ended;
+        lock (_gate)
+        {
+            ended = [.. _live.Values.Where(l => l.Setup is { } setup && setup.UserId == userId && ofSignIn(setup.SignInId))];
+            foreach (var live in ended)
+            {
+                Remove(live.Session.AgentId);
+            }
+        }
+
+        return Task.WhenAll(ended.Select(l => l.Session.CloseAsync(AgentCloseReason.Normal, cancellationToken)));
+    }
+
+    /// <summary>
+    /// Closes the channel of this connection, if the connection is still the one of the PC. Nothing more leaves for it, and it stays tied to
+    /// its sign-in until the channel is closed.
+    /// </summary>
+    public async Task CloseAsync(PrelogonSetup setup)
+    {
+        lock (_gate)
+        {
+            if (!ReferenceEquals(Of(setup.Session)?.Setup, setup))
+            {
+                return;
+            }
+
+            setup.ExpiresAt = time.GetUtcNow();
+        }
+
+        await setup.Session.CloseAsync(AgentCloseReason.Normal, CancellationToken.None);
+        lock (_gate)
+        {
+            if (Of(setup.Session) is not null)
+            {
+                Remove(setup.Session.AgentId);
+            }
+        }
+    }
+
     /// <summary>What the PC last said: null without a channel or before its first state.</summary>
     public string? StateOf(string slug)
     {
@@ -199,6 +244,16 @@ internal sealed class PrelogonConnections(TimeProvider time, IOptions<DevicesMod
         lock (_gate)
         {
             return IsCurrent(setup);
+        }
+    }
+
+    /// <summary>The approved connection of this channel while it is in use: the PC says so, or the time it has to say it did not pass.</summary>
+    public PrelogonSetup? InUse(IAgentSession session)
+    {
+        lock (_gate)
+        {
+            return Of(session) is { Setup: { Approved: true } setup } live
+                && (live.State == PrelogonStates.Connected || setup.ExpiresAt > time.GetUtcNow()) ? setup : null;
         }
     }
 

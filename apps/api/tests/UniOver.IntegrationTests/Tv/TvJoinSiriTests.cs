@@ -163,14 +163,67 @@ public sealed class TvJoinSiriTests(PostgresFixture postgres)
         missing.StatusCode.Should().Be(HttpStatusCode.NotFound);
     }
 
-    /// <summary>The ids of the apps of the phone record go with it: the key keeps its scope, and the app is missing.</summary>
+    /// <summary>The iPhone goes on sending the id of the app of the record that was erased.</summary>
     [Fact]
-    public async Task AnAppOfTheErasedRecord_AnswersAsAMissingApp()
+    public async Task AnAppOfTheKey_StillOpensAfterTheRecordOfThePhoneIsErased()
     {
         await using var app = await TvApp.StartAsync(postgres);
         var setup = await SetUpAsync(app);
         var (key, appId) = await AddKeyOfAnAppAsync(app, setup);
         await JoinAsync(app, setup.Owner, setup.From, setup.Into);
+        var body = new { action = "app", app = appId };
+        await using (var agent = await ConnectAsync(app, setup.Pc))
+        {
+            await ShouldReachThePcAsync(app, agent, key, body);
+        }
+
+        await EraseRecordOfThePhoneAsync(app, setup);
+
+        Guid same;
+        await using (var db = app.Db())
+        {
+            same = (await db.Shortcuts.AsNoTracking().SingleAsync(s => s.TvId == setup.Into && s.Package == Package, Ct)).Id;
+        }
+
+        await using var pc = await ConnectAsync(app, setup.Pc);
+        foreach (var order in new object[] { body, new { action = "app", app = same } })
+        {
+            var opened = await ShouldReachThePcAsync(app, pc, key, order);
+            opened.GetProperty("target").GetProperty("value").GetString().Should().Be(Package);
+        }
+
+        using (var other = await TriggerAsync(app, key, new { action = "app", app = Guid.NewGuid() }))
+        {
+            other.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        }
+
+        // Only the account that owns the house lists keys, so the key goes to it, on a TV it sees.
+        await using (var identity = app.Identity())
+        {
+            var admin = (await identity.Users.SingleAsync(u => u.Email == app.OwnerEmail, Ct)).Id;
+            await using var db = app.Db();
+            var seen = (await db.Tvs.SingleAsync(t => t.IsDefault, Ct)).Id;
+            await db.SiriTokens.ExecuteUpdateAsync(set => set.SetProperty(t => t.UserId, admin).SetProperty(t => t.TvId, seen), Ct);
+        }
+
+        using var list = await app.GetAsync("/api/v1/tv/siri/tokens");
+        list.StatusCode.Should().Be(HttpStatusCode.OK);
+        (await TvApp.JsonAsync(list)).GetProperty("items")[0].GetProperty("actions").EnumerateArray().Select(a => a.GetString())
+            .Should().Equal($"app:{same}");
+    }
+
+    [Fact]
+    public async Task AnAppTheTvThatStayedNoLongerHas_AnswersAsAMissingAppAfterTheErasure()
+    {
+        await using var app = await TvApp.StartAsync(postgres);
+        var setup = await SetUpAsync(app);
+        var (key, appId) = await AddKeyOfAnAppAsync(app, setup);
+        await JoinAsync(app, setup.Owner, setup.From, setup.Into);
+        await using (var db = app.Db())
+        {
+            await db.Shortcuts.Where(s => s.TvId == setup.Into).ExecuteDeleteAsync(Ct);
+        }
+
         await EraseRecordOfThePhoneAsync(app, setup);
 
         using var response = await TriggerAsync(app, key, new { action = "app", app = appId });

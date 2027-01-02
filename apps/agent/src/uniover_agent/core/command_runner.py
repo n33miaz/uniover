@@ -8,8 +8,11 @@ ele leva o envio ao laço do transporte.
 
 import asyncio
 import logging
+import time
 from collections.abc import Awaitable, Callable, Collection, Iterable
+from functools import partial
 
+from uniover_agent.core.command_once import CommandOnce
 from uniover_agent.core.domain import Command, CommandResult, ResultStatus
 from uniover_agent.core.envelopes import EnvelopeFactory
 from uniover_agent.core.handle_command import HandleCommand
@@ -58,6 +61,7 @@ class CommandRunner:
         silent_types: Collection[str] = (),
         command_timeout_seconds: float | None = None,
         uncapped_types: Collection[str] = (),
+        monotonic: Callable[[], float] = time.monotonic,
     ) -> None:
         self._handle_command = handle_command
         self._envelopes = envelopes
@@ -69,6 +73,8 @@ class CommandRunner:
         # texto e o POWER que esperam por ela. Os tipos longos por natureza ficam de fora.
         self._command_timeout = command_timeout_seconds
         self._uncapped_types = frozenset(uncapped_types)
+        # The same touch through two servers is done once.
+        self._once = CommandOnce(monotonic)
 
     async def reply_result(
         self, command: Command, result: CommandResult, reply: Reply | None = None
@@ -96,9 +102,16 @@ class CommandRunner:
         self, command: Command, reply: Reply | None = None, *, respond: Respond | None = None
     ) -> None:
         """Executa e responde; com `respond`, a resposta é entregue a ele e não esperada aqui."""
-        result = await self._run(command)
+        result = await self._run_once(command, reply, partial(self._run, command))
         self._remember(command, result)
         await self._answer(command, result, reply, respond)
+
+    async def _run_once(
+        self, command: Command, reply: Reply | None, run: Callable[[], Awaitable[CommandResult]]
+    ) -> CommandResult:
+        if reply is not None:
+            return await run()  # the direct channel never repeats by itself
+        return await self._once.run(command, run)
 
     async def _run(self, command: Command) -> CommandResult:
         if is_power(command):
@@ -144,23 +157,26 @@ class CommandRunner:
         reply: Reply | None = None,
         respond: Respond | None = None,
     ) -> None:
+        result = await self._run_once(command, reply, partial(self._run_capped, command, limit))
+        self._remember(command, result)
+        await self._answer(command, result, reply, respond)
+
+    async def _run_capped(self, command: Command, limit: float) -> CommandResult:
         # O prazo vale só enquanto o comando roda; guardar e responder ficam fora dele.
         # O corte só vale se foi o prazo que o causou: um `TimeoutError` do próprio comando passa.
         try:
             async with asyncio.timeout(limit) as deadline:
-                result = await self._run(command)
+                return await self._run(command)
         except TimeoutError:
             if not deadline.expired():
                 raise
             _log.warning("comando %s passou do tempo máximo (id=%s)", command.type, command.id)
-            result = CommandResult(
+            return CommandResult(
                 command.id,
                 ResultStatus.FAILED,
                 "a TV demorou demais para responder",
                 TV_UNREACHABLE,
             )
-        self._remember(command, result)
-        await self._answer(command, result, reply, respond)
 
     async def answer_stopping(self, unanswered: Iterable[tuple[Command, Reply | None]]) -> None:
         """`agent_stopping` a cada comando aceito que foi cancelado sem resposta."""

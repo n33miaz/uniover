@@ -10,7 +10,7 @@
     } @else {
       <ul class="tvs ui-group ui-rise">
         @for (tv of list; track tv.id) {
-          <li>
+          <li [animate.enter]="settled() ? 'row-entering' : []" [animate.leave]="'row-leaving'">
             @if (isOwnTv(tv)) {
               <button
                 #rowButton

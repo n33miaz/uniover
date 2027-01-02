@@ -379,8 +379,10 @@ class HelperClient:
         sessions: Callable[[], list[SessionReading] | None] | None = None,
         on_ready: Callable[[], None] = lambda: None,
         monotonic: Callable[[], float] = time.monotonic,
+        lock_missing: Callable[[], bool] = lambda: False,
     ) -> None:
         self._opener = opener
+        self._lock_missing = lock_missing
         self._sessions = sessions or _read_sessions
         self._on_ready = on_ready
         self._monotonic = monotonic
@@ -413,6 +415,8 @@ class HelperClient:
         return "unavailable"
 
     def _why(self) -> ClosedReason:
+        if self._lock_missing():
+            return "lock_invalid"
         try:
             someone = signed_in(self._sessions())
         except OSError:

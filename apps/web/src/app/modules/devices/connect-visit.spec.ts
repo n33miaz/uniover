@@ -106,4 +106,18 @@ describe('ConnectVisit', () => {
     expect(visit.phase()).toBe('install');
     expect(visit.returned(60_000)).toBe(false);
   });
+
+  it('keeps the step, but not the computer, for the account that comes after a change asked here', () => {
+    const visit = create();
+    visit.belongsTo('u1');
+    visit.begin('open');
+    visit.approved(SALA);
+    visit.back();
+    visit.release();
+    visit.belongsTo(null);
+    const back = create();
+    expect(back.belongsTo('u2')).toBe(false);
+    expect(back.phase()).toBe('approve');
+    expect(back.pc()).toBeNull();
+  });
 });

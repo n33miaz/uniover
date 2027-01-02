@@ -74,7 +74,7 @@ describe('SystemPage configuration', () => {
     expect(limit.value).toBe('2');
     limit.value = '4';
     limit.dispatchEvent(new Event('input'));
-    el.querySelectorAll<HTMLFormElement>('form')[1].dispatchEvent(
+    el.querySelectorAll<HTMLFormElement>('form')[0].dispatchEvent(
       new Event('submit', { cancelable: true }),
     );
     await fixture.whenStable();
@@ -97,7 +97,7 @@ describe('SystemPage configuration', () => {
     expect(delay.value).toBe('10');
     delay.value = '15';
     delay.dispatchEvent(new Event('input'));
-    el.querySelectorAll<HTMLFormElement>('form')[1].dispatchEvent(
+    el.querySelectorAll<HTMLFormElement>('form')[0].dispatchEvent(
       new Event('submit', { cancelable: true }),
     );
     await fixture.whenStable();
@@ -120,7 +120,7 @@ describe('SystemPage configuration', () => {
         source: 'app',
       }))
       .mockRejectedValueOnce(new Error('boom'));
-    el.querySelectorAll<HTMLFormElement>('form')[1].dispatchEvent(
+    el.querySelectorAll<HTMLFormElement>('form')[0].dispatchEvent(
       new Event('submit', { cancelable: true }),
     );
     await fixture.whenStable();
@@ -167,7 +167,7 @@ describe('SystemPage configuration', () => {
     const saves = Array.from(el.querySelectorAll('button'))
       .map((b) => b.textContent?.trim())
       .filter((text) => text?.startsWith('Salvar'));
-    expect(saves).toEqual(['Salvar Contato', 'Salvar Dispositivos', 'Salvar Memória Mínima']);
+    expect(saves).toEqual(['Salvar Dispositivos', 'Salvar Memória Mínima', 'Salvar Contato']);
   });
 
   it('shows a skeleton before the configuration arrives and an explicit retry after a failure', async () => {
@@ -216,12 +216,13 @@ describe('SystemPage configuration', () => {
     expect(el.querySelector('.ui-notice.ok')?.textContent).toContain('Configuração salva.');
   });
 
-  it('says beside each switch of the cleanup and each field what it does', async () => {
+  it('says what each switch of the cleanup and each field does, unless its name already says it', async () => {
     const { el } = await render('owner');
-    const ids = ['off-contact', 'guest-limit', 'agent-offline-minutes', 'light-cleanup'];
+    const ids = ['off-contact', 'agent-offline-minutes', 'light-cleanup'];
     for (const id of [...ids, 'deep-cleanup', 'deep-cleanup-threshold']) {
       const hint = el.querySelector(`#${id}`)!.getAttribute('aria-describedby');
       expect(el.querySelector(`#${hint}`)?.textContent?.trim(), id).toBeTruthy();
     }
+    expect(el.querySelector('#guest-limit')!.hasAttribute('aria-describedby')).toBe(false);
   });
 });

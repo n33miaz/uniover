@@ -42,9 +42,9 @@ from uniover_agent.core import (
 from uniover_agent.ports import TextFieldStatus, TvNotPaired, TvUnreachable
 
 from .support import AGENT_ID, ANDROID_KEYS, TOKEN, FakeApi, FakeAudio, dump, envelope, read_until
+from .support_pc_composition import FakeInput, FakeLauncher, FakePower
 from .support_pc_direct import FakePeer
 from .support_tv import write_certificate
-from .test_pc_composition import FakeInput, FakeLauncher, FakePower
 
 TV_HOST = "192.168.0.4"
 

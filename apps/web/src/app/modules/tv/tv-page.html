@@ -16,6 +16,8 @@
   [class.waiting]="strip() !== null && !store.tapRetries()"
   [class.no-network]="store.status() === 'offline'"
   [class.not-paired]="notPaired()"
+  [class.tv-gray]="tvGray() && strip() === null && !store.tapRetries()"
+  [style.--tv-gray-dim]="tvOffDim"
   (mousedown)="keepTyping($event)"
 >
   <!-- Quem usa leitor de tela ouve uma frase só enquanto o esqueleto está na tela. -->
@@ -102,12 +104,18 @@
           type="button"
           class="circle power"
           [class.turn-on]="turnsOn()"
+          [class.ringed]="tvGray()"
           appPressFx="power"
           [attr.aria-label]="powerLabel()"
           [disabled]="!powerEnabled()"
-          (click)="powerOpen.set(true)"
+          [attr.aria-disabled]="expectedPower() ? true : null"
+          (click)="expectedPower() || powerOpen.set(true)"
         >
-          <app-tv-icon name="power" />
+          @if (expectedPower() === 'on') {
+            <span class="ui-spinner" aria-hidden="true"></span>
+          } @else {
+            <app-tv-icon name="power" />
+          }
           @if (scheduled()) {
             <!-- O desligamento agendado aparece como um relógio miúdo no canto; a hora só dentro da folha. -->
             <span class="scheduled" aria-hidden="true"><app-schedule-clock [active]="true" /></span>
@@ -182,17 +190,24 @@
         >
           Parear este celular
         </button>
+      } @else if (pcOpen.away()) {
+        <h2 id="tv-app-title" i18n="@@tv.away.title">PC em outra TV</h2>
+        @if (!store.selectedTv()?.isOwner) {
+          <p>{{ away }}</p>
+        }
       } @else {
         <h2 id="tv-app-title" i18n="@@tv.app-only.title">Só pelo app Android</h2>
         <p>{{ appOnly }}</p>
-        @if (store.status() === 'app-only') {
+        @if (store.status() === 'app-only' || pcOpen.returning()) {
           <app-tv-get-app />
         }
       }
     </section>
     @if (way === 'elsewhere' && canAdd() && store.selectedTv(); as tv) {
-      <!-- A second way, besides the phone: the PCs that are on look for the TV by themselves. -->
-      <app-tv-pc-search [tv]="tv" (connect)="openFirstAdd($event)" />
+      <!-- A second way, besides the phone: the PC of the TV or, without one, the PCs that are on look for it by themselves. -->
+      @if (tv.isOwner || !tv.away) {
+        <app-tv-pc-search [tv]="tv" (connect)="openFirstAdd($event)" />
+      }
     }
   } @else {
     <!-- Com o PC desligado as teclas seguem tocáveis: cada toque tenta de novo. -->
@@ -328,6 +343,10 @@
 
 @if (pairOpen() && canPair()) {
   <app-tv-pair-sheet (closed)="pairOpen.set(false)" />
+}
+
+@if (pcAccess(); as given) {
+  <app-tv-pc-access-sheet [tv]="given.tv" [pcs]="given.pcs" (closed)="pcAccess.set(null)" />
 }
 
 @if (customizeOpen() && access.control()) {

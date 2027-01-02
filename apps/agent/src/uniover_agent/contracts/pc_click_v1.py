@@ -33,6 +33,12 @@ class PcClickV1Body(BaseModel):
     ] = PcClickV1BodyAction('CLICK')
     seq: Annotated[int | None, Field(ge=0, le=2147483647)] = None
     epoch: Annotated[str | None, Field(pattern='^[0-9a-f]{16}$')] = None
+    owner: Annotated[
+        Literal[True] | None,
+        Field(
+            description='Só vai como `true`, e só a quem declara `pc.owner.v1`: o comando é da conta que pareou este PC. Sem o campo, o agente o trata como de outra conta (quem recebeu o PC, mesmo o administrador). Só vale o que vem da API: o canal direto recusa o campo num comando do celular.'
+        ),
+    ] = None
 
 
 class PcClickV1Message(BaseModel):
@@ -49,7 +55,7 @@ class PcClickV1Message(BaseModel):
     operationId: Annotated[
         str | None,
         Field(
-            description='Identificador da operação (opcional): o mesmo do pedido HTTP que originou o comando do PC (`X-Operation-Id`), para ligar o registro da API ao do agente. Só aparece em comandos `pc.*` que NÃO são o movimento do mouse e só vai a um agente que declarou a capacidade `pc.op.v1` (o esquema de um agente anterior é fechado e recusaria a mensagem inteira). Nunca leva texto, teclas nem coordenadas: é só um código.',
+            description='Identificador da operação (opcional): o mesmo do pedido HTTP que originou o comando (`X-Operation-Id`), um por toque. Liga o registro da API ao do agente, e um agente que declara `command.once.v1` faz uma vez só dois comandos com o mesmo identificador e responde aos dois (o navegador repete um pedido sozinho quando a conexão acaba sem resposta). Nos comandos `pc.*` que não são o movimento do mouse só vai a um agente que declarou `pc.op.v1`; nos da TV e na rolagem do mouse, só a um que declarou `command.once.v1` (o esquema de um agente anterior é fechado e recusaria a mensagem inteira). O movimento puro nunca o leva. Nunca leva texto, teclas nem coordenadas: é só um código.',
             pattern='^[A-Za-z0-9_-]{8,40}$',
         ),
     ] = None

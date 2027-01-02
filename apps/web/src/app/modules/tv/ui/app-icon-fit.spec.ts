@@ -267,6 +267,14 @@ describe('cropSquare', () => {
     expect(crop.y + crop.size).toBeLessThanOrEqual(1 + 1e-9);
     expect(crop.size).toBeCloseTo(0.5, 5);
   });
+
+  it('stops at the right edge when centering a tall box would pass it', () => {
+    // Centrado, o quadrado de 0.6 começaria em x = 0.45 e acabaria em 1.05.
+    const crop = cropSquare({ left: 0.5, top: 0.1, right: 0, bottom: 0.3 });
+    expect(crop.size).toBeCloseTo(0.6, 5);
+    expect(crop.x).toBeCloseTo(0.4, 5);
+    expect(crop.y).toBeCloseTo(0.1, 5);
+  });
 });
 
 describe('iconFit', () => {

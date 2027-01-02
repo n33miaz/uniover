@@ -104,6 +104,47 @@ test.describe('convite: boas-vindas', () => {
   });
 });
 
+test.describe('invite: the question before the form', () => {
+  const asked = () => mock.requests.filter((r) => r.path === '/guest-invites/preview');
+
+  for (const colorScheme of ['light', 'dark'] as const) {
+    test(`a dead link says so and never shows the form, ${colorScheme}`, async ({ page }) => {
+      await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' });
+      await page.setViewportSize({ width: 360, height: 640 });
+      // Every form that enters the page is noted, even one that leaves before the next check.
+      await page.addInitScript(() => {
+        new MutationObserver(() => {
+          if (document.querySelector('form')) document.documentElement.dataset['formSeen'] = '';
+        }).observe(document, { childList: true, subtree: true });
+      });
+      await openInvite(page, UNKNOWN_LINK);
+      await expect(
+        page.getByRole('heading', { level: 1, name: 'Este convite não vale mais' }),
+      ).toBeVisible();
+      await expect(page.locator('html')).not.toHaveAttribute('data-form-seen');
+      await expect(page).toHaveURL(/\/convite$/);
+      expect(asked()).toHaveLength(1);
+      expect(mock.requests.some((r) => r.path === '/guest-invites/accept')).toBe(false);
+      await settle(page);
+      await expectNoHorizontalScroll(page);
+      await expectNoA11yViolations(page);
+    });
+
+    test(`a good link opens the form after one question, ${colorScheme}`, async ({ page }) => {
+      await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' });
+      await page.setViewportSize({ width: 360, height: 640 });
+      const { token } = mock.seedInvite();
+      await openInvite(page, `/convite#${token}`);
+      await expect(email(page)).toBeVisible();
+      expect(asked()).toHaveLength(1);
+      expect(mock.requests.every((r) => !r.url.includes(token))).toBe(true);
+      await settle(page);
+      await expectNoHorizontalScroll(page);
+      await expectNoA11yViolations(page);
+    });
+  }
+});
+
 test.describe('convite: requisitos ao vivo', () => {
   test('o requisito passa de pendente a cumprido enquanto se digita, em texto e não só em cor', async ({
     page,
@@ -295,8 +336,11 @@ test.describe('convite: estados dedicados', () => {
   test('convite que não vale mais (410): título, o que fazer (lido junto) e a saída', async ({
     page,
   }) => {
-    await openForm(page, UNKNOWN_LINK);
+    const invite = mock.seedInvite();
+    await openForm(page, `/convite#${invite.token}`);
     await fill(page);
+    // The link dies with the form already open: the acceptance is the one that says so.
+    invite.status = 'revoked';
     await submit(page).click();
     await expect(
       page.getByRole('heading', { level: 1, name: 'Este convite não vale mais' }),
@@ -438,8 +482,10 @@ test.describe('convite: acessibilidade (axe, qualquer gravidade)', () => {
       await page.goto('/convite');
       await expect(page.getByRole('alert')).toBeVisible();
       await expectNoA11yViolations(page);
-      await openForm(page, UNKNOWN_LINK);
+      const invite = mock.seedInvite();
+      await openForm(page, `/convite#${invite.token}`);
       await fill(page);
+      invite.status = 'revoked';
       await submit(page).click();
       await expect(
         page.getByRole('heading', { level: 1, name: 'Este convite não vale mais' }),

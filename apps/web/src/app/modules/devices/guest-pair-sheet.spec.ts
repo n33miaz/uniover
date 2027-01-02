@@ -155,7 +155,7 @@ describe('GuestPairSheet', () => {
     });
 
     it.each([
-      [404, 'Código inválido ou vencido.'],
+      [404, 'Código inválido, vencido, já usado ou recusado.'],
       [500, 'Não foi possível recusar agora.'],
     ])('explains a %i and stays open', async (status, message) => {
       api.deny.mockRejectedValue(new HttpErrorResponse({ status }));
@@ -237,9 +237,12 @@ describe('GuestPairSheet', () => {
     submit().click();
     await vi.waitFor(() => {
       fixture.detectChanges();
-      expect(el.querySelector('.error')?.textContent).toContain('Código inválido ou vencido.');
+      expect(el.querySelector('.error')?.textContent).toContain(
+        'Código inválido, vencido, já usado ou recusado.',
+      );
     });
     api.approveOwn.mockRejectedValueOnce(new HttpErrorResponse({ status: 0 }));
+    type('guest-pair-code', 'ghjk6789');
     submit().click();
     await vi.waitFor(() => {
       fixture.detectChanges();
@@ -379,5 +382,41 @@ describe('GuestPairSheet', () => {
     expect(closed).toHaveBeenCalledOnce();
     expect(authApi.stepUpWithPassword).not.toHaveBeenCalled();
     expect(api.approveOwn).not.toHaveBeenCalled();
+  });
+
+  it('says whose the computer will be and hands over the code when the account is another', async () => {
+    const { fixture, el } = await render();
+    const owner = el.querySelector('app-pc-owner')!;
+    expect(owner.textContent).toContain('Este computador será de Raphael');
+    expect(owner.textContent).toContain('g@example.com');
+    const switched = vi.fn();
+    fixture.componentInstance.switchAccount.subscribe(switched);
+    owner.querySelector<HTMLButtonElement>('.switch')!.click();
+    expect(switched).toHaveBeenCalledExactlyOnceWith('BCDF-2345');
+    expect(api.approveOwn).not.toHaveBeenCalled();
+  });
+
+  it('a code that is over leaves one main action, which starts with another code', async () => {
+    api.approveOwn.mockRejectedValue(
+      new HttpErrorResponse({
+        status: 404,
+        error: { type: 'https://uniover.app/problems/pairing-not-found', title: 'x' },
+      }),
+    );
+    const { fixture, el, field, type, submit } = await render();
+    type('guest-pair-password', 'senha-de-teste');
+    submit().click();
+    await vi.waitFor(() => {
+      fixture.detectChanges();
+      expect(el.querySelector('.error')?.textContent).toContain('vencido, já usado ou recusado');
+    });
+    const main = el.querySelectorAll<HTMLButtonElement>('.ui-btn.primary');
+    expect(Array.from(main).map((b) => b.textContent?.trim())).toEqual(['Digitar Outro Código']);
+    main[0].click();
+    fixture.detectChanges();
+    expect(field('guest-pair-code').value).toBe('');
+    expect(document.activeElement).toBe(field('guest-pair-code'));
+    expect(el.querySelector('.error')).toBeNull();
+    expect(submit().textContent?.trim()).toBe('Aprovar');
   });
 });

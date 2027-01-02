@@ -1,3 +1,4 @@
+using UniOver.BuildingBlocks.AgentProtocol;
 using UniOver.BuildingBlocks.AgentProtocol.Generated;
 
 namespace UniOver.Modules.Devices.Features.PcControl;
@@ -120,10 +121,21 @@ internal static partial class PcMessages
     public const string FilesCapability = "pc.files.v1";
 
     /// <summary>
+    /// Capacidade de quem diz se os arquivos estão ativos e os desliga a pedido (<c>pc.files.access.*</c>). O agente a declara com os arquivos
+    /// ligados ou desligados no PC; nenhuma mensagem os liga.
+    /// </summary>
+    public const string FilesAccessCapability = "pc.files.access.v1";
+
+    /// <summary>
     /// Capacidade de quem aceita o <c>operationId</c> no envelope dos comandos do PC (o código do pedido HTTP, para ligar o registro da API ao do
     /// agente). O envelope de um agente anterior é fechado: sem a capacidade o campo nem sai.
     /// </summary>
     public const string OperationCapability = "pc.op.v1";
+
+    /// <summary>
+    /// The agent does the same operation only once, and takes it in the scroll too. A move never carries it.
+    /// </summary>
+    public const string OnceCapability = AgentOperations.OnceCapability;
 
     /// <summary>
     /// Capacidade de quem aceita <c>deviceId</c> e <c>deviceName</c> no envelope e faz o dono aprovar, no PC, o aparelho novo. Sem ela os campos
@@ -137,4 +149,11 @@ internal static partial class PcMessages
     /// agente que não confere a janela volta como "atualize o agente", e não como uma tecla sem proteção.
     /// </summary>
     public const string TargetCapability = "pc.target.v1";
+
+    /// <summary>
+    /// The agent takes the <c>owner</c> mark in the mouse and keyboard commands and in the offer of the control channel: what goes with it is
+    /// from the account that paired the PC. Without the capability the field never leaves (the body of an earlier agent is closed), and an
+    /// agent that declared it takes a command without the mark as one from another account.
+    /// </summary>
+    public const string OwnerCapability = "pc.owner.v1";
 }

@@ -98,6 +98,12 @@ public sealed class ConfiguredTv
     public string? NearbyId { get; private set; }
 
     /// <summary>
+    /// The PC that left this TV for another one of the same account (<see cref="Park"/>), and that takes it back by
+    /// <see cref="NearbyId"/>. Only on a TV without a PC; null on one that never had a PC.
+    /// </summary>
+    public string? ParkedOn { get; private set; }
+
+    /// <summary>
     /// Only for a TV without a PC: the last time an app that did not say that it follows a joined record (<see cref="TvJoin"/>)
     /// registered it or received it in a list. That app would forget the TV after a join, and the server never learns which phones
     /// paired it. Null: every app said it.
@@ -235,7 +241,7 @@ public sealed class ConfiguredTv
     /// <summary>
     /// Passa o controle desta TV para outro computador. Devolve <c>false</c> (e não muda nada, nem a data) quando o
     /// computador e o nome já eram esses. Nome nulo mantém o atual. A TV without a PC is only renamed while <paramref name="agentSlug"/>
-    /// is null; a TV never loses the PC it has.
+    /// is null; here a TV never loses the PC it has: only <see cref="Park"/> does that.
     /// </summary>
     public bool Rebind(string? agentSlug, string? name, Guid updatedBy, DateTimeOffset now)
     {
@@ -266,6 +272,8 @@ public sealed class ConfiguredTv
 
             OwnerId = null;
             NearbyId = null;
+            ParkedOn = null;
+            ForgetPermission();
         }
 
         AgentSlug = agentSlug;
@@ -274,6 +282,43 @@ public sealed class ConfiguredTv
         UpdatedAt = now;
         UpdatedBy = updatedBy;
         return true;
+    }
+
+    /// <summary>The PC goes to another TV. This one stays with the account, and remembers how the PC finds it.</summary>
+    public void Park(string? kind, Guid ownerId, DateTimeOffset now)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(AgentSlug);
+        ParkedOn = AgentSlug;
+        AgentSlug = null;
+        ForgetPermission();
+        OwnerId = ownerId;
+        Family = kind ?? Family;
+        UpdatedAt = now;
+        UpdatedBy = ownerId;
+    }
+
+    /// <summary>A PC takes this TV, which had none. It is the same TV, so what is known of it stays, unlike in <see cref="Rebind"/>.</summary>
+    /// <param name="nearbyId">Null only when the PC takes back a TV whose id nobody knew.</param>
+    public void TakePc(string agentSlug, string? nearbyId, Guid updatedBy, DateTimeOffset now)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(agentSlug);
+        if (nearbyId is not null)
+        {
+            ArgumentException.ThrowIfNullOrWhiteSpace(nearbyId);
+        }
+
+        if (AgentSlug is not null)
+        {
+            throw new InvalidOperationException("The TV already has a PC.");
+        }
+
+        AgentSlug = agentSlug;
+        NearbyId = nearbyId;
+        ParkedOn = null;
+        ForgetPermission();
+        OwnerId = null;
+        UpdatedAt = now;
+        UpdatedBy = updatedBy;
     }
 
     /// <summary>
@@ -290,6 +335,13 @@ public sealed class ConfiguredTv
         PermissionNeeded = needed;
         PermissionChangedAt = at;
         return true;
+    }
+
+    /// <summary>The need is of one PC on this TV: it ends when that PC leaves, and the one that arrives tells its own.</summary>
+    private void ForgetPermission()
+    {
+        PermissionNeeded = false;
+        PermissionChangedAt = null;
     }
 
     /// <summary>

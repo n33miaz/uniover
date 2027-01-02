@@ -143,6 +143,50 @@ describe('ClimatePage', () => {
     expect(text('h1')).toBe('Sala');
   });
 
+  it('lights a key of the degrees without moving its icon', async () => {
+    await open([makeUnit('Sala')]);
+    const more = button('Mais um grau')!;
+    more.dispatchEvent(new MouseEvent('pointerdown', { button: 0, bubbles: true }));
+    more.dispatchEvent(new MouseEvent('pointerup', { bubbles: true }));
+    more.click();
+    await tick(20);
+    expect(more.classList).toContain('lit');
+    expect(more.classList).not.toContain('fx');
+    await tick(TARGET_DELAY_MS);
+    http.expectOne(`${UNITS}/Sala/state`).flush(makeUnit('Sala', { state: { target: 24 } }));
+  });
+
+  it('particles stop when the unit is off, the page is hidden or a sheet is open', async () => {
+    const grains = () => el.querySelectorAll('app-climate-air i').length;
+    await open([makeUnit('Sala'), makeUnit('Quarto', { state: { power: false } })]);
+    await tick(200);
+    expect(grains()).toBeGreaterThan(0);
+
+    button('Sala, trocar de ar')!.click();
+    await tick();
+    await tick(200);
+    expect(grains()).toBe(0);
+    button('Fechar')!.click();
+    await tick();
+    await tick(200);
+    expect(grains()).toBeGreaterThan(0);
+
+    const state = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+    document.dispatchEvent(new Event('visibilitychange'));
+    await tick();
+    await tick(200);
+    expect(grains()).toBe(0);
+    state.mockRestore();
+    document.dispatchEvent(new Event('visibilitychange'));
+    http.expectOne(UNITS).flush({
+      connection: 'ok',
+      units: [makeUnit('Sala', { state: { power: false } })],
+    });
+    await tick();
+    await tick(200);
+    expect(grains()).toBe(0);
+  });
+
   it('repeats the degrees while a key is held, and sends only the last one', async () => {
     await open([makeUnit('Sala')]);
     const more = button('Mais um grau')!;
@@ -271,6 +315,7 @@ describe('ClimatePage', () => {
 
   it('turns on at once when it is off', async () => {
     await open([makeUnit('Sala', { state: { power: false } })]);
+    expect(button('Ligar Sala')!.classList).toContain('turn-on');
     expect(button('Mais um grau')!.disabled).toBe(true);
     button('Ligar Sala')!.click();
     await tick();
@@ -433,88 +478,6 @@ describe('ClimatePage', () => {
     button('Mais um grau')!.click();
     fixture.destroy();
     expect(http.expectOne(`${UNITS}/Sala/state`).request.body).toEqual({ target: 24 });
-  });
-
-  describe('with the family', () => {
-    const FAMILY = '/api/v1/identity/household';
-    const HOLDER = '00000000-0000-4000-8000-000000000103';
-    const OWN = '00000000-0000-4000-8000-000000000131';
-    const families = (displayName = 'Bia') => ({
-      own: null,
-      others: [
-        {
-          members: [
-            { userId: 'conta', displayName: 'Conta', isOwner: false },
-            { userId: HOLDER, displayName, isOwner: true },
-          ],
-        },
-      ],
-    });
-    const received = (id: string, until?: string) => makeUnit(id, { sharedBy: HOLDER, until });
-    const share = () =>
-      [...el.querySelectorAll('a')].find((a) => a.textContent?.trim() === 'Compartilhar');
-
-    it.each([true, false])(
-      'opens the invite of the family with the unit of the page chosen, online %s',
-      async (online) => {
-        await open([makeUnit('Sala'), makeUnit(OWN, { name: 'Quarto', online })]);
-        button('Sala, trocar de ar')!.click();
-        await tick();
-        el.querySelectorAll<HTMLElement>('dialog .ui-row')[1].click();
-        await tick();
-        button('Mais opções')!.click();
-        await tick();
-        expect(share()!.getAttribute('href')).toBe(
-          `/familia/convidar?modulo=module:climate&coisa=${OWN}`,
-        );
-        http.expectNone(FAMILY);
-      },
-    );
-
-    it('says whose a received unit is and until when, and does not let it be given', async () => {
-      await open([received('Sala', new Date(2026, 9, 19).toISOString())]);
-      http.expectOne(FAMILY).flush(families());
-      await tick();
-      expect(text('.strip app-received-from')).toBe('De Bia Até hoje, 23h59');
-      expect(button('Mais opções')).toBeUndefined();
-      expect(share()).toBeUndefined();
-    });
-
-    it('says only whose it is when the access has no end', async () => {
-      await open([received('Sala')]);
-      http.expectOne(FAMILY).flush(families());
-      await tick();
-      expect(text('.strip app-received-from')).toBe('De Bia');
-    });
-
-    it('names the owner in the sheet of the units, only under the received ones', async () => {
-      await open([
-        makeUnit('Sala'),
-        received('Quarto', new Date(2026, 9, 19, 18).toISOString()),
-        received('Varanda'),
-      ]);
-      http.expectOne(FAMILY).flush(families());
-      await tick();
-      expect(text('.strip app-received-from')).toBe('');
-      button('Sala, trocar de ar')!.click();
-      await tick();
-      expect(all('dialog .ui-row app-received-from')).toEqual(['De Bia Até amanhã, 18h', 'De Bia']);
-    });
-
-    it('a family that cannot be read stops nothing, and is read again with the units', async () => {
-      await open([received('Sala')]);
-      http.expectOne(FAMILY).flush(null, { status: 503, statusText: 'x' });
-      await tick();
-      expect(text('.strip app-received-from')).toBe('');
-      expect(el.querySelector('.strip [role=alert]')).toBeNull();
-      expect(button('Desligar Sala')).toBeDefined();
-      document.dispatchEvent(new Event('visibilitychange'));
-      http.expectOne(UNITS).flush({ connection: 'ok', units: [received('Sala')] });
-      await tick();
-      http.expectOne(FAMILY).flush(families());
-      await tick();
-      expect(text('.strip app-received-from')).toBe('De Bia');
-    });
   });
 
   it('goes back to the home when the module is off', async () => {

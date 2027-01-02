@@ -71,27 +71,33 @@ export { BOOT_SKELETON_ID, PAGE_READY_TIMEOUT_MS, ROUTE_WAIT_MS, SLOW_BOOT_MS, S
         @switch (drawing()) {
           @case ('home') {
             <div class="bs-variant bs-page bs-home bs-draw" aria-hidden="true">
-              <span class="bone ui-skeleton bs-brand"></span>
-              <div class="bs-home-hero ui-hero">
-                <span class="bs-hero-actions">
-                  <span class="bone ui-skeleton bs-gear"></span>
-                  <span class="bone ui-skeleton bs-dot"></span>
-                </span>
-                <span class="bs-home-hero-text">
-                  <span class="bone ui-skeleton bs-line bs-w40"></span>
-                  <span class="bone ui-skeleton bs-line bs-big bs-w80"></span>
-                </span>
+              <div class="bs-home-top">
+                <span class="bone ui-skeleton bs-gear"></span>
+                <span class="bone ui-skeleton bs-brand"></span>
+                <span class="bone ui-skeleton bs-dot"></span>
               </div>
-              <div class="bs-section-head">
-                <span class="bone ui-skeleton bs-line bs-big bs-w30"></span>
+              <div class="bs-home-hero">
+                <span class="bone ui-skeleton bs-line bs-w40"></span>
+                <span class="bone ui-skeleton bs-line bs-big bs-w60"></span>
+              </div>
+              <div class="bs-home-deck">
+                <div class="bs-home-window">
+                  <div class="bs-home-card">
+                    <span class="bone ui-skeleton bs-app"></span>
+                    <span class="bone ui-skeleton bs-line bs-big"></span>
+                    <span class="bone ui-skeleton bs-home-open"></span>
+                  </div>
+                  <div class="bs-home-card"></div>
+                </div>
+                <span class="bs-home-arrow"></span>
+              </div>
+              <div class="bs-home-hint">
+                <span class="bone ui-skeleton bs-line bs-w40"></span>
                 <span class="bone ui-skeleton bs-line bs-w20"></span>
               </div>
-              <div class="bs-modules">
-                @for (module of modules; track module) {
-                  <div class="bs-module">
-                    <span class="bone ui-skeleton bs-app"></span>
-                    <span class="bone ui-skeleton bs-line bs-w60"></span>
-                  </div>
+              <div class="bs-home-bar">
+                @for (icon of icons; track icon) {
+                  <span class="bone ui-skeleton bs-home-icon"></span>
                 }
               </div>
             </div>
@@ -309,21 +315,26 @@ export { BOOT_SKELETON_ID, PAGE_READY_TIMEOUT_MS, ROUTE_WAIT_MS, SLOW_BOOT_MS, S
                 <span class="bs-end"></span>
               </div>
               <div class="bs-body">
-                <div class="bs-segments">
-                  @for (segment of threeTabs; track segment) {
-                    <span class="bone ui-skeleton bs-segment"></span>
+                <div class="bs-theme-choices">
+                  @for (choice of pips; track choice) {
+                    <span class="bone ui-skeleton bs-theme-choice"></span>
                   }
                 </div>
-                @for (group of groups; track group) {
-                  <span class="bone ui-skeleton bs-section-label"></span>
-                  <div class="bs-group">
-                    @for (setting of settingRows; track setting) {
-                      <div class="bs-setting">
-                        <span class="bone ui-skeleton bs-icon"></span>
-                        <span class="bone ui-skeleton bs-line"></span>
-                        <span class="bone ui-skeleton bs-chevron"></span>
-                      </div>
+                <span class="bone ui-skeleton bs-input"></span>
+                @for (group of settingGroups; track $index) {
+                  <div class="bs-section">
+                    @if (group.titled) {
+                      <span class="bone ui-skeleton bs-section-label"></span>
                     }
+                    <div class="bs-group">
+                      @for (row of group.rows; track row) {
+                        <div class="bs-setting">
+                          <span class="bone ui-skeleton bs-icon"></span>
+                          <span class="bone ui-skeleton bs-line"></span>
+                          <span class="bone ui-skeleton bs-chevron"></span>
+                        </div>
+                      }
+                    </div>
                   </div>
                 }
               </div>
@@ -398,6 +409,18 @@ export { BOOT_SKELETON_ID, PAGE_READY_TIMEOUT_MS, ROUTE_WAIT_MS, SLOW_BOOT_MS, S
                   </div>
                 </div>
                 <div class="bs-settings-profile-content bs-form">
+                  <span class="bone ui-skeleton bs-section-label"></span
+                  ><span class="bone ui-skeleton bs-input"></span
+                  ><span class="bone ui-skeleton bs-cta"></span
+                  ><span class="bone ui-skeleton bs-section-label"></span>
+                  <div class="bs-card">
+                    <span class="bone ui-skeleton bs-line bs-w60"></span>
+                  </div>
+                  <span class="bone ui-skeleton bs-section-label"></span>
+                  <div class="bs-card">
+                    <span class="bone ui-skeleton bs-line bs-w60"></span
+                    ><span class="bone ui-skeleton bs-line bs-w40"></span>
+                  </div>
                   <span class="bone ui-skeleton bs-section-label"></span>
                   <div class="bs-identity">
                     <div class="bs-identity-who">
@@ -408,14 +431,6 @@ export { BOOT_SKELETON_ID, PAGE_READY_TIMEOUT_MS, ROUTE_WAIT_MS, SLOW_BOOT_MS, S
                       ></span>
                     </div>
                     <span class="bone ui-skeleton bs-chip"></span>
-                  </div>
-                  <span class="bone ui-skeleton bs-section-label"></span
-                  ><span class="bone ui-skeleton bs-input"></span
-                  ><span class="bone ui-skeleton bs-cta"></span
-                  ><span class="bone ui-skeleton bs-section-label"></span>
-                  <div class="bs-card">
-                    <span class="bone ui-skeleton bs-line bs-w60"></span
-                    ><span class="bone ui-skeleton bs-line bs-w40"></span>
                   </div>
                   <span class="bone ui-skeleton bs-section-label"></span>
                   <div class="bs-card">
@@ -700,7 +715,7 @@ export class UpdateSkeleton {
   });
   /** Variações da mesma casca usam o desenho de base correspondente; o atributo conserva a rota exata para CSS e testes. */
   protected readonly drawing = computed(() => drawingFor(this.variant()));
-  protected readonly modules = [1, 2, 3, 4, 5, 6, 7, 8];
+  protected readonly icons = [1, 2, 3, 4, 5];
   protected readonly cards = [1, 2, 3, 4];
   protected readonly rows = [1, 2, 3, 4];
   protected readonly tabs = [1, 2, 3, 4];
@@ -711,8 +726,13 @@ export class UpdateSkeleton {
   protected readonly keys = [1, 2, 3, 4, 5, 6, 7, 8];
   protected readonly days = [1, 2, 3, 4, 5, 6, 7];
   protected readonly stats = [1, 2, 3];
-  protected readonly groups = [1, 2];
-  protected readonly settingRows = [1, 2, 3];
+  /** Você, Família (sem título), Seus Aparelhos e Ajuda: o que toda conta tem na lista de Configurações. */
+  protected readonly settingGroups = [
+    { titled: true, rows: [1, 2] },
+    { titled: false, rows: [1] },
+    { titled: true, rows: [1, 2] },
+    { titled: true, rows: [1, 2] },
+  ];
 
   constructor() {
     const router = this.router;

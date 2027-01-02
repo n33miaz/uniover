@@ -4,6 +4,8 @@ import { Router, provideRouter } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
 import { SessionState } from '../session/session-state';
 import { FamilyApi } from '../../modules/family/family-api';
+import { CLIMATE_TOUR } from '../../modules/climate/tour/climate-tour';
+import { VACUUM_TOUR } from '../../modules/vacuum/tour/vacuum-tour';
 import { TV_TOUR } from '../../modules/tv/tour/tv-tour';
 import { TourService } from '../../shared/ui/tour/tour.service';
 import { AppShell } from './app-shell';
@@ -29,6 +31,8 @@ const routes = [
         ],
       },
       { path: 'tv', component: Content },
+      { path: 'ar', component: Content },
+      { path: 'aspirador', component: Content },
       { path: 'sem-abas', data: { title: 'Sem abas' }, component: Content },
       {
         path: 'ajustes',
@@ -265,6 +269,16 @@ describe('AppShell', () => {
     await vi.waitFor(() => expect(visit).toHaveBeenLastCalledWith(TV_TOUR));
     await harness.navigateByUrl('/mod');
     await vi.waitFor(() => expect(visit).toHaveBeenLastCalledWith(null));
+  });
+
+  it.each([
+    ['/ar', CLIMATE_TOUR],
+    ['/aspirador', VACUUM_TOUR],
+  ])('brings the tour of %s', async (url, tour) => {
+    const harness = await RouterTestingHarness.create('/mod');
+    const visit = vi.spyOn(TestBed.inject(TourService), 'visit');
+    await harness.navigateByUrl(url);
+    await vi.waitFor(() => expect(visit).toHaveBeenLastCalledWith(tour));
   });
 
   it('builds the tab bar from the route data of the module', async () => {

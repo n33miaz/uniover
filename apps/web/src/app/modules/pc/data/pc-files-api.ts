@@ -8,6 +8,7 @@ type Schemas = components['schemas'];
 export type PcFilesRoots = Schemas['PcFilesRoots'];
 export type PcFilesPage = Schemas['PcFilesPage'];
 export type PcFilesItem = Schemas['PcFilesItem'];
+export type PcFilesAccessAnswer = Schemas['PcFilesAccess'];
 export type PcFilesRoot = Schemas['PcFilesRoot'];
 export type PcFilesChange = Schemas['PcFilesChangeRequest'];
 
@@ -84,9 +85,30 @@ export class PcFilesApi {
     return { offset: Number(ready.offset), size: Number(ready.size) };
   }
 
+  /**
+   * Tells `pc` that the phone has the whole file: the same beginning with nothing missing. A PC that no longer knows the
+   * transfer would send it again from the start, so that one is called off.
+   */
+  async confirm(file: Omit<PcFilesGet, 'offset'>, size: number, pc: string | null): Promise<void> {
+    const ready = await this.post<Schemas['PcFilesGetReady']>('get', { ...file, offset: size }, pc);
+    if (Number(ready.offset) !== size) await this.cancel(file.transferId, pc);
+  }
+
   /** `pc` names the PC of the transfer: the person may have moved to another one. */
   async cancel(targetId: string, pc: string | null): Promise<void> {
     await this.post('cancel', { targetId }, pc);
+  }
+
+  /** Whether the files are on at the PC; asks for no passkey, and works with them off. */
+  access(): Promise<PcFilesAccessAnswer> {
+    return firstValueFrom(
+      this.http.get<PcFilesAccessAnswer>('files/access', { headers: operation() }),
+    );
+  }
+
+  /** Turns the files off at `pc`, the one the person confirmed. Nothing here turns them on. */
+  accessOff(pc: string | null): Promise<PcFilesAccessAnswer> {
+    return this.post('access/off', null, pc);
   }
 
   private post<T>(path: string, body: unknown, pc: string | null = null): Promise<T> {

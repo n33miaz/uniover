@@ -6,6 +6,7 @@ the sessions (a disconnected one counts, a failed reading never means "nobody").
 import base64
 import json
 import logging
+import sys
 import threading
 from collections.abc import Callable
 from pathlib import Path
@@ -15,8 +16,10 @@ from typing import Any
 import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
+from tests.test_prelogon_switch import Registry
 from uniover_agent.composition import secure_desktop
 from uniover_agent.core.pc.prelogon import (
+    Blocker,
     LockFile,
     SessionReading,
     SessionState,
@@ -164,6 +167,23 @@ def test_an_unreadable_lock_never_turns_the_mode_on(tmp_path: Path) -> None:
 
 # --- the service ------------------------------------------------------------------------------
 
+AUTOMATIC = 2
+MANUAL = 3
+DISABLED = 4
+
+
+def network_service(monkeypatch: pytest.MonkeyPatch, start: int | OSError) -> Registry:
+    """The start type of the network service in the registry, or a failure to read it."""
+    registry = Registry(start)
+    monkeypatch.setattr(sys, "platform", "win32")
+    monkeypatch.setitem(sys.modules, "winreg", registry)
+    return registry
+
+
+@pytest.fixture
+def registry(monkeypatch: pytest.MonkeyPatch) -> Registry:
+    return network_service(monkeypatch, AUTOMATIC)
+
 
 class FakeWindows:
     """The part of the Windows adapter the service loop uses, at the sign-in screen."""
@@ -183,6 +203,34 @@ def _lines(caplog: pytest.LogCaptureFixture) -> list[str]:
     return [r.getMessage() for r in caplog.records if "antes do logon" in r.getMessage()]
 
 
+@pytest.mark.parametrize(
+    ("start", "opens"),
+    [
+        (AUTOMATIC, True),
+        (MANUAL, True),
+        (DISABLED, False),
+        (0, False),
+        (FileNotFoundError(), False),
+        (PermissionError(5, "denied"), False),
+    ],
+)
+def test_the_field_opens_only_with_the_network_service_enabled(
+    start: int | OSError,
+    opens: bool,
+    tmp_path: Path,
+    registry: Registry,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    _write(tmp_path, LOCK)
+    registry.start = start
+    watch = secure_desktop.PrelogonWatch(FakeWindows(tmp_path), FakeGuard())
+    with caplog.at_level(logging.INFO, logger=secure_desktop.__name__):
+        assert watch.poll() is opens
+    assert _lines(caplog) == [describe(() if opens else (Blocker.OFF,))]
+    assert set(registry.asked) == {r"SYSTEM\CurrentControlSet\Services\UniOverPrelogon"}
+
+
+@pytest.mark.usefixtures("registry")
 def test_the_answer_is_logged_only_when_it_changes(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -200,6 +248,7 @@ def test_the_answer_is_logged_only_when_it_changes(
     assert all(OPEN not in line for line in lines[1:])
 
 
+@pytest.mark.usefixtures("registry")
 def test_a_failure_while_looking_closes_the_mode_and_spares_the_service(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -217,6 +266,7 @@ def test_a_failure_while_looking_closes_the_mode_and_spares_the_service(
     assert OPEN not in _lines(caplog)[0]
 
 
+@pytest.mark.usefixtures("registry")
 def test_with_the_mode_off_the_service_looks_at_every_turn_and_starts_nothing(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:

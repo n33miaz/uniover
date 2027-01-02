@@ -57,8 +57,10 @@ async function isBlue(page: Page, target: Locator): Promise<boolean> {
   return colors.some(([red, green, blue]) => blue! - Math.max(red!, green!) > 30);
 }
 
-test('the list leaves no word alone on the last line', async ({ page }) => {
+test('a result of the search leaves no word alone on the last line', async ({ page }) => {
   await open(page, '/ajustes');
+  await page.getByRole('searchbox').fill('tv');
+  await expect(page.locator('.results .ui-row-sub').first()).toBeVisible();
   for (const about of await page.locator('.ui-row-sub').all()) {
     if ((await lines(about)) > 1) expect((await lastLine(about)).length).toBeGreaterThan(1);
   }

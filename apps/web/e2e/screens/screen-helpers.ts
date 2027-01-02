@@ -20,6 +20,44 @@ const finishAnimations = (page: Page) =>
     );
   });
 
+/** Quanto cada espera dentro da página aceita antes de desistir e dizer o que esperava, em milissegundos. */
+const WAIT_LIMIT = 15_000;
+
+/**
+ * Dá fim a uma espera que a página pode nunca cumprir. O relógio é o daqui, e não o da página, que um teste pode
+ * controlar. Ao estourar, falha: nunca segue adiante como se a espera tivesse acabado.
+ */
+async function within<T>(work: Promise<T>, limit: number, explain: () => Promise<string>) {
+  let timer: NodeJS.Timeout | undefined;
+  const late = new Promise<'late'>((resolve) => (timer = setTimeout(() => resolve('late'), limit)));
+  try {
+    const result = await Promise.race([work.then((value) => ({ value })), late]);
+    if (result === 'late') throw new Error(await explain());
+    return result.value;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** As animações com fim que ainda não terminaram, com o estado de cada uma: "nome (paused)". */
+const unfinished = (page: Page) =>
+  page.evaluate(() =>
+    document
+      .getAnimations()
+      .filter(
+        (a) => a.playState !== 'finished' && a.effect?.getComputedTiming().iterations !== Infinity,
+      )
+      .map((a) => {
+        const name =
+          a instanceof CSSAnimation
+            ? a.animationName
+            : a instanceof CSSTransition
+              ? a.transitionProperty
+              : a.id;
+        return `${name} (${a.playState})`;
+      }),
+  );
+
 /** Quanto tempo `settle` aceita que animações com fim continuem começando, em milissegundos. */
 const SETTLE_LIMIT = 10_000;
 
@@ -27,12 +65,19 @@ const SETTLE_LIMIT = 10_000;
  * Espera a tela parar, para o print e o axe: termina o que já se mexe, deixa a página desenhar e repete
  * até não achar animação com fim. Assim entra na espera também a que só começa depois do desenho ou do fim de outra.
  */
-export async function settle(page: Page) {
+export async function settle(page: Page, waitLimit = WAIT_LIMIT) {
   const limit = Date.now() + SETTLE_LIMIT;
-  await finishAnimations(page);
+  const finish = () =>
+    within(
+      finishAnimations(page),
+      waitLimit,
+      async () =>
+        `animações não terminaram em ${waitLimit / 1000} s: ${(await unfinished(page)).join(', ')}`,
+    );
+  await finish();
   for (;;) {
-    await afterFrames(page);
-    const names = await finishAnimations(page);
+    await afterFrames(page, 2, waitLimit);
+    const names = await finish();
     if (names.length === 0) return;
     if (Date.now() > limit) {
       throw new Error(
@@ -46,12 +91,17 @@ export async function settle(page: Page) {
  * Deixa passar `frames` quadros de pintura: o que o navegador ia redesenhar por causa do último evento (um foco que
  * se perde, um aviso que some e empurra o botão) já aconteceu. Espera por evento, não por tempo.
  */
-export async function afterFrames(page: Page, frames = 2) {
-  await page.evaluate(async (count) => {
+export async function afterFrames(page: Page, frames = 2, waitLimit = WAIT_LIMIT) {
+  const painted = page.evaluate(async (count) => {
     for (let frame = 0; frame < count; frame++) {
       await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
     }
   }, frames);
+  await within(
+    painted,
+    waitLimit,
+    async () => `a página não desenhou ${frames} quadros em ${waitLimit / 1000} s`,
+  );
 }
 
 /** Os itens de uma fileira flexível cabem lado a lado? Depende da letra do sistema: mede a fileira sem quebra e a devolve. */

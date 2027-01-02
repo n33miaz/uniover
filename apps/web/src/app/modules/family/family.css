@@ -5,25 +5,79 @@
   gap: var(--space-6);
   max-width: var(--col-read);
   margin-inline: auto;
+  --family-save-room: calc(var(--tap) + 4 * var(--space-3) + var(--safe-bottom));
 }
 
 /* The groups that are read apart: with nothing in them, they take no space. */
+app-family-accounts,
 app-family-before,
-app-family-links {
+app-family-links,
+app-family-time,
+app-family-activity {
   display: contents;
 }
 
-section {
+section,
+.start,
+.group-body {
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
 }
 
-.bone {
+.start {
+  gap: var(--space-3);
+}
+
+/*
+ * A group that opens or leaves in height takes its distance along: the space above it is inside what opens, so nothing below
+ * jumps at the first or at the last frame.
+ */
+.group {
   display: block;
-  height: 62px;
-  margin-bottom: var(--space-3);
-  border-radius: var(--radius-lg);
+  margin-top: calc(-1 * var(--space-6));
+}
+
+.group.ui-collapse {
+  display: grid;
+}
+
+.group-body {
+  padding-top: var(--space-6);
+}
+
+/* A group that is there from the start, with the drawing of the wait: it only moves if it has to leave. */
+.group.late:not(.leaving) {
+  animation: none;
+}
+
+.use {
+  padding: var(--space-4);
+}
+
+/* Clipped without becoming something that scrolls: the focus inside what is still opening would move its content. */
+.ui-collapse-inner {
+  overflow: clip;
+  overflow-clip-margin: 6px;
+}
+
+/* What is leaving takes no more touches; what is under it does. */
+.leaving {
+  pointer-events: none;
+}
+
+.face {
+  border-radius: 50%;
+  font-weight: 700;
+}
+
+/* The modules that the family uses, as small icons beside the name of the row. */
+.used {
+  --glyph-size: 22px;
+  display: flex;
+  flex: none;
+  gap: var(--space-2);
+  color: var(--a-ink2);
 }
 
 .hint {
@@ -31,6 +85,28 @@ section {
   color: var(--a-ink2);
   font-size: var(--fs-small);
   text-wrap: pretty;
+}
+
+/* The chip and the words of a button that change on a pause. */
+@media (prefers-reduced-motion: no-preference) {
+  .soft {
+    animation: family-in var(--dur-base) var(--ease-out);
+  }
+
+  .soft.gone {
+    animation: family-in var(--dur-exit) var(--ease-out) reverse forwards;
+  }
+}
+
+@keyframes family-in {
+  from {
+    opacity: 0;
+    transform: scale(0.94);
+  }
+}
+
+.ui-btn > .soft {
+  display: inline-block;
 }
 
 .ui-row > .ui-btn {
@@ -83,6 +159,20 @@ section {
   font-size: var(--fs-small);
 }
 
+/* With no button beside it, the end stays close to the name. */
+.end.alone {
+  min-height: 0;
+  margin-top: calc(-1 * var(--space-2));
+}
+
+/* The chip is beside the name, and goes under a name that needs the whole line. */
+.named {
+  flex-flow: row wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-1) var(--space-3);
+}
+
 .end .ui-btn {
   flex: none;
   color: var(--a-ink);
@@ -99,12 +189,13 @@ app-family-ask {
 
 .who {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-2) var(--space-3);
+  gap: var(--space-3);
 }
 
 .who h2 {
+  flex: 0 1 auto;
+  min-width: 0;
   font-size: 1.25rem;
   overflow-wrap: anywhere;
 }
@@ -132,6 +223,36 @@ app-family-ask {
 .kinds label:has(:focus-visible) {
   border-radius: var(--radius-pill);
   outline: 3px solid var(--a-accent);
+}
+
+.kinds label:active {
+  filter: brightness(0.9);
+}
+
+/*
+ * The button stays at the bottom of the window while its place is further down, and rests there when the page reaches it, above
+ * what pauses and removes. The rows pass under an opaque strip, never between its edges.
+ */
+.save {
+  position: sticky;
+  bottom: var(--kb-inset, 0px);
+  z-index: 2;
+  margin-top: calc(-1 * var(--space-6));
+}
+
+.save-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding-block: var(--space-3) calc(var(--space-3) + var(--safe-bottom));
+  background: var(--a-bg);
+}
+
+.last {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  margin-top: var(--space-4);
 }
 
 .only {

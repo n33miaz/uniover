@@ -142,18 +142,23 @@ describe('UpdateSkeleton', () => {
     expect(el.querySelector('.bs-root')).toBeNull();
   });
 
-  it('draws the home page (brand, hero with settings and status, module grid, no shortcuts, no tab bar) when it is the page being updated', async () => {
+  it('draws the home page (brand with settings and status, greeting, one large card with the edge of the next, hint and bar of modules) when it is the page being updated', async () => {
     history.pushState({}, '', '/');
     const { service, fixture, el } = setup();
     service.applyingUpdate.set(true);
     await fixture.whenStable();
     expect(el.querySelector('.bs-home')).not.toBeNull();
-    expect(el.querySelector('.bs-home > .bs-brand')).not.toBeNull();
-    // Engrenagem e ponto de estado no cartão de cima, mais as duas linhas de texto.
-    expect(el.querySelectorAll('.bs-home-hero .bs-hero-actions .bone').length).toBe(2);
-    expect(el.querySelectorAll('.bs-home-hero .bone').length).toBe(4);
+    expect(el.querySelector('.bs-home-top > .bs-brand')).not.toBeNull();
+    // A engrenagem e o ponto de estado dos lados da marca, e as duas linhas da saudação.
+    expect(el.querySelectorAll('.bs-home-top > .bone').length).toBe(3);
+    expect(el.querySelectorAll('.bs-home-hero .bone').length).toBe(2);
+    expect(el.querySelectorAll('.bs-home-window > .bs-home-card').length).toBe(2);
+    // A seta de tela larga fica fora da janela dos cartões, que esmaece.
+    expect(el.querySelectorAll('.bs-home-deck > .bs-home-arrow').length).toBe(1);
+    expect(el.querySelectorAll('.bs-home-card:first-child > .bone').length).toBe(3);
+    expect(el.querySelectorAll('.bs-home-hint > .bone').length).toBe(2);
+    expect(el.querySelectorAll('.bs-home-bar > .bone').length).toBe(5);
     expect(el.querySelector('.bs-tv-shortcuts')).toBeNull();
-    expect(el.querySelectorAll('.bs-module').length).toBe(8);
     expect(el.querySelector('.bs-tabs')).toBeNull();
   });
 
@@ -186,7 +191,7 @@ describe('UpdateSkeleton', () => {
     expect(el.querySelectorAll('.bs-pc-keys > .bs-pc-key > .bs-pc-round').length).toBe(5);
   });
 
-  it('draws the training home (single top bar, today cards, three tabs) and the settings list (top bar, appearance control, two groups)', async () => {
+  it('draws the training home (single top bar, today cards, three tabs) and the settings list (top bar, theme, search, the groups of every account)', async () => {
     history.pushState({}, '', '/treino/');
     const first = setup();
     first.service.applyingUpdate.set(true);
@@ -202,8 +207,13 @@ describe('UpdateSkeleton', () => {
     second.service.applyingUpdate.set(true);
     await second.fixture.whenStable();
     expect(second.el.querySelectorAll('.bs-settings .bs-topbar').length).toBe(1);
-    expect(second.el.querySelectorAll('.bs-settings .bs-segments .bs-segment').length).toBe(3);
-    expect(second.el.querySelectorAll('.bs-settings .bs-group').length).toBe(2);
+    const body = second.el.querySelector('.bs-settings .bs-body')!;
+    expect(body.children[0].className).toBe('bs-theme-choices');
+    expect(body.children[0].querySelectorAll('.bs-theme-choice').length).toBe(3);
+    expect(body.children[1].classList).toContain('bs-input');
+    const rows = Array.from(body.querySelectorAll('.bs-group'), (group) => group.children.length);
+    expect(rows).toEqual([2, 1, 2, 2]);
+    expect(body.querySelectorAll('.bs-section-label').length).toBe(3);
     expect(second.el.querySelector('.bs-tabs')).toBeNull();
   });
 

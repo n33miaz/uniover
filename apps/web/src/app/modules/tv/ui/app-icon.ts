@@ -1,10 +1,12 @@
 import { Component, InjectionToken, computed, inject, input, signal } from '@angular/core';
 import {
+  APP_SYMBOLS,
   AppIconSubject,
   fallbackGlyph,
   fallbackHue,
+  fallbackSymbol,
   iconSource,
-  knownIconSource,
+  knownAppIcon,
   systemAppGlyph,
 } from './app-icon-source';
 import { TvIcon } from '../../../shared/ui/tv-icon';
@@ -37,8 +39,8 @@ export const BLANK_RECHECKS = 3;
  * imagem). A imagem não ganha fundo nem fio: onde o ícone é transparente aparece o que está atrás, igual nos atalhos da
  * TV e no TV Livre. Se a medida não é possível (sem canvas, imagem estranha), o ícone aparece em `cover` simples, sem
  * erro. O que não é quadrado (um banner 16:9 antigo) é centralizado e cortado
- * pelos lados quando neles só há placa; senão a janela vai até o desenho, ou a imagem aparece inteira. Sem ícone (ou se a imagem falhar), mostra a inicial do app sobre uma cor estável do
- * pacote ou, com `showName`, o nome do app (ver o input). Um app do sistema da TV (Configurações) mostra o desenho do
+ * pelos lados quando neles só há placa; senão a janela vai até o desenho, ou a imagem aparece inteira. Sem ícone (ou se a imagem falhar), mostra um símbolo do tipo de
+ * app sobre uma cor estável do pacote, com a inicial ou, com `showName`, o nome dele embaixo (ver o input). Um app do sistema da TV (Configurações) mostra o desenho do
  * UniOver sobre a placa dos círculos do sistema, o mesmo da TV. A borda é a mesma para todo app e não depende do que o
  * azulejo mostra: o azulejo não desenha fio nem contorno (`--tile-edge` só existe para quem o coloca pedir um), então um
  * app com transparência não ganha um brilho na borda do desenho que os outros não têm. É decorativo: quem o usa dá o
@@ -60,7 +62,7 @@ export class AppIcon {
   /** Em listas longas que rolam (o painel Apps), a imagem só carrega perto da tela; a fileira de cima é sempre imediata. */
   readonly lazy = input(false);
   /**
-   * Sem ícone, o azulejo escreve o nome do app no lugar da inicial. Ligado só onde nada mais mostra o nome: a fileira de
+   * Sem ícone, o azulejo escreve o nome do app no lugar da inicial, embaixo do símbolo. Ligado só onde nada mais mostra o nome: a fileira de
    * atalhos do controle é só ícones, e um "B" sozinho não diz qual app é. No painel Apps e no seletor o nome está logo
    * ao lado do azulejo, então a inicial basta (e o azulejo fica sem texto).
    */
@@ -79,7 +81,7 @@ export class AppIcon {
   protected readonly systemGlyph = computed(() => systemAppGlyph(this.shortcut().package));
 
   private readonly declared = computed(
-    () => iconSource(this.shortcut().iconDataUri) ?? knownIconSource(this.shortcut().package),
+    () => iconSource(this.shortcut().iconDataUri) ?? knownAppIcon(this.shortcut()),
   );
 
   /** O ajuste do ícone declarado: `null` até ele ser medido (ou se não deu para medir). Um ícone já medido vem na hora. */
@@ -91,7 +93,7 @@ export class AppIcon {
 
   /**
    * A imagem a mostrar. Nunca um azulejo vazio: sem imagem, com imagem que falhou ao carregar ou com imagem sem tinta
-   * nenhuma (toda transparente), vale a inicial do app (`null` aqui).
+   * nenhuma (toda transparente), vale o azulejo desenhado (`null` aqui).
    */
   protected readonly source = computed(() => {
     const uri = this.declared();
@@ -114,13 +116,17 @@ export class AppIcon {
    * Marca conhecida sem ícone: a reserva usa uma cor parecida com a da marca (e a tinta que contrasta com ela), nunca
    * um logotipo. Os demais apps ficam com a cor estável do pacote.
    */
-  protected readonly brand = computed(() => knownApp(this.shortcut().package));
+  protected readonly brand = computed(() =>
+    knownApp(this.shortcut().package, this.shortcut().tvLabel),
+  );
+  /** O desenho do tipo de app: o azulejo sem ícone nunca é só texto. */
+  protected readonly symbol = computed(() => APP_SYMBOLS[fallbackSymbol(this.shortcut())]);
   protected readonly hue = computed(() =>
     this.brand() ? 'brand' : `hue-${fallbackHue(this.shortcut().package)}`,
   );
   protected readonly glyph = computed(() => this.brand()?.mark ?? fallbackGlyph(this.shortcut()));
   /**
-   * O que o azulejo de reserva escreve: a inicial (ou a marca) de sempre ou, com `showName`, o nome inteiro do app — o
+   * O que o azulejo de reserva escreve embaixo do símbolo: a inicial (ou a marca) de sempre ou, com `showName`, o nome inteiro do app — o
    * mesmo nome que o botão tem, inclusive o "Atalho n" de quem não tem nome. Nunca uma letra solta sem sentido.
    */
   protected readonly fallbackText = computed(() =>

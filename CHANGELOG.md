@@ -1,5 +1,567 @@
 # Changelog
 
+## [0.93.1](https://github.com/n33miaz/uniover/compare/v0.93.0...v0.93.1) (2027-01-02)
+
+
+### Devices 0.83.0
+
+#### Features
+
+* **tv:** announce the phone permission to pcs
+* **pc:** drop delivered copies after a delay
+* **devices:** mark pc input from its owner
+
+#### Bug Fixes
+
+* **tv:** drop only the named phone permission
+* **pc:** give ice servers to files and sign-in
+* **web:** keep focus and block closed file send
+* **devices:** bound the handover and the shutdown
+
+
+### TV 0.69.0
+
+#### Features
+
+* **tv:** announce the phone permission to pcs
+
+#### Bug Fixes
+
+* **tv:** drop only the named phone permission
+* **tv:** look on other networks and name the cause
+* **tv:** bound stored apps and guard json numbers
+* **tv:** ask before replacing a saved phone tv
+
+
+### Training 0.49.2
+
+#### Bug Fixes
+
+* **tv:** bound stored apps and guard json numbers
+
+
+### Shopping 0.5.2
+
+#### Maintenance
+
+* no user-facing changes
+
+
+### Web 0.90.0
+
+#### Features
+
+* **devices:** mark pc input from its owner
+
+#### Bug Fixes
+
+* **tv:** drop only the named phone permission
+* **web:** keep focus and block closed file send
+* **web:** renew again when the network returns
+
+
+### Agent 0.77.0
+
+#### Features
+
+* **tv:** announce the phone permission to pcs
+* **pc:** drop delivered copies after a delay
+* **agent:** size what a pc cleanup could free
+* **devices:** mark pc input from its owner
+
+#### Bug Fixes
+
+* **tv:** drop only the named phone permission
+* **tv:** look on other networks and name the cause
+* **pc:** give ice servers to files and sign-in
+* **pc:** keep file refusals and lock icon cache
+* **agent:** release keys held by an ended program
+* **pc:** bind file notices to the pairing
+
+#### Performance Improvements
+
+* **agent:** connect before the windows setup
+
+## [0.93.0](https://github.com/n33miaz/uniover/compare/v0.92.0...v0.93.0) (2027-01-02)
+
+
+### Features
+
+* **climate:** send the public api key by default
+* **climate:** turn the home modules on
+
+
+### Bug Fixes
+
+* **ci:** hold an old push of unknown order
+* **app:** keep a silent samsung tv paired
+* **app:** pair again only the tv of the record
+* **climate:** erase the token with the module
+* **contracts:** compare with the newest release
+* **tests:** create vacuum tables in people kit
+
+
+### Identity 0.53.0
+
+#### Features
+
+* **identity:** preview account invites
+* **people:** turn Ar and Aspirador on per person
+* **settings:** put the name first in profile
+* **settings:** start security by the sessions
+* **usage:** filter the use by thing
+* **family:** show a member's use to the head
+* **identity:** count and rank session ends
+* **identity:** prove the recovery e-mail works
+* **identity:** always confirm a qr sign-in
+
+#### Bug Fixes
+
+* **identity:** let family accounts use own pc
+* **identity:** first home save and gmail tokens
+
+
+### Devices 0.82.0
+
+#### Features
+
+* **web:** keep the step across an account change
+* **web:** word the windows help for before
+* **web:** show who will own the computer
+* **contracts:** add the pc files access messages
+* **api:** read and turn off the pc files
+* **web:** show if the pc files are on
+* **theme:** fade the colors of a theme choice
+* **settings:** open folds softly in one style
+* **devices:** keep versions inside more actions
+* **contracts:** carry one id for each touch
+* **usage:** filter the use by thing
+
+#### Bug Fixes
+
+* **web:** say accept on the pc while it waits
+* **pc:** drop the windows mouse label
+* **pc:** paste with shift and insert
+* **pc:** keep one paste button in the clipboard
+* **pc:** type a pasted line instead of pasting it
+* **web:** read again if the pc files are on
+* **web:** keep the turn off to the pc it asked
+* **api:** pass the id of a touch to the agent
+* **web:** send one id for each touch of the tv
+* **devices:** always end sign-in screen access
+* **pc:** cancel only the sign-in confirmation
+* **web:** say the real reason of a refusal
+* **api:** move the pc before the server leaves
+* **web:** use one name across install pages
+* **api:** keep replies when the server is replaced
+* **pc:** end the files bar with the screen
+* **pc:** paste only on the pc chosen at the tap
+
+
+### TV 0.68.0
+
+#### Features
+
+* **tv:** keep the app icons of an account
+* **tv:** expect the power state at the tap
+* **tv:** gray the remote of a tv that is off
+* **tv:** say that the pc is on another tv
+* **tv:** show one entry for the same tv
+* **tv:** open a tv through its pc by itself
+* **contracts:** carry one id for each touch
+* **usage:** filter the use by thing
+
+#### Bug Fixes
+
+* **tv:** end the permission need with its pc
+* **tv:** park a tv before its pc switches
+* **tv:** fit the menu entry on narrow screens
+* **tv:** look for the apps again by themselves
+* **tv:** draw the tile of an app without an icon
+* **tv:** take the missing icons when joining
+* **tv:** never pair another tv by itself
+* **tv:** know the tizen ids that have a dot
+* **tv:** keep the apps when the tv turns off
+* **api:** pass the id of a touch to the agent
+* **web:** send one id for each touch of the tv
+* **tv:** hold the update under the finger
+* **tv:** close the notice when the pc is back
+* **tv:** tell a returning server from no network
+* **tv:** keep phone data safe on a join
+* **tv:** show a delivery only to its account
+* **tv:** keep siri app keys after a join
+* **tv:** park a tv when its pc picks another
+* **tv:** do not show an unconfirmed tv as on
+* **web:** say the real reason of a refusal
+* **tv:** replace a tv only when it is named
+* **tv:** limit the app icons kept per account
+* **tv:** confirm a tv with a new certificate
+* **tv:** keep permission buttons in one line
+
+#### Performance Improvements
+
+* **tv:** list the apps in one command
+
+
+### Web 0.89.0
+
+#### Features
+
+* **web:** ask before leaving the open account
+* **web:** say who sees the account of an invite
+* **web:** link the last step to the own use
+* **contracts:** add the pc files access messages
+* **api:** read and turn off the pc files
+* **identity:** preview account invites
+* **climate:** make the token key on the server
+* **people:** turn Ar and Aspirador on per person
+* **theme:** fade the colors of a theme choice
+* **settings:** one theme card with the pc frame
+* **settings:** draw the new order while loading
+* **settings:** simple list with theme on top
+* **settings:** lap the theme light once a visit
+* **settings:** open folds softly in one style
+* **settings:** put the name first in profile
+* **settings:** start security by the sessions
+* **settings:** order the folds of the system
+* **home:** one large card and a bar with names
+* **pwa:** draw the new home while it loads
+* **home:** lift the icon that is dragged
+* **climate:** give daily functions a quick key
+* **climate:** match the header of the tv remote
+* **climate:** soften the remote and its motion
+* **contracts:** carry one id for each touch
+* **family:** show a member's use to the head
+* **family:** add icons, shapes and focus helpers
+* **family:** simpler screens with soft motion
+* **family:** draw the pc as a notebook
+* **usage:** add the shared week and paged list
+* **family:** show the time and acts of a person
+* **settings:** show what each family sees
+* **home:** use the settings icon of the remote
+* **family:** list the other accounts
+* **web:** add air and vacuum tours
+* **web:** refuse a dead invite before the form
+* **identity:** count and rank session ends
+* **identity:** prove the recovery e-mail works
+* **identity:** always confirm a qr sign-in
+
+#### Bug Fixes
+
+* **tv:** fit the menu entry on narrow screens
+* **web:** say accept on the pc while it waits
+* **tv:** never pair another tv by itself
+* **web:** ask again about an air found off
+* **home:** keep the room of the state line
+* **home:** align the cards and the drawing
+* **climate:** finish the soft look of the remote
+* **web:** send one id for each touch of the tv
+* **tv:** hold the update under the finger
+* **tv:** close the notice when the pc is back
+* **tv:** tell a returning server from no network
+* **pc:** cancel only the sign-in confirmation
+* **web:** name the member routes in telemetry
+* **web:** open a late bar without a flash
+* **family:** draw the wait as tall as the page
+* **usage:** make the whole day a target
+* **home:** keep the place of the pc in the bar
+* **web:** try the pc again as soon as it returns
+* **web:** use one name across install pages
+* **family:** keep the sign-in button in one line
+* **family:** keep the room of the last words
+* **web:** say the inviter sees member activity
+* **pc:** end the files bar with the screen
+* **web:** unblock owner sheet tests and shadow
+* **web:** expect the real reason of a refusal
+
+
+### Agent 0.76.0
+
+#### Features
+
+* **agent:** tell the app the pc waits
+* **contracts:** add the pc files access messages
+* **agent:** grant the pc files to the account
+* **agent:** switch the pc files in the tray
+* **agent:** list pc files in the install consent
+* **contracts:** carry one id for each touch
+
+#### Bug Fixes
+
+* **agent:** send the tv power signal sooner
+* **agent:** notice a tv turned on or off sooner
+* **agent:** split samsung icons by message size
+* **agent:** match each samsung icon to its app
+* **agent:** keep samsung icons and log them
+* **agent:** refuse with accept on pc code
+* **agent:** refuse an impossible grant date
+* **agent:** reload the files lists at takeover
+* **agent:** do a repeated touch only once
+* **agent:** keep sign-in access off when off
+* **agent:** say that giving up changed nothing
+* **agent:** keep logs when a copy fails
+* **agent:** drop a removed tv permission
+* **agent:** refuse unread tv app protection
+* **agent:** stop a timing failure in phone tests
+* **api:** move the pc before the server leaves
+* **agent:** bound samsung icon replies
+* **agent:** keep refusals of pc files in force
+* **agent:** use explicit test import
+
+## [0.92.0](https://github.com/n33miaz/uniover/compare/v0.91.0...v0.92.0) (2027-01-01)
+
+
+### Features
+
+* **contracts:** tighten the tv permission rules
+* **app:** seal the tv permission for a pc
+
+
+### Bug Fixes
+
+* **app:** wait for network before going offline
+* **mobile:** bind tv wakes to their request
+* **mobile:** enforce tv wake deadlines
+* **mobile:** end tv lock waits on cancellation
+* **android:** delay the Samsung accept notice
+* **tv:** stop power-on wait when request ends
+* **app:** say when a tv request was ended
+* **deploy:** bound publication staleness
+* **devices:** list the sign-in agent route
+* **app:** look at the bridge that is in use
+* **app:** keep a tv permission out of the log
+* **app:** show the tv when giving permission
+
+
+### Identity 0.52.0
+
+#### Features
+
+* **tv:** follow a joined tv record in the app
+* **api:** add access before the first sign-in
+
+#### Bug Fixes
+
+* **web:** follow joined tvs on every list read
+* **devices:** tie the approval to one connection
+
+
+### Devices 0.81.0
+
+#### Features
+
+* **pc:** bring the arrow keys to the bottom bar
+* **web:** unlock a pc before the first sign-in
+* **api:** add access before the first sign-in
+* **contracts:** carry the phone tv permission
+* **contracts:** describe the sign-in access
+
+#### Bug Fixes
+
+* **api:** log why a relay key request fails
+* **api:** cancel relay keys no offer claimed
+* **web:** draw five keys in the pc skeleton
+* **web:** follow joined tvs on every list read
+* **web:** take the pad lines from a token
+* **devices:** tie the approval to one connection
+* **agent:** say why a tv permission fails
+* **web:** smooth the pc switch motion
+* **devices:** check the credential on admission
+* **devices:** promote a credential on opening
+* **devices:** prove only a live connection
+* **devices:** keep the place of a live setup
+* **devices:** limit messages per channel
+* **devices:** audit an unknown PC the same way
+* **devices:** answer 404 to anyone while off
+* **tv:** name the tv of a permission request
+* **devices:** end sign-in access with its session
+* **devices:** end access with the lock or account
+* **devices:** open each sign-in channel on its own
+* **web:** match the sign-in channels of the pc
+* **devices:** end sign-in screen link on revoke
+
+
+### TV 0.67.0
+
+#### Features
+
+* **api:** tell where a joined tv record went
+* **tv:** follow a joined tv record in the app
+* **contracts:** carry the phone tv permission
+* **contracts:** settle the tv access rules
+* **web:** draw the pairing on the big tv
+* **web:** redraw the tv pairing sheet
+* **tv:** let the owner join two tv records
+* **tv:** keep joined keys and usage in sight
+* **tv:** store the deliveries to a pc
+* **tv:** carry the phone permission to the pc
+* **tv:** take the phone permission back
+* **tv:** keep the drop when a tv or a pc goes
+* **web:** call the phone access routes
+* **web:** give the phone permission once to a pc
+* **web:** offer the phone permission on the tv
+* **tv:** remember the tv that a pc left
+* **tv:** note who touched the page of a tv
+* **tv:** open a tv through its pc
+
+#### Bug Fixes
+
+* **web:** do not call a silent phone tv off
+* **web:** offer a pc for a tv paired by phone
+* **web:** offer to turn on a silent tv
+* **web:** turn the power key green when tv is off
+* **web:** align the tv control edges
+* **web:** close the tv keyboard on a second tap
+* **web:** follow joined tvs on every list read
+* **agent:** say why a tv permission fails
+* **web:** look for a tv through online pcs
+* **web:** keep the tv page still during pc search
+* **tv:** name the tv of a permission request
+* **web:** keep the same tv answers on one line
+* **web:** keep the code boxes clear of the text
+* **contracts:** refuse a tv id with a line break
+* **web:** keep the tv shortcut row height
+* **web:** say when the pc is on another tv
+* **web:** keep the same tv answers on one line
+* **tv:** keep the siri keys of a joined tv
+* **tv:** let the database sleep with permissions
+* **tv:** look at the pc behind a request
+* **tv:** stop two timing failures in the tests
+
+
+### Training 0.49.1
+
+#### Maintenance
+
+* no user-facing changes
+
+
+### Shopping 0.5.1
+
+#### Maintenance
+
+* no user-facing changes
+
+
+### Web 0.88.0
+
+#### Features
+
+* **api:** tell where a joined tv record went
+* **pc:** bring the arrow keys to the bottom bar
+* **tv:** follow a joined tv record in the app
+* **web:** unlock a pc before the first sign-in
+* **web:** redraw the tv permission sheet
+* **contracts:** carry the phone tv permission
+* **contracts:** settle the tv access rules
+* **web:** draw the pairing on the big tv
+* **web:** redraw the tv pairing sheet
+* **tv:** let the owner join two tv records
+* **tv:** keep joined keys and usage in sight
+* **contracts:** describe the sign-in access
+* **web:** label the phone access in the trail
+* **web:** call the phone access routes
+* **tv:** open a tv through its pc
+
+#### Bug Fixes
+
+* **web:** correct PC channel security text
+* **web:** keep the tv channel on a short hide
+* **web:** turn the power key green when tv is off
+* **web:** draw five keys in the pc skeleton
+* **web:** align the tv control edges
+* **web:** close the tv keyboard on a second tap
+* **web:** follow joined tvs on every list read
+* **web:** take the pad lines from a token
+* **devices:** tie the approval to one connection
+* **web:** pass the target only when there is one
+* **web:** align the climate pill with the tv
+* **agent:** say why a tv permission fails
+* **web:** smooth the pc switch motion
+* **web:** match tv skeleton to the control edges
+* **web:** keep the tv page still during pc search
+* **web:** fit the invite end date at 360 px
+* **web:** keep the same tv answers on one line
+* **web:** keep the code boxes clear of the text
+* **web:** keep the tv shortcut row height
+* **web:** wait for update search before reload
+* **web:** match the sign-in channels of the pc
+* **web:** list the sign-in routes in telemetry
+* **web:** say when the pc is on another tv
+* **web:** align the kept name label
+
+
+### Agent 0.75.0
+
+#### Features
+
+* **agent:** allow hybrid DTLS on direct channel
+* **agent:** prepare post-quantum signature
+* **agent:** log each samsung tv open step
+* **agent:** serve the sign-in screen before logon
+* **agent:** open the startup task as uniover
+* **agent:** add the sign-in access installer
+* **contracts:** carry the phone tv permission
+* **contracts:** settle the tv access rules
+* **agent:** use the tv permission of the phone
+* **agent:** prove the phone permission on the tv
+* **agent:** carry the sign-in access in setup
+* **agent:** ask for the sign-in credential
+* **agent:** offer the sign-in access in setup
+* **agent:** turn the sign-in access on and off
+
+#### Bug Fixes
+
+* **agent:** end start deadlines without a launch
+* **agent:** follow redirects on manifest fetch
+* **agent:** refuse ice servers at start
+* **agent:** log why a new version is waiting
+* **agent:** start faster after the sign-in
+* **agent:** release unused tray window class
+* **agent:** recheck sign-in access before output
+* **agent:** verify the sign-in service identity
+* **agent:** reuse a kept tv permission
+* **agent:** type only under a live approval
+* **agent:** stop an image when approval ends
+* **agent:** bound the screen output in flight
+* **agent:** count each message in the screen queue
+* **agent:** cancel sign-in work that timed out
+* **agent:** free the place of a revoked approval
+* **agent:** release keys of a partial batch
+* **agent:** give confirmations their own limit
+* **agent:** tell a sign-in from a revocation
+* **agent:** keep logging when rotation fails
+* **agent:** keep files enable did not create
+* **agent:** restore each sign-in resource
+* **agent:** keep the program on a failed query
+* **agent:** use the validated firewall ranges
+* **agent:** check loaded files before setup
+* **agent:** close sign-in access before reinstall
+* **agent:** retry and verify turning access off
+* **agent:** report what the removal leaves
+* **agent:** hide sign-in details before the proof
+* **agent:** bound sign-in traffic both ways
+* **agent:** announce sign-in monitors once heard
+* **agent:** report sign-in input not taken
+* **agent:** read the sign-in lock only once
+* **agent:** close a sign-in pipe opened late
+* **agent:** keep close reasons out of the log
+* **agent:** wait out a malformed api address
+* **agent:** compare the sign-in code safely
+* **agent:** forget typed text after its use
+* **agent:** say why a tv permission fails
+* **agent:** read the update log in the drill
+* **agent:** keep sign-in access setup consistent
+* **contracts:** refuse a tv id with a line break
+* **agent:** end helper loops started by tests
+* **agent:** wait for the stopped search to end
+* **agent:** repair lint and types of split tests
+* **agent:** report the missing lock at sign-in
+* **agent:** keep the setup going without access
+* **agent:** restore sign-in state on rollback
+* **agent:** count both sign-in firewall rules
+* **agent:** redact the pre-logon credential
+
 ## [0.91.0](https://github.com/n33miaz/uniover/compare/v0.90.0...v0.91.0) (2026-12-31)
 
 

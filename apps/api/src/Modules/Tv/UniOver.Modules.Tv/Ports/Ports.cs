@@ -7,6 +7,9 @@ namespace UniOver.Modules.Tv.Ports;
 public sealed record TvMessage(string Type, JsonElement Body)
 {
     public Guid? RequiredSessionId { get; init; }
+
+    /// <summary>The id of the touch that asked for it: the agent does two messages with the same one only once.</summary>
+    public string? OperationId { get; init; }
 }
 
 public enum TvSendStatus
@@ -59,6 +62,9 @@ public interface ITvStateStore
     TvStateSnapshot? Last(string agentId);
 
     void Apply(string agentId, TvStateSnapshot snapshot);
+
+    /// <summary>The PC went to another TV: what it said is about the former one.</summary>
+    void Forget(string agentId);
 
     /// <summary>Anota se o agente está conectado; devolve <c>true</c> quando isso mudou desde a última anotação.</summary>
     bool NoteOnline(string agentId, bool online);

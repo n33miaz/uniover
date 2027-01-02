@@ -1,10 +1,12 @@
 import { TestBed } from '@angular/core/testing';
+import { PcAvailability } from '../../../core/modules/pc-availability';
 import { UnsavedWork } from '../../../core/pwa/unsaved-work';
 import { SessionState } from '../../../core/session/session-state';
-import { FakePcStore, createFakePcStore } from '../pc-test-kit';
+import { FakePcStore, createFakePcStore, status } from '../pc-test-kit';
 import { PcArmed } from './pc-armed';
 import { PcInput } from './pc-input';
 import { PcStore } from './pc-store';
+import { PC_CLIPBOARD_CAPABILITY, PC_KEY_V2_CAPABILITY } from './pc-types';
 
 describe('PcInput', () => {
   let store: FakePcStore;
@@ -81,17 +83,45 @@ describe('PcInput', () => {
     await flush();
   });
 
-  it('pasteText writes the text and pastes it, and tells the typing field that the PC changed', async () => {
+  it('pasteText writes a text with lines and pastes it, and tells the typing field that the PC changed', async () => {
+    store.capabilities.set([PC_CLIPBOARD_CAPABILITY]);
     const diverged = vi.fn();
     input.onDiverge(diverged);
     const ended = input.pasteText('um\ndois');
     await flush();
-    expect(await ended).toEqual({ failure: null, written: true });
+    expect(await ended).toEqual({ failure: null, written: true, typed: false });
     // The PC here did not say its system: line breaks go as Windows takes them.
     expect(store.writeClipboard.mock.calls).toEqual([['um\r\ndois']]);
     expect(store.sendKey.mock.calls).toEqual([['V', ['CTRL']]]);
     expect(diverged).toHaveBeenCalledOnce();
   });
+
+  it('pasteText types one line, as the keyboard does, even on a PC with the clipboard', async () => {
+    store.capabilities.set([PC_CLIPBOARD_CAPABILITY, PC_KEY_V2_CAPABILITY]);
+    const ended = input.pasteText('uma linha');
+    await flush();
+    expect(await ended).toEqual({ failure: null, written: false, typed: true });
+    expect(store.sendText.mock.calls).toEqual([['uma linha']]);
+    expect(store.writeClipboard).not.toHaveBeenCalled();
+    expect(store.sendKey).not.toHaveBeenCalled();
+  });
+
+  for (const [system, capabilities, keys] of [
+    ['windows', [PC_KEY_V2_CAPABILITY], ['INSERT', ['SHIFT']]],
+    ['linux', [PC_KEY_V2_CAPABILITY], ['INSERT', ['SHIFT']]],
+    [undefined, [PC_KEY_V2_CAPABILITY], ['INSERT', ['SHIFT']]],
+    ['macos', [PC_KEY_V2_CAPABILITY], ['V', ['WIN']]],
+    ['windows', [], ['V', ['CTRL']]],
+  ] as const) {
+    it(`the paste keys on ${system}, ${capabilities.length ? 'with' : 'without'} Insert`, async () => {
+      vi.spyOn(TestBed.inject(PcAvailability), 'status').mockReturnValue(status({ system }));
+      store.capabilities.set([PC_CLIPBOARD_CAPABILITY, ...capabilities]);
+      const ended = input.pasteText('um\ndois');
+      await flush();
+      expect((await ended).failure).toBeNull();
+      expect(store.sendKey.mock.calls).toEqual([keys]);
+    });
+  }
 
   it('with a modifier held (the Alt of the window switcher) plain and gotoSlide send nothing, and held says so', async () => {
     expect(input.held()).toBe(false);

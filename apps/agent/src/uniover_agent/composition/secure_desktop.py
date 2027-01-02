@@ -14,6 +14,7 @@ r"""Montagem do serviço do desktop seguro (ADR 0036) e dos comandos que o insta
   Confere e prepara o mesmo passo, sem pedir nada: o instalador o leva no único UAC dele.
 - `secure-desktop lock-on | lock-off`: liga (ou atualiza) e desliga a trava da tela de bloqueio
   (ADR 0042), com um pedido de UAC, pela cópia protegida do script.
+- `secure-desktop prelogon-on | prelogon-off`: em `secure_desktop_prelogon`.
 - `lock_watch`: enquanto o agente serve, confere se o que o ajudante fixou ainda vale na API e se a
   cópia instalada é a deste agente, e deixa as diferenças para o ícone da bandeja avisar (e mostrar
   o item da trava). Nunca muda a trava, não reinstala nem pede elevação.
@@ -40,7 +41,7 @@ from typing import Any, Final, Literal
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
-from uniover_agent.adapters import bitlocker, elevated_inputs
+from uniover_agent.adapters import bitlocker, elevated_inputs, prelogon_state
 from uniover_agent.adapters.installed_helper import (
     HELPER_CHANGE_FILE,
     HelperChange,
@@ -60,6 +61,7 @@ from uniover_agent.composition.secure_desktop_lock_state import check_lock as ch
 from uniover_agent.composition.system import EXIT_FAILURE, EXIT_OK
 from uniover_agent.config import agent_source_dir
 from uniover_agent.core.pc.prelogon import (
+    PRELOGON_SERVICE,
     PRELOGON_SID,
     Blocker,
     LockFile,
@@ -107,12 +109,16 @@ _log = logging.getLogger(__name__)
 EXIT_DECLINED: Final = 9
 SCRIPT_NAME: Final = "install-desktop.ps1"
 # Os que sobem com elevação, como `$ProtectedScripts` no `install-desktop.ps1`: cada um carrega o
-# seguinte, e a instalação copia os três para a pasta protegida.
-ELEVATED_SCRIPTS: Final = ("unlock-trust.ps1", SCRIPT_NAME, "install-presence.ps1")
+# seguinte, e a instalação copia todos para a pasta protegida.
+LOCK_SCRIPTS: Final = ("unlock-trust.ps1", SCRIPT_NAME, "install-presence.ps1")
+# Uma cópia protegida antiga não tem este; a trava dela funciona sem ele.
+ELEVATED_SCRIPTS: Final = (*LOCK_SCRIPTS, "install-prelogon.ps1")
 # A remoção só carrega o da presença: não depende do script da trava.
 UNINSTALL_SCRIPTS: Final = (SCRIPT_NAME, "install-presence.ps1")
 # A linha que `plan` deixa para o `install-windows.ps1`.
 PLAN_PREFIX: Final = "UNIOVER-DESKTOP="
+# Pede a `plan` também a credencial do acesso antes do logon (ADR 0046).
+PRELOGON_SWITCH: Final = "--prelogon"
 SERVICE_NAME: Final = "UniOverDesktop"
 # `unlock-trust.ps1`: a pessoa desistiu ou errou o código, e nada mudou.
 LOCK_GAVE_UP: Final = 2
@@ -133,6 +139,8 @@ UNLOCK_FILE: Final = "unlock.json"
 # O campo dele que liga o acesso antes do logon (ADR 0046). Sem ele, o modo fica desligado.
 PRELOGON_FIELD: Final = "prelogon"
 MAX_UNLOCK_FILE_BYTES: Final = 64 * 1024
+_NETWORK_SERVICE_KEY: Final = rf"SYSTEM\CurrentControlSet\Services\{PRELOGON_SERVICE}"
+_STARTS_ENABLED: Final = frozenset({2, 3})  # SERVICE_AUTO_START, SERVICE_DEMAND_START
 # O serviço só precisa disto (o instalador restringe o token do serviço a esta lista).
 SERVICE_PRIVILEGES: Final = (
     "SeTcbPrivilege",
@@ -143,6 +151,14 @@ _WINDOWS_ONLY: Final = "O serviço do desktop seguro só existe no Windows."
 _HELPER_LATE: Final = (
     "O controle na tela de bloqueio foi instalado, mas ainda não confirmou que está pronto. "
     "Se ele não funcionar, reinicie o PC."
+)
+_PRELOGON_FAILED: Final = (
+    "O controle na tela de bloqueio foi instalado. A parte que atende antes de entrar no Windows "
+    "não foi, e segue desligada; veja prelogon-install.log em ProgramData\\UniOver."
+)
+_PRELOGON_CLOSED: Final = (
+    "A instalação desligou o acesso antes de entrar no Windows. Para ligá-lo de novo: "
+    "`uniover-agent secure-desktop prelogon-on`."
 )
 _DECLINED: Final = "Permissão recusada. Nada mudou neste PC."
 UPDATE_FIRST: Final = "instale ou atualize antes o serviço (`uniover-agent secure-desktop install`)"
@@ -252,10 +268,25 @@ class PrelogonWatch:
         file, enabled = LockFile.INVALID, False
         try:
             file, enabled = _prelogon_lock(self._win.data_dir(), self._guard)
+            enabled = enabled and _network_service_enabled()
             someone = signed_in(self._win.read_sessions())  # por último: a leitura mais nova
         except Exception:  # sem leitura: fechado, e o serviço segue
             someone = None
         return blockers(enabled=enabled, lock=file, signed_in=someone)
+
+
+def _network_service_enabled() -> bool:
+    """A partida da peça de rede está ligada? Uma reinstalação a desativa e deixa o `unlock.json`
+    como estava. Sem o serviço ou sem leitura: não."""
+    if sys.platform != "win32":
+        return False
+    import winreg  # noqa: PLC0415 - só existe no Windows
+
+    try:
+        with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, _NETWORK_SERVICE_KEY) as key:
+            return winreg.QueryValueEx(key, "Start")[0] in _STARTS_ENABLED
+    except OSError:
+        return False
 
 
 def _launch(win: Any, supervisor: HelperSupervisor, action: Launch, python: str, now: float) -> Any:
@@ -840,10 +871,10 @@ def _with_digest(step: ElevatedStep) -> ElevatedStep | None:
     return ElevatedStep(step.script, (*step.arguments, "-InputsDigest", digest))
 
 
-async def plan(*, load: LoadCandidates = load_candidates) -> int:
+async def plan(*, load: LoadCandidates = load_candidates, prelogon: bool = False) -> int:
     """O passo de `install` para o instalador automático, sem pedir elevação: uma linha com os
     valores em JSON e base64. As conferências de antes do UAC são feitas aqui; recusado, não há
-    linha."""
+    linha. Só com `prelogon` a API é consultada sobre o acesso antes do logon."""
     if sys.platform != "win32":
         print(_WINDOWS_ONLY, file=sys.stderr)
         return EXIT_FAILURE
@@ -860,9 +891,17 @@ async def plan(*, load: LoadCandidates = load_candidates) -> int:
     pinned = _with_digest(step)
     if pinned is None:
         return EXIT_FAILURE
+    from uniover_agent.adapters.presence_files import TempHandoffStore  # noqa: PLC0415
+    from uniover_agent.composition import prelogon_credential  # noqa: PLC0415
+
+    store = TempHandoffStore()
+    given = (await prelogon_credential.request(store) if prelogon else ()) or ()
     try:
-        data = elevated_inputs.step_data(pinned.script, ELEVATED_SCRIPTS, pinned.arguments)
+        data = elevated_inputs.step_data(
+            pinned.script, ELEVATED_SCRIPTS, (*pinned.arguments, *given)
+        )
     except (OSError, elevated_inputs.InputsError) as exc:
+        prelogon_credential.discard(store, given)
         print(f"Passo de administrador recusado: {exc}.", file=sys.stderr)
         return EXIT_FAILURE
     print(PLAN_PREFIX + data)
@@ -872,7 +911,9 @@ async def plan(*, load: LoadCandidates = load_candidates) -> int:
 async def install(  # noqa: PLR0911 - um retorno por desfecho
     *, elevator: Elevator | None = None, load: LoadCandidates = load_candidates
 ) -> int:
-    """Instala (ou reinstala) o serviço do desktop seguro. Um pedido de UAC; recusado, nada muda."""
+    """Instala (ou reinstala) o serviço do desktop seguro. Um pedido de UAC; recusado, nada muda.
+    A credencial do acesso antes do logon não é pedida aqui: quem o escolhe usa `prelogon-on`, que
+    pede uma nova ou, com uma já em uso, segue com a guardada."""
     if sys.platform != "win32":
         print(_WINDOWS_ONLY, file=sys.stderr)
         return EXIT_FAILURE
@@ -883,8 +924,11 @@ async def install(  # noqa: PLR0911 - um retorno por desfecho
     step = _with_digest(prepared[0])
     if step is None:
         return EXIT_FAILURE
+    was_on = prelogon_state.prelogon_state() in {"on", "stopped"}
     print("O Windows vai pedir permissão de administrador para o controle na tela de bloqueio.")
     result = await _elevated(step, elevator or _default_elevator())
+    if was_on and prelogon_state.prelogon_state() == "off":
+        print(_PRELOGON_CLOSED)
     outcome = result.outcome
     if first and outcome == "failed" and result.exit_code is None:
         # Sem código de saída, a espera acabou antes do passo: a janela da trava, que vem depois de
@@ -898,6 +942,9 @@ async def install(  # noqa: PLR0911 - um retorno por desfecho
         return EXIT_DECLINED
     if result.exit_code == elevated_inputs.EXIT_HELPER_LATE:
         print(_HELPER_LATE)
+        return EXIT_OK
+    if result.exit_code == elevated_inputs.EXIT_PRELOGON_FAILED:
+        print(_PRELOGON_FAILED)
         return EXIT_OK
     if result.exit_code == elevated_inputs.EXIT_CHANGED:
         print(elevated_inputs.CHANGED_TEXT, file=sys.stderr)
@@ -983,7 +1030,7 @@ async def lock(  # noqa: PLR0911 - um retorno por desfecho
     if sys.platform != "win32":
         print(_WINDOWS_ONLY, file=sys.stderr)
         return EXIT_FAILURE
-    script = protected_script(("desktop",), ELEVATED_SCRIPTS, UPDATE_FIRST, guard)
+    script = protected_script(("desktop",), LOCK_SCRIPTS, UPDATE_FIRST, guard)
     if script is None:
         return EXIT_FAILURE
     arguments: tuple[str, ...] = ("-Lock", state)
@@ -998,7 +1045,7 @@ async def lock(  # noqa: PLR0911 - um retorno por desfecho
             return EXIT_FAILURE
         arguments += ("-Device", candidates.device, "-Keys", ",".join(candidates.keys))
     print("O Windows vai pedir permissão de administrador para a trava da tela de bloqueio.")
-    shell = elevator or _default_elevator(in_place=True)
+    shell = elevator or _default_elevator(LOCK_SCRIPTS, in_place=True)
     result = await _elevated(ElevatedStep(script, arguments), shell)
     if result.outcome == "ok":
         _tell_tray(state)
@@ -1028,6 +1075,7 @@ def status() -> int:
         "unknown": "estado desconhecido",
     }
     print(f"Serviço do desktop seguro: {texts[_service_state()]}.")
+    print(prelogon_state.describe(prelogon_state.prelogon_state()))
     change = _helper_change()
     if change is not None:
         print(change.message)
@@ -1089,5 +1137,9 @@ def lock_watch(
         stop.set()
 
 
+def main(words: Sequence[str]) -> int:
+    return asyncio.run(plan(prelogon=PRELOGON_SWITCH in words))
+
+
 if __name__ == "__main__":
-    raise SystemExit(asyncio.run(plan()))
+    raise SystemExit(main(sys.argv[1:]))

@@ -37,6 +37,8 @@ internal static class PcFilesEndpoints
             .Produces(StatusCodes.Status204NoContent).ProducesProblem(StatusCodes.Status400BadRequest);
         group.MapPost("/put", PutAsync).OnlyForTheOwner().Protected().Produces<PcFilesPutReady>().ProducesProblem(StatusCodes.Status400BadRequest);
         group.MapPost("/get", GetAsync).OnlyForTheOwner().Protected().Produces<PcFilesGetReady>().ProducesProblem(StatusCodes.Status400BadRequest);
+        group.MapGet("/access", AccessAsync).OnlyForTheOwner().Protected().Produces<PcFilesAccess>();
+        group.MapPost("/access/off", TurnOffAsync).OnlyForTheOwner().Protected().Produces<PcFilesAccess>();
         group.MapPost("/cancel", CancelAsync).OnlyForTheOwner().Protected()
             .Produces(StatusCodes.Status204NoContent).ProducesProblem(StatusCodes.Status400BadRequest);
     }
@@ -52,6 +54,26 @@ internal static class PcFilesEndpoints
             .ProducesProblem(StatusCodes.Status502BadGateway)
             .ProducesProblem(StatusCodes.Status503ServiceUnavailable)
             .ProducesProblem(StatusCodes.Status504GatewayTimeout);
+
+    private static Task<IResult> AccessAsync(
+        ICurrentUser current, HttpContext http, PcFilesHandler handler, CancellationToken cancellationToken) =>
+        AnswerAccessAsync(current, http, handler, turnOff: false, cancellationToken);
+
+    private static Task<IResult> TurnOffAsync(
+        ICurrentUser current, HttpContext http, PcFilesHandler handler, CancellationToken cancellationToken) =>
+        AnswerAccessAsync(current, http, handler, turnOff: true, cancellationToken);
+
+    private static async Task<IResult> AnswerAccessAsync(
+        ICurrentUser current, HttpContext http, PcFilesHandler handler, bool turnOff, CancellationToken cancellationToken)
+    {
+        if (current.UserId is not { } userId)
+        {
+            return RemoteCareProblems.Unauthenticated();
+        }
+
+        http.Response.Headers.CacheControl = "no-store";
+        return await handler.AccessAsync(userId, turnOff, cancellationToken);
+    }
 
     private static Task<IResult> RootsAsync(
         ICurrentUser current, HttpContext http, PcFilesHandler handler, IAuthorizationService authorization, CancellationToken cancellationToken) =>

@@ -339,6 +339,33 @@ public class TvSessionsTest {
     }
 
     @Test
+    public void withOneOtherTvOfTheSameKindOnNoQuestionIsAskedOnIt() throws Exception {
+        String old = paired();
+        int asked = family.pairings;
+        family.another = true;
+        String id = found();
+        assertEquals(TvError.ANOTHER_TV, code(sessions.pairStart(id, old)));
+        assertEquals("no question", asked, family.pairings);
+        assertEquals(TvError.PAIR_CLOSED, code(sessions.pairFinish(id, "A3F09C")));
+        assertEquals(List.of(old), tvs.all().stream().map(PairedTv::id).toList());
+        family.another = false;
+        assertEquals("ok", code(sessions.pairStart(id, old)));
+    }
+
+    @Test
+    public void aTvOfAnotherFamilyIsNeverTheRenewedOne() throws Exception {
+        tvs.put(new PairedTv("roku", "roku", "Sala", "192.168.40.51", null, Map.of()));
+        assertEquals(TvError.ANOTHER_TV, code(sessions.pairStart(found(), "roku")));
+        assertEquals(0, family.pairings);
+    }
+
+    @Test
+    public void aPairingThatLeftTheListComparesNothing() throws Exception {
+        family.another = true;
+        assertEquals("ok", code(sessions.pairStart(found(), "gone")));
+    }
+
+    @Test
     public void waitsForAllowOnTheTvAndTellsByEvent() throws Exception {
         family.method = TvPairing.Method.ALLOW;
         String id = found();

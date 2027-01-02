@@ -10,7 +10,7 @@ name: CI
 #   web              lint, testes unitários, build de produção (com o orçamento do pacote inicial do angular.json)
 #   e2e              fumaça: um projeto (iphone-12) e só as telas críticas de .github/scripts/e2e-smoke.json
 #   agent            ruff, tipos (como no Windows), fronteiras do núcleo e o pytest sem cobertura (sem os módulos só do Windows)
-#   contracts        esquemas, exemplos e sincronismo dos modelos Python do canal de tela
+#   contracts        esquemas, exemplos e sincronismo dos modelos Python do canal de tela, e o contrato ainda atende o último release
 #   contracts-sync   gera de novo o OpenAPI e os tipos C#, Python e TypeScript e compara com os versionados
 #   deploy-gate      casos do gate do Deploy, da publicação do Release e da seleção de partes da API
 #   terms            termos proibidos (lista e exceções no segredo FORBIDDEN_TERMS), com TERMS_CHECK = on
@@ -186,6 +186,8 @@ jobs:
         run: bash .github/scripts/deploy-group.test.sh
       - name: Test the Nightly release gate
         run: bash .github/scripts/nightly-gate.test.sh
+      - name: Test the phone app release gate
+        run: node --test .github/scripts/app-release-gate.test.mjs
       - name: Test the release candidate gate
         run: node --test .github/scripts/auto-release-gate.test.mjs
       - name: Testar a base de comparação do push
@@ -204,16 +206,21 @@ jobs:
         run: node --test .github/scripts/retain-live-assets.test.mjs .github/scripts/deploy-workflow.test.mjs .github/scripts/workflow-queue.test.mjs
       - run: node --test .github/scripts/signing-scope.test.mjs
       - run: node --test .github/scripts/dependency-watch.test.mjs
+      - run: node --test .github/scripts/agent-windows-parts.test.mjs
       - name: Testar a publicação do Release
         run: bash .github/scripts/release-publish.test.sh
       - name: Testar a seleção de partes da API
         run: bash .github/scripts/plan-api-parts.test.sh
       - name: Testar os caminhos da rodada noturna
         run: bash .github/scripts/nightly-paths.test.sh
+      - name: Test the choice of CodeQL languages
+        run: bash .github/scripts/codeql-languages.test.sh
       - name: Test the Dependabot coauthor step
         run: bash .github/scripts/dependabot-coauthor.test.sh
       - name: Test the browser install retry
         run: bash .github/scripts/install-playwright-browser.test.sh
+      - name: Test the test image download retry
+        run: bash .github/scripts/pull-test-images.test.sh
       - name: Testar a conferência de termos
         run: python3 .github/scripts/check-terms.test.py
       - name: Test the lock file cooldown
@@ -447,13 +454,14 @@ jobs:
       - name: Fronteiras do núcleo
         run: uv run lint-imports
       # Sem o piso de cobertura (--no-cov): ele é da suíte inteira, na rodada noturna. --durations mostra os mais lentos.
-      # Os três módulos ignorados e os três testes desmarcados só fazem sentido no Windows (leem SystemRoot ao importar, usam
+      # Os quatro módulos ignorados e os três testes desmarcados só fazem sentido no Windows (leem SystemRoot ao importar, usam
       # barra invertida, ctypes.get_last_error ou o nome do mutex): quem os roda é o agent-windows.yml, que executa a suíte
       # inteira no Windows a cada mudança em apps/agent.
       - name: Testes
         run: >-
           uv run pytest --no-cov -p no:cacheprovider -n 4 --dist loadfile --durations=15
-          --ignore=tests/test_update_path.py --ignore=tests/test_upgrade_drill.py --ignore=tests/test_windows_installer.py
+          --ignore=tests/test_update_path.py --ignore=tests/test_upgrade_drill.py --ignore=tests/test_upgrade_drill_processes.py --ignore=tests/test_windows_installer.py
+          --ignore=tests/test_windows_installer_shortcuts.py
           --deselect=tests/test_current_pointer.py::test_the_pointer_round_trips_with_relative_paths
           --deselect=tests/test_memory_protection.py::test_a_priority_that_cannot_be_read_is_a_refusal_not_normal
           --deselect=tests/test_single_instance_and_connection_trace.py::test_the_same_installation_written_differently_has_one_mutex
@@ -482,6 +490,9 @@ jobs:
       - run: npm ci
       - name: Validar esquemas, exemplos e modelos Python do canal de tela
         run: npm run check -- --screen-python
+      # Old pages and old PC programs use the new server for minutes or days: no break of the last release tag goes in.
+      - name: Compare the contract with the last release
+        run: node --test scripts/compat.test.mjs && node scripts/compat.mjs
 
   # Generates the OpenAPI file and the C#, Python and TypeScript types again and fails when a versioned file differs. The
   # OpenAPI file comes from a build of the API, hence .NET here and not in `contracts`, which answers sooner.

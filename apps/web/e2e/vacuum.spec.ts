@@ -4,6 +4,7 @@ import { expect, expectNoHorizontalScroll, test } from './fixtures';
 import { expectNoA11yViolations, settle, smallTargets } from './screens/screen-helpers';
 import { installFakeEventSource, mockTvApi } from './tv/tv-mock';
 import { CLEANING, OTHER, ROOM, calls, failWith, installFakeVacuum } from './vacuum-mock';
+import { openModule } from './home/open-module';
 
 // The API is mocked by Playwright routes, which do not see what goes through the service worker.
 test.use({ serviceWorkers: 'block' });
@@ -56,7 +57,7 @@ test('the card of Início draws the robot of the page', async ({ context, page }
   await page.goto('/');
   const card = page.locator('article[data-module="vacuum"] path.line');
   const drawing = (await card.getAttribute('d'))!;
-  await page.getByRole('link', { name: 'Aspirador: Abrir controle' }).click();
+  await openModule(page, 'vacuum');
   const robot = page.locator('app-vacuum-icon path');
   expect(await robot.getAttribute('d')).toContain(drawing);
 });
@@ -64,7 +65,7 @@ test('the card of Início draws the robot of the page', async ({ context, page }
 test('from the card of Início to a robot that cleans', async ({ context, page }) => {
   await installFakeVacuum(context);
   await page.goto('/');
-  await page.getByRole('link', { name: 'Aspirador: Abrir controle' }).click();
+  await openModule(page, 'vacuum');
   await expect(page).toHaveURL(/\/aspirador$/);
   await key(page, 'Procurar Robô').click();
   await expect(page.getByText('Ainda não funciona com este modelo')).toBeVisible();

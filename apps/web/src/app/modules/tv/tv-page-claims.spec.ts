@@ -36,6 +36,8 @@ describe('TvPageClaims', () => {
         canPair: signal(false),
         showToast: signal(false),
         openPairing: () => undefined,
+        offersPc: signal(false),
+        openPcAccess: () => undefined,
       }).claim(),
     );
 
@@ -72,6 +74,8 @@ describe('TvPageClaims', () => {
           canPair: signal(false),
           showToast: signal(false),
           openPairing: () => undefined,
+          offersPc: signal(false),
+          openPcAccess: () => undefined,
         }).claim(),
       );
     });

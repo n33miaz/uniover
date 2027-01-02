@@ -126,12 +126,21 @@ public sealed class PrelogonAccessOptions
     /// </summary>
     public int BusyAfterApprovalSeconds { get; set; } = 900;
 
+    /// <summary>
+    /// How often, in seconds, the API confirms in the database that the sign-in and the permission behind an approved connection still
+    /// hold: the longest the connection outlives an access that ended in another instance. Nothing is read without an approved connection.
+    /// </summary>
+    public int SessionCheckSeconds { get; set; } = 5;
+
+    public TimeSpan SessionCheckInterval => TimeSpan.FromSeconds(SessionCheckSeconds);
+
     internal static bool IsValid(PrelogonAccessOptions o) =>
         o.ProofSeconds is >= 1 and <= Features.UnlockApproval.UnlockProof.MaxSeconds
         && o.AttemptsPerMinutePerPerson >= 1
         && o.AttemptsPerMinutePerPc >= 1
         && o.MessagesPerMinute >= 1
-        && o.BusyAfterApprovalSeconds >= 1;
+        && o.BusyAfterApprovalSeconds >= 1
+        && o.SessionCheckSeconds is >= 1 and <= 60;
 }
 
 /// <summary>Tudo que é ajustável do módulo, em <c>Modules:Devices</c>.</summary>
@@ -170,6 +179,12 @@ public sealed class DevicesModuleOptions
     public int PcFilesIdleMinutes { get; set; } = 15;
 
     public TimeSpan PcFilesIdle => TimeSpan.FromMinutes(PcFilesIdleMinutes);
+
+    /// <summary>
+    /// Lists in <c>features</c> that a PC may take the permission a TV gave to the phone (ADR 0062). On by default; with <c>false</c> no
+    /// agent declares it, so nothing of it is sent to a PC, and a pending removal waits until it is on again. Read when the API starts.
+    /// </summary>
+    public bool TvPhoneAccess { get; set; } = true;
 
     /// <summary>
     /// Quem não tem PC próprio, mas abre o app na mesma rede de um PC conectado de outra conta, fica sabendo dele (só o nome) no

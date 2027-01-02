@@ -14,7 +14,7 @@ import { UnlockTrustCard } from './unlock-trust-card';
   selector: 'app-own-pcs',
   imports: [LoadingSkeleton, OwnPcName, PcShare, PrelogonAccess, UnlockApprove, UnlockTrustCard],
   templateUrl: './own-pcs.html',
-  styleUrl: './devices.page.css',
+  styleUrls: ['./fold.css', './devices.page.css'],
 })
 export class OwnPcs {
   private readonly api = inject(DevicesApi);
@@ -27,6 +27,8 @@ export class OwnPcs {
 
   protected readonly online = inject(ConnectivityService).online;
   protected readonly pcs = signal<readonly OwnPc[] | null>(null);
+  /** A lista já foi lida: o computador que chega agora abre o lugar dele. */
+  protected readonly settled = signal(false);
   protected readonly loadFailed = signal(false);
   /** 403: a API recusou a conta, então não há lista a mostrar. */
   protected readonly denied = signal(false);
@@ -51,6 +53,7 @@ export class OwnPcs {
     try {
       const pcs = await this.api.listOwn();
       if (request !== this.request) return;
+      this.settled.set(this.pcs() !== null);
       this.pcs.set(pcs);
       this.denied.set(false);
     } catch (error) {

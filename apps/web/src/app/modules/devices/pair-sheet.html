@@ -7,8 +7,14 @@
       receber comandos da casa.
     </p>
 
+    <app-pc-owner
+      [busy]="busy() || leaving() || !online()"
+      (switchAccount)="switchAccount.emit(code())"
+    />
+
     <label for="pair-code" i18n="@@devices.pair.code">Código do computador</label>
     <input
+      #codeField
       id="pair-code"
       class="code ui-input"
       type="text"
@@ -151,15 +157,17 @@
       }
     </div>
 
-    <button
-      type="button"
-      class="link ui-tap"
-      [disabled]="!canDeny()"
-      (click)="deny()"
-      i18n="@@devices.pair.deny"
-    >
-      Recusar Código
-    </button>
+    @if (!deadCode()) {
+      <button
+        type="button"
+        class="link ui-tap"
+        [disabled]="!canDeny()"
+        (click)="deny()"
+        i18n="@@devices.pair.deny"
+      >
+        Recusar Código
+      </button>
+    }
 
     <div class="footer sheet-buttons">
       <button
@@ -171,14 +179,25 @@
       >
         Cancelar
       </button>
-      <button
-        type="submit"
-        class="primary ui-btn"
-        [disabled]="!canApprove()"
-        i18n="@@devices.pair.approve"
-      >
-        Aprovar
-      </button>
+      @if (deadCode()) {
+        <button
+          type="button"
+          class="primary ui-btn"
+          (click)="otherCode()"
+          i18n="@@devices.pair.other-code"
+        >
+          Digitar Outro Código
+        </button>
+      } @else {
+        <button
+          type="submit"
+          class="primary ui-btn"
+          [disabled]="!canApprove()"
+          i18n="@@devices.pair.approve"
+        >
+          Aprovar
+        </button>
+      }
     </div>
   </form>
 </dialog>

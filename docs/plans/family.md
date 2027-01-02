@@ -106,7 +106,8 @@ the holder**: a TV that changed owner stops being shared with nothing to clean.
   `HasAsync`, `GET /me` and the limits of use see them, so the app published today opens the module by itself.
 - They serve **only the things received**. For any other thing, the permission of the account decides, as today. Each module checks it
   where it chooses the thing, in one place.
-- Connecting something of one's own, and giving it, needs the permission stored in the account (`HasOwnAsync`, new).
+- Using something of one's own, and giving it, needs the permission stored in the account (`HasOwnAsync`, new). So does connecting it,
+  except a computer, which every active account may connect.
 - A holder gives only modules stored in their own account, so nothing received is given again. Losing the module takes it from the
   family. A holder who is paused goes on giving; one whose account was removed does not, and the family ends.
 - Files, unlocking, names, pairing and removal are never shared. No answer has a password, a token or an account of the holder.
@@ -203,7 +204,10 @@ a PC, a unit and in the list opens the second one with that thing chosen; no she
   that has none (ADR 0043).
 - **Numbers**, all options: 20 people in a family (8 today), 10 families for a person, 5 links waiting, one person for each link, 48
   hours, 200 shares in a family. An ended guest is deleted after 30 days, in the daily cleaning that exists.
-- **New accounts.** A link also serves who has no account. The new one is born with no permission of its own and appears in "Pessoas".
+- **New accounts.** A link also serves who has no account. The new one is born with the permissions to use a PC and a TV of its own
+  (`Households:NewAccountPermissions`: the PC with its screen, the TV with control, power and launch; an empty value = none), which open
+  nothing of anybody else, and appears in "Pessoas". They are not given when a computer is connected: that would give back what the
+  administrator took away. An account that already exists does not change.
   Who is neither the owner nor an administrator of people creates at most 5, and one option turns that off.
 - **The notice before the end** is in the app, on both sides: from the last tenth of the time, never less than 10 minutes nor more
   than one day. There is no push notification today.
@@ -300,3 +304,45 @@ Tests first: `GET /tv/tvs/access`, the list of PCs and the open list of every ac
 nothing; removed after the conversion and back to the previous version, the person stays out.
 Risk: high, real access of real people. Undo: the previous version, with `Modules__Identity__Households__Convert=false` if the new one
 returns; it reads the old rows. The tables are dropped in a later version.
+
+## The use of a member, for the head of the family
+
+Decided in [ADR 0064](../../adr/0064-uso-de-um-membro-para-a-cabeca-da-familia.md). **A is built in the API; B is not.** Two requests, in
+order, outside the seven above. "Head" is the account that holds the family.
+
+**A. The reading.** Medium.
+
+| Route | Who | Answer |
+|---|---|---|
+| `GET /identity/household/members/{userId}/usage` | The head of that family | Time by day and module, devices and last activity, only of the things of the head |
+| `GET /identity/household/members/{userId}/activity?cursor=&limit=` | The head of that family | `AuditPage`, without address and browser; 50 lines, 200 at most |
+| `GET /identity/me/usage` | The account itself | What it has today, and a new list `families` with the numbers each head sees |
+
+Files:
+
+- `UniOver.SharedKernel/Usage/IUsageTimeSource.cs` and `Audit/AuditRecord.cs`: both readings receive the ids of the things; null = all, as
+  today. An empty list gives nothing and makes no query.
+- `Tv/Audit/TvUsageTimeSource.cs`: the filter goes after the channels are joined with their openings and the joined records are translated.
+  `IShareableThings` also returns the id of a joined record, so the ids asked for are translated in the same way.
+- `Devices/Audit/PcUsageTimeSource.cs`: the filter goes on the memory and on the table.
+- `Tv/Audit/TvAuditSource.cs` and `Devices/Audit/DevicesAuditSource.cs`: the filter goes in the query, before the limit, and only for lines
+  where the person acted. A removed TV is no longer of the head, so its lines, the permanent one of the removal included, are left out. So
+  is the note of the daily limit of the trail, which counts the whole account.
+- `Identity/Features/UsageTime/UsageTimeReader.cs`: the part that turns stretches into days is used by both panels. One reader for a family
+  and a member serves the route of the head and `/me/usage`, so the numbers cannot differ.
+- `Identity/Features/Households/`: the routes, and the check of head and member in the database. `IFamilyAccess` does not serve here: it
+  leaves out who is paused.
+- `contracts/http/openapi.json` and the generated `schema.ts`. No migration.
+- `apps/web/src/app/core/telemetry/telemetry-routes.ts`: names the two routes, as `scripts/check-registries.mjs` asks.
+
+Tests first: the head sees a member; a member of two families, each head with only their own things; the TV of the member never appears, also
+with the same name as one of the head; use before joining is left out; a paused member is seen; a former member, a guest whose access ended,
+another member and a people manager without the family get the same 404 as an unknown id; an anonymous call gets 401; the numbers are the ones of
+`/me/usage`; the limits of the page, and no empty page before the last line; no address, no browser, and no field of the limits of the account.
+Risk: medium, it shows what a person does to another. Undo: take out the two routes; nothing is stored.
+
+**B. Limits and extra minutes.** Large, after A. One table in Identity for the limit and one for the extra minutes, by family, member and
+module. The check goes where `IFamilyAccess` answers, and closing warns what is open by `IUserAccessListener` with `ThingsChanged`.
+Tests first: the limit of a family leaves the things of the member and of another family open; the stricter of two limits wins; extra minutes do
+not pass the limit of the account, and end with the day.
+Risk: high, it closes access. Undo: an option that stops reading the limits of the families.

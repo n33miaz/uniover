@@ -7,6 +7,7 @@ import sys
 from importlib import metadata
 from pathlib import Path
 
+from uniover_agent.adapters.installation import installation_base
 from uniover_agent.adapters.log_offload import OffloadHandler
 from uniover_agent.adapters.log_rotation import ResilientRotatingFileHandler
 from uniover_agent.adapters.update_basics import read_version
@@ -92,12 +93,18 @@ _OWN_LOG_NAMES = {"run": None, "tray": "tray.log", "self-update": UPDATE_LOG_NAM
 _OTHER_LOG_NAME = "commands.log"
 
 
+def sibling_log(log_file: str | Path, name: str) -> Path:
+    """The log `name` beside `log_file`, or in the install log folder if it has no file name."""
+    path = Path(log_file)
+    return path.with_name(name) if path.name else installation_base() / "logs" / name
+
+
 def log_file_for(command: str, log_file: str | None) -> str | None:
     """O arquivo de registro do comando, na mesma pasta do registro configurado."""
     name = _OWN_LOG_NAMES.get(command, _OTHER_LOG_NAME)
     if not log_file or name is None:
         return log_file
-    return str(Path(log_file).with_name(name))
+    return str(sibling_log(log_file, name))
 
 
 def configure_logging(level: str, log_file: str | None = None) -> None:

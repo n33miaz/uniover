@@ -11,7 +11,7 @@ import { UnsavedWork } from '../../../core/pwa/unsaved-work';
 import { SessionState } from '../../../core/session/session-state';
 import { PC_FILES_LIMITS, PcFiles, nameForPc, type PcFilesProgress } from './pc-files';
 import { PcFilesApi } from './pc-files-api';
-import { PcFilesDelivery, type SaveOptions } from './pc-files-deliver';
+import { PcFilesDelivery, type Delivered, type SaveOptions } from './pc-files-deliver';
 import { BLOCK, FakeFilesPc, patterned, phoneFile } from './pc-files-test-kit';
 
 const PERSON = {
@@ -44,9 +44,9 @@ function setup(limits: Partial<{ receiveBytes: number; retryMs: readonly number[
   const delivery = {
     maxBytes: Number.POSITIVE_INFINITY,
     refusal: vi.fn<(name: string) => string | null>(() => null),
-    deliver: vi.fn<(file: File, options?: SaveOptions) => Promise<boolean>>(async (file) => {
+    deliver: vi.fn<(file: File, options?: SaveOptions) => Promise<Delivered>>(async (file) => {
       delivered.push(file);
-      return true;
+      return 'kept';
     }),
   };
   TestBed.configureTestingModule({
@@ -438,7 +438,7 @@ describe('PcFiles', () => {
   it('keeps the file that the system only takes from a tap, until the tap', async () => {
     const { pc, files, delivery, ended } = setup();
     pc.folder.set('a', patterned(5));
-    delivery.deliver.mockResolvedValueOnce(false);
+    delivery.deliver.mockResolvedValueOnce('tap');
     files.bring({ name: 'a', size: 5, onPc: true });
     await ended();
     expect(files.ready().map((file) => file.name)).toEqual(['a']);
@@ -550,7 +550,7 @@ describe('PcFiles', () => {
         const { name, percent } = files.progress()!;
         told.push([name, percent]);
       }
-      return true;
+      return 'kept';
     });
     files.bring({ name: 'a.pdf', size: 10, onPc: true });
     await ended();

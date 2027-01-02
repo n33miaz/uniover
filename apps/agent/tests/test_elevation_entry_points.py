@@ -30,6 +30,7 @@ COMMAND: Final = "this agent command opens an administrator request"
 
 PRESENCE: Final = "src/uniover_agent/composition/presence.py"
 DESKTOP: Final = "src/uniover_agent/composition/secure_desktop.py"
+PRELOGON: Final = "src/uniover_agent/composition/secure_desktop_prelogon.py"
 WHOLE_SCRIPT: Final = "script"
 
 # (rule, file, function) -> how many uses. The count makes a new use inside an allowed function show
@@ -45,7 +46,8 @@ ALLOWED: Final[dict[tuple[str, str, str], int]] = {
     (COMMAND, DESKTOP, "install"): 1,
     (COMMAND, DESKTOP, "uninstall"): 1,
     (COMMAND, DESKTOP, "lock"): 1,
-    (COMMAND, "src/uniover_agent/main.py", "main"): 6,
+    (COMMAND, PRELOGON, "switch"): 1,
+    (COMMAND, "src/uniover_agent/main.py", "main"): 7,
     # The tray item of the lock (ADR 0042): runs the command above, only from the person's click.
     (COMMAND, "src/uniover_agent/adapters/tray.py", "_switch_lock"): 1,
 }
@@ -59,14 +61,17 @@ ALLOWED_SCRIPTS: Final = frozenset(
 )
 
 SCRIPT_SUFFIXES: Final = frozenset({".ps1", ".psm1", ".vbs", ".cmd", ".bat"})
-MODULES: Final = frozenset({"presence", "secure_desktop"})
-ENTRIES: Final = frozenset({"install", "uninstall", "lock", "_default_elevator"})
-ACTIONS: Final = frozenset({"install", "uninstall", "lock-on", "lock-off"})
+MODULES: Final = frozenset({"presence", "secure_desktop", "secure_desktop_prelogon"})
+ENTRIES: Final = frozenset({"install", "uninstall", "lock", "switch", "_default_elevator"})
+ACTIONS: Final = frozenset(
+    {"install", "uninstall", "lock-on", "lock-off", "prelogon-on", "prelogon-off"}
+)
 COMMAND_NAMES: Final = frozenset({"presence", "secure-desktop"})
 
 _VERB = re.compile(r"\brunas\b", re.IGNORECASE)
 _COMMAND_LINE = re.compile(
-    r"\b(?:presence|secure-desktop)['\",\s]+(?:install|uninstall|lock-on|lock-off)\b", re.IGNORECASE
+    r"\b(?:presence|secure-desktop)['\",\s]+(?:install|uninstall|(?:lock|prelogon)-(?:on|off))\b",
+    re.IGNORECASE,
 )
 # Strings come first, so a `#` inside one is not taken for a comment.
 _POWERSHELL = re.compile(
@@ -326,6 +331,14 @@ _FROM_COMPOSITION = "from uniover_agent.composition import"
         (ADAPTER, "from uniover_agent.composition.presence import install\n", 1, COMMAND),
         (ADAPTER, "popen_hidden([python, 'secure-desktop', 'install'])\n", 1, COMMAND),
         (ADAPTER, "run([python, 'secure-desktop', f'lock-{state}'])\n", 1, COMMAND),
+        (ADAPTER, "run([python, 'secure-desktop', 'prelogon-on'])\n", 1, COMMAND),
+        (
+            ADAPTER,
+            f"{_FROM_COMPOSITION} secure_desktop_prelogon as p\np.switch('on')\n",
+            2,
+            COMMAND,
+        ),
+        ("tools/launcher.ps1", "& $uv run uniover-agent secure-desktop prelogon-on\n", 1, COMMAND),
         (DESKTOP, "async def lock_watch():\n    await lock('on')\n", 2, COMMAND),
         ("src/uniover_agent/main.py", "def main():\n    x = 'runas'\n", 2, VERB),
         ("tools/run-agent.ps1", "# start\nStart-Process x -Verb RunAs\n", 2, VERB),

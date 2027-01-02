@@ -138,7 +138,9 @@ export class TodayStore {
   });
 
   /** Dia (ano-mês-dia local) da última leitura: ao virar, a escolha manual do dia anterior é esquecida. */
-  private lastDay = '';
+  private readonly lastDay = signal('');
+  /** O dia da última leitura da ficha; vazio antes da primeira. */
+  readonly planDay = this.lastDay.asReadonly();
 
   /**
    * O aparelho ainda espera o que Hoje lê para decidir (`FIRST_PULL_NEEDS.today`), não a passada inteira:
@@ -294,9 +296,9 @@ export class TodayStore {
     const now = this.runtime.now();
     const previous = await findPreviousWorkout(this.sessions, sessions, now);
     const day = new Date(now).toDateString();
-    if (day !== this.lastDay) {
+    if (day !== this.lastDay()) {
       // Virou o dia (o app instalado volta do segundo plano na terça): a ficha do dia vale de novo.
-      this.lastDay = day;
+      this.lastDay.set(day);
       this.chosenRoutineId.set(null);
     }
     this.programId.set(programId);
@@ -364,8 +366,9 @@ export class TodayStore {
   }
 
   /** Abre o treino de uma rotina (ou o treino livre, sem rotina). */
-  async start(routineId: string | null): Promise<StartOutcome> {
-    if (this.lastDay !== '' && this.lastDay !== this.dayKey()) {
+  async start(routineId: string | null, shownDay = this.lastDay()): Promise<StartOutcome> {
+    // `shownDay` é o dia do cartão tocado: a leitura do dia novo pode acabar antes de a tela ser redesenhada.
+    if (shownDay !== '' && shownDay !== this.dayKey()) {
       await this.loadHome();
       return 'day-changed';
     }

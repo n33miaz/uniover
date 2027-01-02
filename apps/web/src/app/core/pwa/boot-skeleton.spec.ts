@@ -549,6 +549,24 @@ describe('boot skeleton', () => {
     expect(detail.querySelector('.bs-route-content .bs-route-list')).not.toBeNull();
   });
 
+  it('draws the settings list in its order: the theme, the search and the groups of every account', () => {
+    const doc = new DOMParser().parseFromString(INDEX, 'text/html');
+    const body = doc.querySelector('.bs-settings > .bs-body')!;
+    expect(body.children[0].querySelectorAll('.bs-theme-choice')).toHaveLength(3);
+    expect(body.children[1].classList).toContain('bs-input');
+    expect(
+      Array.from(body.querySelectorAll('.bs-section'), (section) => [
+        section.querySelectorAll('.bs-section-label').length,
+        section.querySelectorAll('.bs-setting').length,
+      ]),
+    ).toEqual([
+      [1, 2],
+      [0, 1],
+      [1, 2],
+      [1, 2],
+    ]);
+  });
+
   it('uses the real list, sheet and form structures for the destinations that do not have tabs or card grids', () => {
     // O formatador quebra as listas de seletores em várias linhas: compara sem depender das quebras.
     const css = BOOT_CSS.replace(/\s+/g, ' ');
@@ -566,7 +584,8 @@ describe('boot skeleton', () => {
     expect(targets('settings-about', '.bs-route-about')).toBe(true);
     expect(targets('training-assessments', '.bs-route-assess')).toBe(true);
     expect(targets('training-routines', '.bs-route-routines')).toBe(true);
-    expect(targets('settings-security', '.bs-route-hero')).toBe(true);
+    // Segurança começa pela lista dos aparelhos com acesso, uma linha por cartão.
+    expect(targets('settings-security', '.bs-route-head .bs-line')).toBe(true);
     expect(targets('settings-siri', '.bs-route-panel > :not(.bs-cta)')).toBe(true);
     expect(targets('settings-credits', '.bs-route-sheet')).toBe(true);
     expect(targets('settings-credits', '.bs-route-scrim')).toBe(true);

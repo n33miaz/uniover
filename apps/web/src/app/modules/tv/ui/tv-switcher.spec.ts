@@ -82,6 +82,27 @@ describe('TvSwitcher', () => {
     expect(root.querySelector('[aria-current]')?.textContent).not.toContain('PC');
   });
 
+  it('shows one entry for the two records of a TV, by the PC and with the name of the phone', () => {
+    mount();
+    const lost = { appOnly: true, agentSlug: null, online: false, isOwner: true };
+    const phone = makeTv('celular', { ...lost, name: 'Sala', sameAs: 'pc' });
+    const list = [CASA, phone, makeTv('pc', { name: 'Samsung' })];
+    TestBed.inject(TvSelection).setTvs(list);
+    store.tvs.set(list);
+    fixture.detectChanges();
+    expect(titles()).toEqual(['Casa', 'Sala']);
+    expect(root.querySelector('.hid-toggle')).toBeNull();
+    rows()[1].click();
+    expect(picked).toEqual(['pc']);
+
+    TestBed.inject(TvSelection).select('pc');
+    store.selectTv('pc');
+    fixture.detectChanges();
+    expect(titles()).toEqual(['Casa', 'Sala']);
+    // A nickname typed here would be of the record whose name does not show.
+    expect(about(1)).not.toContain('Apelido desta TV');
+  });
+
   it('a TV without a PC that this phone may pair says so, and one tap opens it', async () => {
     const plugin = createFakeTvPlugin();
     plugin.install();
@@ -763,7 +784,7 @@ describe('TvSwitcher', () => {
       mount();
       const prefs = TestBed.inject(TvPrefs);
       vi.spyOn(prefs, 'nameOf').mockImplementation((tv) =>
-        tv.id === 'amigo' ? 'Quarto novo' : '',
+        tv?.id === 'amigo' ? 'Quarto novo' : '',
       );
       // A renewed list redraws the rows.
       store.tvs.set([CASA, AMIGO, OFFLINE]);

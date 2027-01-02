@@ -1,10 +1,13 @@
-import { Page } from '@playwright/test';
+import { BrowserContext, Page } from '@playwright/test';
 import { dropConnection, failWith } from '../auth/entry-helpers';
 import { GUEST, IdentityMock, MockGuest, mockIdentityApi } from '../auth/identity-mock';
+import { mockClimateApi } from '../climate-mock';
 import { mockFamilyApi } from '../family/family-mock';
 import { expect, expectNoHorizontalScroll, screenshot, test } from '../fixtures';
+import { bringModule } from '../home/open-module';
 import { expectNoA11yViolations, settle, smallTargets } from '../screens/screen-helpers';
 import { installFakeEventSource, mockTvApi } from '../tv/tv-mock';
+import { installFakeVacuum } from '../vacuum-mock';
 
 // A API é simulada pelas rotas do Playwright, que não enxergam o que passa pelo service worker.
 test.use({ serviceWorkers: 'block' });
@@ -266,6 +269,119 @@ test.describe('Pessoas: mudar o que alguém pode fazer', () => {
     await expect(page.locator('.person', { hasText: 'Raphael' }).locator('.abilities')).toHaveText(
       'Usar o Treino · Controlar o PC · Trocar arquivos com o PC',
     );
+  });
+
+  /** O aparelho da pessoa, com a sessão dela já aberta e a mesma conta que o administrador edita. */
+  const deviceOf = async (context: BrowserContext, name: string) => {
+    const identity = await mockIdentityApi(context);
+    identity.guests.push(mock.guests.find((guest) => guest.displayName === name)!);
+    identity.role = 'guest';
+    identity.loggedIn = true;
+    await mockTvApi(context, identity);
+    const climate = await mockClimateApi(context);
+    climate.connection = 'none';
+    const page = await context.newPage();
+    await installFakeEventSource(page);
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    const card = (id: string) => page.locator(`article[data-module="${id}"]`);
+    const signIns = () =>
+      identity.requests.filter(({ method, path }) => method === 'POST' && path === '/auth/login');
+    return { page, climate, card, signIns };
+  };
+
+  test('ligar o Ar faz o cartão aparecer para a pessoa ao recarregar, sem entrar de novo', async ({
+    page,
+    browser,
+  }) => {
+    seed();
+    const context = await browser.newContext({ serviceWorkers: 'block' });
+    const guest = await deviceOf(context, 'Raphael');
+    // Sem o interruptor não há cartão nem rota, e o app nem pergunta pelo Ar.
+    await guest.page.goto('/ar');
+    await expect(guest.page).toHaveURL(/\/$/);
+    await expect(guest.card('training')).toBeVisible();
+    await expect(guest.card('climate')).toHaveCount(0);
+    expect(guest.climate.requests).toEqual([]);
+
+    await open(page);
+    const sheet = await openSheet(page, 'Raphael');
+    await expect(sheet.getByRole('switch', { name: 'Usar o Aspirador' })).not.toBeChecked();
+    await sheet.getByRole('switch', { name: 'Usar o Ar' }).check();
+    await sheet.getByRole('button', { name: 'Salvar' }).click();
+    await expect(sheet).toHaveCount(0);
+    expect(permissionPuts()[0].body).toEqual({
+      permissions: ['module:training', 'module:climate'],
+    });
+    await expect(page.locator('.person', { hasText: 'Raphael' }).locator('.abilities')).toHaveText(
+      'Usar o Treino · Usar o Ar',
+    );
+
+    await guest.page.reload();
+    await expect(guest.card('climate')).toBeVisible();
+    // Only the card in front can be opened: its icon in the bar brings it there.
+    await bringModule(guest.page, 'climate');
+    await guest.page.getByRole('link', { name: 'Abrir Ar', exact: true }).click();
+    await expect(guest.page).toHaveURL(/\/ar$/);
+    expect(guest.signIns()).toEqual([]);
+    await context.close();
+  });
+
+  test('ligar o Aspirador mostra o cartão no app do Android, e só nele', async ({
+    page,
+    browser,
+  }) => {
+    seed();
+    const phone = await browser.newContext({ serviceWorkers: 'block' });
+    await installFakeVacuum(phone);
+    const site = await browser.newContext({ serviceWorkers: 'block' });
+    const inApp = await deviceOf(phone, 'Raphael');
+    const inBrowser = await deviceOf(site, 'Raphael');
+    await inApp.page.goto('/aspirador');
+    await expect(inApp.page).toHaveURL(/\/$/);
+    await expect(inApp.card('training')).toBeVisible();
+    await expect(inApp.card('vacuum')).toHaveCount(0);
+
+    await open(page);
+    const sheet = await openSheet(page, 'Raphael');
+    await sheet.getByRole('switch', { name: 'Usar o Aspirador' }).check();
+    await sheet.getByRole('button', { name: 'Salvar' }).click();
+    await expect(sheet).toHaveCount(0);
+
+    await inApp.page.reload();
+    await expect(inApp.card('vacuum')).toBeVisible();
+    await inBrowser.page.goto('/');
+    await expect(inBrowser.card('training')).toBeVisible();
+    await expect(inBrowser.card('vacuum')).toHaveCount(0);
+    expect(inApp.signIns()).toEqual([]);
+    await phone.close();
+    await site.close();
+  });
+
+  test('o Ar e o Aspirador vêm logo depois da TV, legíveis no claro e no escuro', async ({
+    page,
+  }, info) => {
+    seed();
+    await open(page);
+    const sheet = await openSheet(page, 'Bruno');
+    await expect(sheet.locator('legend')).toHaveText([
+      'Modelos Prontos',
+      'TV',
+      'Ar',
+      'Aspirador',
+      'Treino',
+      'Compras',
+      'PC',
+    ]);
+    await sheet.getByRole('switch', { name: 'Usar o Ar' }).check();
+    for (const scheme of ['light', 'dark'] as const) {
+      await page.emulateMedia({ colorScheme: scheme, reducedMotion: 'reduce' });
+      await sheet.getByRole('switch', { name: 'Usar o Aspirador' }).scrollIntoViewIfNeeded();
+      await settle(page);
+      await expectNoHorizontalScroll(page);
+      expect(await smallTargets(page)).toEqual([]);
+      await expectNoA11yViolations(page);
+      await screenshot(page, `test-results/people-sheet-${scheme}-${info.project.name}.png`);
+    }
   });
 
   test('pessoa sem nenhum módulo não pode ser salva, e a folha diz por quê', async ({ page }) => {

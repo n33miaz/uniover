@@ -4,7 +4,9 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 using UniOver.BuildingBlocks.Web;
+using UniOver.Modules.Identity.Audit;
 using UniOver.Modules.Identity.Domain;
+using UniOver.Modules.Identity.Features.UsageTime;
 using UniOver.Modules.Identity.Persistence;
 using UniOver.Modules.Identity.Security;
 
@@ -128,6 +130,14 @@ internal static class HouseholdEndpoints
                         id, userId, request ?? new HouseholdMemberRequest(), Confirmed(http), ClientInfo.From(http), ct),
                     ct))
             .ForAccounts().Changes();
+
+        // Only reading, and only for the head: for anybody else the person is unknown.
+        group.MapGet("/members/{userId:guid}/usage", MemberUsageEndpoints.UsageAsync)
+            .ForAccounts().Produces<FamilyTime>().ProducesProblem(StatusCodes.Status404NotFound);
+
+        group.MapGet("/members/{userId:guid}/activity", MemberUsageEndpoints.ActivityAsync)
+            .ForAccounts().Produces<AuditPage>()
+            .ProducesProblem(StatusCodes.Status400BadRequest).ProducesProblem(StatusCodes.Status404NotFound);
 
         // One touch, with no confirmation while the person is still in.
         group.MapPost("/members/{userId:guid}/extend", (

@@ -17,7 +17,13 @@ import { TvPresence } from './tv-presence';
 import type { TvCleanupReport } from './tv-api';
 import { TV_CONFIG } from './tv-config';
 import { TvAdbPermission } from './tv-adb-permission';
-import { TEXT_UNCONFIRMED_CODE, TvFailure, describeFailure, isExpiredInput } from './tv-errors';
+import {
+  TEXT_UNCONFIRMED_CODE,
+  TvFailure,
+  agentOutdatedMessage,
+  describeFailure,
+  isExpiredInput,
+} from './tv-errors';
 import { TvJoined } from './tv-joined';
 import { ReadWatch } from './tv-read-watch';
 import { controllableTv } from './tv-hidden';
@@ -26,8 +32,12 @@ import {
   powerOnAdvice,
   powerOnFailureCode,
   powerOnUncertainText,
+  powerSilentText,
   poweredOnText,
 } from './tv-power';
+import { TvPowerDoubt } from './tv-power-doubt';
+import { TvPowerExpectation } from './tv-power-expect';
+import { wantsTurnOn } from './tv-status';
 import type { PhoneTurnOn } from './transport/phone-tvs';
 import { TvSelection } from './tv-selection';
 import { TvStoreFailures } from './tv-store-failures';
@@ -70,7 +80,7 @@ export {
   tvStateCacheKey,
 } from './tv-state-cache';
 export { QUIET_SHORTCUTS_REFRESH_MS } from './tv-store-shortcuts';
-export { type TvStatus, appOnlyText, tvOffText } from './tv-store-status';
+export { type TvStatus, appOnlyText, awayText, tvOffText } from './tv-store-status';
 export { type TvNotice, unsupportedKeyMessage } from './tv-store-notices';
 export {
   TV_TEXT_MAX,
@@ -84,8 +94,8 @@ export {
  * Estado da tela da TV (signals). Um só para as três abas; a tela chama `start` ao nascer (abre o fluxo SSE, busca o
  * estado e os atalhos e, enquanto a página está visível, "aquece" a sessão com a TV a cada poucos minutos) e `stop`
  * ao ser destruída. Nenhum botão do controle altera o estado de forma otimista: quem muda o estado é o que o servidor
- * informa. A única exceção é a ordem dos atalhos (`reorder`): ela só mexe numa lista da tela, não na TV, e volta ao que
- * era se o servidor recusar.
+ * informa, e o que um toque de energia espera fica à parte (`expectedPower`). A única exceção é a ordem dos atalhos
+ * (`reorder`): ela só mexe numa lista da tela, não na TV, e volta ao que era se o servidor recusar.
  *
  * Só faz o que a conta pode (`TvAccess`): sem `module:tv` não abre o fluxo nem busca nada, sem `tv:control` não aquece a
  * sessão e cada comando confere a própria permissão antes de ir ao servidor. Assim nenhuma chamada que a API recusaria
@@ -229,6 +239,9 @@ export class TvStore {
     presence: () => this.presence(true),
     sent: () => this._sent.update((count) => count + 1),
     notify: (message) => this.notices.show('info', message),
+    reachable: () => this.appsReachable(),
+    pcTellsApps: () => this.pcTellsApps(),
+    relist: () => this.relist(),
   });
   /** Status, whether a command can leave and why it cannot. */
   private readonly screen = new TvStoreStatus({
@@ -244,6 +257,26 @@ export class TvStore {
     seenAtText: () => this.seenAtText(),
     phone: this.phone,
   });
+  /** What a power tap asked for and the TV did not show yet. */
+  private readonly power = new TvPowerExpectation({
+    currentAccount: this.currentAccount,
+    status: () => this.status(),
+    state: () => this.state(),
+    phoneTurningOn: () => this.phone.turningOn(),
+    reread: () => void this.rereadState(),
+    unanswered: () => this.notices.show('error', powerSilentText()),
+  });
+  /** "Turning on" or "turning off", expected and not confirmed: `state` and `status` stay the true ones. */
+  readonly expectedPower = this.power.current;
+  /** A request to turn the TV on that nothing confirmed yet, although the TV answers. */
+  private readonly doubt = new TvPowerDoubt({
+    currentAccount: this.currentAccount,
+    status: () => this.status(),
+    state: () => this.state(),
+    link: () => this.linkState(),
+  });
+  /** The TV answers, but it did not say that the person's "turn on" worked: no screen may show it as on. */
+  readonly unconfirmed = this.doubt.current;
   readonly state = computed(() => (this.currentAccount() ? this.phone.state(this._state()) : null));
   readonly shortcuts = this.shortcutList.list;
   readonly watchdog = this.repair.entry;
@@ -353,6 +386,12 @@ export class TvStore {
       this.pcTurnsOn(),
   );
   readonly disabledReason = this.screen.disabledReason;
+  /** The TV in use is off, in standby, silent or did not confirm that it turned on. */
+  private readonly seemsOff = computed(
+    () => this.unconfirmed() || wantsTurnOn(this.status(), this.linkState(), this.state()?.power),
+  );
+  /** It seems off, and a request to turn it on has a way out. */
+  readonly turnsOn = computed(() => this.seemsOff() && this.canTurnOn());
 
   /** "controle religado às HH:MM" quando o vigia consertou o serviço; `null` sem evento recente. */
   readonly watchdogNote = this.repair.note;
@@ -384,6 +423,8 @@ export class TvStore {
   /** Se já se tinha o controle quando o aquecimento rodou pela última vez: ganhar o controle depois aquece na hora. */
   private hadControl = false;
   private streamSub: Subscription | null = null;
+  /** The TV in use had no PC when the page connected, so there is no stream of it. */
+  private withoutStream = false;
   /** O pedido de ligar a TV em uso que ainda está aberto: outro toque e as chamadas da tela esperam por ele, sem pedir de novo. */
   private turningOn: Promise<void> | null = null;
   /** The TVs whose setting to be turned on by the network was already shown since the app opened. */
@@ -399,7 +440,9 @@ export class TvStore {
 
   /** Esconder a aba para o despertar; voltar é com a carência (abaixo), que junta os avisos da volta numa leitura só. */
   private readonly onVisibility = () => {
-    if (!this.visible()) this.disarmWake();
+    if (this.visible()) return;
+    this.disarmWake();
+    this.shortcutList.rest();
   };
   /**
    * A volta ao app (aba de novo à vista ou página restaurada do cache, o caso do Safari do iPhone, que nem sempre dispara
@@ -458,7 +501,10 @@ export class TvStore {
     });
     // Sem conexão o elo conhecido deixa de descrever o agora, e a volta dela, sozinha, não o confirma de novo.
     effect(() => {
-      if (this.link() !== 'offline') return;
+      if (this.link() !== 'offline') {
+        untracked(() => this.shortcutList.restart());
+        return;
+      }
       untracked(() => {
         this.linkVoidedAt = this.ticket();
         this._state.update((state) => (state?.link ? { ...state, link: null } : state));
@@ -491,6 +537,7 @@ export class TvStore {
     this.started = false;
     this.direct.stop();
     this.disconnect();
+    this.power.end();
     this.doc.removeEventListener('visibilitychange', this.onVisibility);
     this.doc.defaultView?.removeEventListener('online', this.onOnline);
     this.offResume?.();
@@ -523,7 +570,7 @@ export class TvStore {
       return;
     }
     if (this.listFirst()) {
-      void this.openAfterList();
+      this.shortcutList.follow(this.openAfterList());
       return;
     }
     this.open();
@@ -538,6 +585,7 @@ export class TvStore {
   private async openAfterList(): Promise<void> {
     this.listing = true;
     this.stateWatch.begin();
+    this.shortcutList.expect();
     const epoch = this.epoch;
     try {
       const known = await this.phone.knownTvs(this.link() === 'offline');
@@ -553,6 +601,7 @@ export class TvStore {
     this.listFirst.set(false);
     // O estado tem o prazo inteiro dele: o de antes era da lista.
     this.stateWatch.extend();
+    this.shortcutList.extendWait();
     this.resolvedId = this.selection.tvId();
     this.open();
   }
@@ -590,7 +639,8 @@ export class TvStore {
   private openStream(): void {
     this.streamSub?.unsubscribe();
     // O servidor não tem fluxo para uma TV que só este celular conhece: quem conta o estado dela é o app.
-    if (this.phone.only()) return;
+    this.withoutStream = this.phone.only();
+    if (this.withoutStream) return;
     this.streamSub = this.stream
       .open(tvEventsPath(this.selection.tvId()), STREAM_EVENTS)
       .subscribe((event) => {
@@ -645,33 +695,21 @@ export class TvStore {
   async refresh(): Promise<void> {
     const epoch = this.begin();
     if (this.listFirst() && this.stateWatch.timedOut()) {
-      // A lista da conta nova não veio no prazo: é ela que falta, mesmo com o pedido anterior ainda mudo.
-      this.listing = false;
-      this.connect();
+      this.relist();
       return;
     }
-    if (
-      this.link() === 'offline' ||
-      !this.access.view() ||
-      this.account === null ||
-      this.listFirst()
-    ) {
-      return;
-    }
+    if (!this.access.view() || this.account === null || this.listFirst()) return;
+    // Sem rede a lista também tem prazo: a tela diz que ela não veio, e a volta da rede a busca.
+    this.shortcutList.expect();
+    if (this.link() === 'offline') return;
     // Só a PRIMEIRA leitura de cada coisa tem esqueleto e teto de espera: com dado já conhecido não há o que esconder, e a
     // leitura seguinte só o renova.
     if (this._state() === null) this.stateWatch.begin();
-    this.shortcutList.expect();
     // Cada resposta é aplicada assim que chega, protegida pela `epoch` (se a TV ou a conta mudou no meio, ela é
     // descartada): uma lista de TVs ou um relatório de limpeza lentos não seguram o estado nem os atalhos que já voltaram.
     // Se a lista de TVs mostrar que a TV pedida não é a certa, a troca esquece o que já tinha chegado e busca o da certa.
     const stateDone = this.readState(epoch);
-    const shortcutsDone = this.api.shortcuts().then(
-      (value) => {
-        if (this.live(epoch)) this.shortcutList.receive(value);
-      },
-      () => undefined,
-    );
+    const shortcutsDone = this.shortcutList.load();
     const tvsDone = this.fetchTvs().then((tvs) => {
       if (!this.live(epoch) || !tvs) return;
       this.selection.setTvs(tvs);
@@ -690,6 +728,36 @@ export class TvStore {
     // O agendamento de desligar mora no botão de energia do cabeçalho (o indicador de agendado): lê-se com o resto.
     const scheduleDone = this.refreshPowerSchedule();
     await Promise.all([stateDone, shortcutsDone, tvsDone, cleanupDone, scheduleDone]);
+  }
+
+  /** A lista da conta nova não veio: é ela que falta. Passado o prazo, pede-se outra mesmo com o pedido anterior ainda mudo. */
+  private relist(): void {
+    if (this.stateWatch.timedOut()) this.listing = false;
+    this.connect();
+  }
+
+  /** Há uma tela à vista e uma TV de quem ler os apps. Uma TV só do celular conta os dela quando o aceita. */
+  private appsReachable(): boolean {
+    return (
+      this.started &&
+      this.visible() &&
+      this.access.view() &&
+      this.account !== null &&
+      this.link() !== 'offline' &&
+      this.tvs()?.length !== 0 &&
+      !this.phone.only()
+    );
+  }
+
+  /** O PC está no ar com a TV ao alcance e sem permissão pendente: pedir os apps a ele não mostra nada na TV. */
+  private pcTellsApps(): boolean {
+    const state = this._state();
+    return (
+      state?.agentOnline === true &&
+      (state.connection === 'hot' || state.connection === 'hibernating') &&
+      state.adbPermission !== 'missing' &&
+      state.adbPermission !== 'pending'
+    );
   }
 
   private readState(epoch: number): Promise<void> {
@@ -750,6 +818,10 @@ export class TvStore {
     }
     if (this.turningOn) return this.turningOn;
     if (!power) return this.reach(epoch, false);
+    if (this.power.waiting) return;
+    if (this.turnsOn()) this.power.begin('on');
+    // The app and the agent read the power before they press the button, so asking again is no blind toggle.
+    if (this.seemsOff()) this.doubt.begin();
     const request = this.reach(epoch, true).finally(() => {
       if (this.turningOn === request) this.turningOn = null;
     });
@@ -760,6 +832,10 @@ export class TvStore {
   private async reach(epoch: number, power: boolean): Promise<void> {
     if (power && this.wakingWatch.timedOut()) this.wakingWatch.begin();
     let byPhone: PhoneTurnOn | null = null;
+    const tell = () => {
+      if (power) this.power.end('on');
+      this.tellTurnOn(byPhone);
+    };
     if (this.phone.present) {
       const { handled, turnOn } = await this.phone.open(power, () => this.live(epoch));
       // Um pedido de ligar que começou no meio desta espera já cuida da TV.
@@ -767,12 +843,12 @@ export class TvStore {
       byPhone = turnOn;
       const code = byPhone && powerOnFailureCode(byPhone);
       if (code) this.telemetry.record({ kind: 'command-failure', module: 'tv', code });
-      if (handled) return this.tellTurnOn(byPhone);
+      if (handled) return tell();
     }
-    if (this.link() !== 'ok' || this.phone.only()) return this.tellTurnOn(byPhone);
+    if (this.link() !== 'ok' || this.phone.only()) return tell();
     // Com o agente fora do ar não há o que aquecer (e cada pedido recusado ocuparia a trilha de comandos): a volta
     // dele chega pelo fluxo, e a leitura periódica do estado cobre o fluxo caído.
-    if (this._state()?.agentOnline === false) return this.tellTurnOn(byPhone);
+    if (this._state()?.agentOnline === false) return tell();
     if (power) return this.turnOn(epoch, byPhone);
     const asked = this.ticket();
     try {
@@ -786,7 +862,10 @@ export class TvStore {
   /** How the request the phone carried ended, for the person who made it. */
   private tellTurnOn(byPhone: PhoneTurnOn | null): void {
     if (!byPhone) return;
-    if (byPhone.result === 'on') this.notices.show('info', poweredOnText());
+    if (byPhone.result === 'on') {
+      this.doubt.end();
+      this.notices.show('info', poweredOnText());
+    }
     const tvId = this.selection.tvId() ?? '';
     const advice = powerOnAdvice(byPhone, this.settingShown.has(tvId));
     if (!advice) return;
@@ -799,15 +878,26 @@ export class TvStore {
     // Ligar espera a TV confirmar, como desligar: o aviso de demora vem com o prazo longo.
     const done = this.slow.begin('tv', 'long');
     const asked = this.ticket();
+    // The phone may have used up the time of the tap: the computer gets its own.
+    if (this.turnsOn()) this.power.begin('on');
     try {
       const outcome = await this.api.powerOn();
       if (!this.live(epoch)) return;
       this._notConfigured.set(false);
-      if (outcome === 'on' || outcome === 'already_on') void this.readState(epoch);
-      else if (outcome === 'uncertain') this.notices.show('error', powerOnUncertainText());
-      else if (outcome === 'waking') this.showWaking(asked);
+      if (outcome === 'on' || outcome === 'already_on') {
+        this.power.confirm('on');
+        this.doubt.end();
+        void this.readState(epoch);
+      } else if (outcome !== 'waking') this.power.end('on');
+      if (outcome === 'uncertain') this.notices.show('error', powerOnUncertainText());
+      // No result: the PC is older than the request. With the TV on the phone, what the person reads is about the TV.
+      if (outcome === null) {
+        if (byPhone && this.phone.paired()) this.tellTurnOn(byPhone);
+        else this.notices.show('error', agentOutdatedMessage());
+      }
     } catch (error) {
       if (!this.live(epoch)) return;
+      this.power.end('on');
       if (byPhone && this.phone.paired()) {
         // The phone controls this TV: what the person reads is about the TV, not about the PC that could not help.
         this.absorb(describeFailure(error), asked);
@@ -818,16 +908,6 @@ export class TvStore {
     } finally {
       done();
     }
-  }
-
-  /** O sinal de ligar saiu: a tela mostra a TV ligando, salvo se um estado mais novo que o pedido `asked` já chegou. */
-  private showWaking(asked: number): void {
-    const state = this._state();
-    if (!state || asked <= this.stateStamp) return;
-    this.applyState(
-      { ...state, connection: 'waking', power: 'unknown', link: null },
-      this.ticket(),
-    );
   }
 
   /**
@@ -868,9 +948,13 @@ export class TvStore {
     this._sent.update((count) => count + 1);
     const done = this.slow.begin('tv');
     const asked = this.ticket();
+    const inDoubt = this.doubt.request;
     try {
       await this.api.sendKey(key);
-      if (this.live(epoch) && this.notices.current()?.kind === 'error') this.clearNotice();
+      if (this.live(epoch)) {
+        this.doubt.end(inDoubt);
+        if (this.notices.current()?.kind === 'error') this.clearNotice();
+      }
       return true;
     } catch (error) {
       if (this.live(epoch)) {
@@ -950,6 +1034,9 @@ export class TvStore {
         help: this.byPhone() ? 'unknown' : 'pc-off',
       };
     }
+    if (this.power.waiting) return null;
+    this.power.begin('off');
+    this.doubt.end();
     const safe = this.safePowerOff();
     this._sent.update((count) => count + 1);
     // Desligar espera o agente confirmar: o aviso vem com o prazo longo, mas vem.
@@ -957,12 +1044,20 @@ export class TvStore {
     const asked = this.ticket();
     try {
       const outcome = await this.api.powerOff(safe);
-      if (this.live(epoch)) this.notices.show('info', powerOffNotice(outcome));
+      if (!this.live(epoch)) return null;
+      this.notices.show('info', powerOffNotice(outcome));
+      if (outcome !== 'sent') {
+        this.power.confirm('off');
+        void this.rereadState();
+      }
       return null;
     } catch (error) {
       const failure = describeFailure(error, safe ? 'power-off' : undefined);
       this.telemetry.record({ kind: 'command-failure', module: 'tv', code: failure.kind });
-      if (this.live(epoch)) this.absorb(failure, asked);
+      if (this.live(epoch)) {
+        this.power.end('off');
+        this.absorb(failure, asked);
+      }
       return failure;
     } finally {
       done();
@@ -1108,6 +1203,11 @@ export class TvStore {
     return this.shortcutList.reorder(ids);
   }
 
+  /** The short notice, for something that ended after its own sheet closed. */
+  tell(kind: 'error' | 'info', text: string): void {
+    this.notices.show(kind, text);
+  }
+
   clearNotice(): void {
     this.notices.clear();
   }
@@ -1178,7 +1278,10 @@ export class TvStore {
     if (state.agentOnline) this._agentUnavailable.set(false);
     // O agente voltou: o que a TV oferece (as capacidades) só chega depois do `hello` dele, então a lista se renova.
     const previous = this._state();
-    if (previous && !previous.agentOnline && state.agentOnline) void this.refreshTvs();
+    if (previous && !previous.agentOnline && state.agentOnline) {
+      void this.refreshTvs();
+      this.shortcutList.restart();
+    }
     // O resto de uma resposta pedida antes da queda ainda serve; o elo dela, não.
     this._state.set(stamp < this.linkVoidedAt && state.link ? { ...state, link: null } : state);
     this._seenAt.set(Date.now());
@@ -1255,9 +1358,15 @@ export class TvStore {
       this.resolvedId = target;
       if (this.connected) this.openStream();
       if (this.connected && this.phone.any) void this.wake(false);
+      // The first TV of the account may have just been added, with nothing read for it yet.
+      this.shortcutList.restart();
       return;
     }
-    if (target === this.resolvedId) return;
+    if (target === this.resolvedId) {
+      // A PC took the TV: now the server has a state of it to tell.
+      if (this.withoutStream && !this.phone.only()) this.switchTo(target);
+      return;
+    }
     if (this.phone.entered(this.resolvedId, target)) {
       this.resolvedId = target;
       this.persistence.persist();
@@ -1294,6 +1403,8 @@ export class TvStore {
     this.schedule.forget();
     this._inFlightKeys.set(0);
     this.turningOn = null;
+    this.power.end();
+    this.doubt.end();
     this.clearNotice();
     // Uma falha da TV ou da conta anterior não fica aberta por cima da nova, nem repete o pedido nela.
     this.help.close();

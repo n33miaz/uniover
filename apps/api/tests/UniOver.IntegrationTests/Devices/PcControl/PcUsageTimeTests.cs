@@ -43,7 +43,7 @@ public sealed class PcUsageTimeTests(PostgresFixture postgres)
         await using var scope = app.App.Services.CreateAsyncScope();
         var now = app.App.Time.GetUtcNow();
         return await scope.ServiceProvider.GetServices<IUsageTimeSource>().Single(s => s.ModulePermission == AccessPermissions.PcModule)
-            .ReadAsync(person, now.AddDays(-1), now.AddTicks(1), Ct);
+            .ReadAsync(person, now.AddDays(-1), now.AddTicks(1), things: null, Ct);
     }
 
     private static async Task<JsonElement> PcTimeAsync(TransportApp app, string bearer)

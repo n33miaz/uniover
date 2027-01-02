@@ -1,7 +1,7 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { TV_JOINED_PROBLEM } from '../../../core/api/tv-join';
-import { isUnanswered, problemOf } from '../../../core/auth/api-problem';
-import type { FailureHelpKind } from '../../../shared/ui/help-sheet/failure-help';
+import { isServerReturning, isUnanswered, problemOf } from '../../../core/auth/api-problem';
+import type { FailureHelpEnd, FailureHelpKind } from '../../../shared/ui/help-sheet/failure-help';
 
 export type TvFailureKind =
   | 'network'
@@ -9,6 +9,7 @@ export type TvFailureKind =
   | 'forbidden'
   | 'agent-offline'
   | 'agent-reconnecting'
+  | 'agent-outdated'
   | 'not-configured'
   | 'timeout'
   | 'command-failed'
@@ -22,6 +23,7 @@ export type TvFailureKind =
   | 'not-found'
   | 'joined'
   | 'invalid'
+  | 'refused'
   | 'unknown';
 
 export interface TvFailure {
@@ -33,14 +35,23 @@ export interface TvFailure {
   readonly help: FailureHelpKind;
   /** O código com que o agente recusou o comando, quando há: é ele que diferencia as recusas, nunca a mensagem. */
   readonly code?: string;
+  /** What ends the failure by itself: the sheet that tells it leaves then. */
+  readonly until?: FailureHelpEnd;
 }
+
+/** The `type` (suffix) of the 503 that say something about the PC; any other comes from a server that is still starting. */
+const PC_UNAVAILABLE_KINDS: ReadonlySet<string> = new Set([
+  'agent-offline',
+  'agent-not-configured',
+  'agent-reconnecting',
+]);
 
 /** O texto foi enviado e só faltou a TV confirmar: quem não anuncia o teclado aberto responde assim sempre. */
 export const TEXT_UNCONFIRMED_CODE = 'text_unconfirmed';
 /** Não há campo de texto aberto na TV. */
 export const TEXT_FIELD_CLOSED_CODE = 'text_field_closed';
 
-/** O código do agente (ex.: `TV_UNREACHABLE`) vem numa extensão do problema que o leitor comum do app descarta. */
+/** O código do agente (ex.: `tv_unreachable`) vem numa extensão do problema que o leitor comum do app descarta. */
 function agentErrorOf(error: unknown): string | null {
   if (error instanceof HttpErrorResponse && error.error && typeof error.error === 'object') {
     const code = (error.error as { agentError?: unknown }).agentError;
@@ -50,6 +61,12 @@ function agentErrorOf(error: unknown): string | null {
 }
 
 export const PERMISSION_NEEDED_CODE = 'tv_permission_needed';
+/** The TV did not answer and its address is on no network of the PC. */
+const OTHER_NETWORK_CODE = 'tv_other_network';
+/** The TV answers and does not take this PC: a matter of permission, never of network. */
+const NOT_ALLOWED_CODES: ReadonlySet<string> = new Set([PERMISSION_NEEDED_CODE, 'tv_not_paired']);
+/** `tv_unreachable` comes from the PC; the other is the one this page gives to what the phone answers. */
+const UNREACHABLE_CODES: ReadonlySet<string> = new Set(['tv_unreachable', 'TV_UNREACHABLE']);
 
 /** O agente recusou o comando porque a TV Samsung esqueceu o UniOver e ninguém escolheu "Permitir" nela ainda. */
 export function isPermissionNeeded(error: unknown): boolean {
@@ -123,6 +140,19 @@ export function adbDeviceChangedMessage(): string {
 
 /** A tecla de digitação que a TV recusou, sem ADB para digitar por outro caminho. */
 export const TEXT_KEY_UNSUPPORTED_CODE = 'text_key_unsupported';
+/** The new program of the PC is taking over and refused the command before the TV: nothing was sent. */
+const AGENT_STARTING_CODE = 'agent_starting';
+/** The `type` (suffix) of the 409 of a PC whose program is older than what was asked. The TV has no part in it. */
+const AGENT_OUTDATED_KINDS: ReadonlySet<string> = new Set([
+  'adb-rebind-unsupported',
+  'inputs-unsupported',
+]);
+
+/** The program of the PC is older than what was asked. */
+export function agentOutdatedMessage(): string {
+  return $localize`:@@pc.error.key-unsupported:Este computador precisa de uma atualização para fazer isso.`;
+}
+
 /** The TV itself lacks the function only on this exact code; other `*_unsupported` codes refuse something else. */
 export const TV_UNSUPPORTED_CODE = 'unsupported';
 
@@ -135,10 +165,22 @@ function commandFailedMessage(
   if (powerOff) {
     return { message: powerOff, help: code === 'offline' ? 'tv-off' : 'unknown' };
   }
-  if (code === 'TV_UNREACHABLE') {
+  if (code !== null && UNREACHABLE_CODES.has(code)) {
     return {
       message: $localize`:@@tv.error.tv-unreachable:A TV não respondeu. Veja se está ligada.`,
       help: 'tv-off',
+    };
+  }
+  if (code === OTHER_NETWORK_CODE) {
+    return {
+      message: $localize`:@@tv.error.other-network:A TV está em outra rede, diferente da do PC.`,
+      help: 'tv-off',
+    };
+  }
+  if (code !== null && NOT_ALLOWED_CODES.has(code)) {
+    return {
+      message: $localize`:@@tv.error.not-allowed:A TV ainda não permitiu este PC.`,
+      help: 'unknown',
     };
   }
   if (code !== null && ADB_UNREACHABLE_CODES.has(code)) {
@@ -234,6 +276,21 @@ export function describeFailure(error: unknown, context?: TvFailureContext): TvF
     help,
   });
 
+  const startingServer =
+    problem.status === 503 &&
+    !PC_UNAVAILABLE_KINDS.has(problem.kind) &&
+    !isReconnecting(error) &&
+    !isStalled(error);
+  if (isServerReturning(error, startingServer)) {
+    // The kind of no answer, so what waits for the server goes on waiting; only the advice is another.
+    return make(
+      'network',
+      $localize`:@@tv.reason.app-starting:O UniOver está iniciando. Tente de novo em instantes.`,
+      null,
+      'server-returning',
+    );
+  }
+
   if (isUnanswered(error)) {
     return make(
       'network',
@@ -292,19 +349,27 @@ export function describeFailure(error: unknown, context?: TvFailureContext): TvF
           'unknown',
         );
       }
-      return problem.kind === 'cleanup-in-progress'
-        ? make(
-            'cleanup-busy',
-            $localize`:@@tv.error.cleanup-busy:A limpeza já está em andamento.`,
-            null,
-            'busy',
-          )
-        : make(
-            'shortcut-disabled',
-            $localize`:@@tv.error.shortcut-disabled:Este app não está mais instalado na TV. Atualize a lista.`,
-            null,
-            'stale',
-          );
+      if (problem.kind === 'cleanup-in-progress') {
+        return make(
+          'cleanup-busy',
+          $localize`:@@tv.error.cleanup-busy:A limpeza já está em andamento.`,
+          null,
+          'busy',
+        );
+      }
+      if (problem.kind === 'shortcut-disabled') {
+        return make(
+          'shortcut-disabled',
+          $localize`:@@tv.error.shortcut-disabled:Este app não está mais instalado na TV. Atualize a lista.`,
+          null,
+          'stale',
+        );
+      }
+      if (AGENT_OUTDATED_KINDS.has(problem.kind)) {
+        return make('agent-outdated', agentOutdatedMessage(), null, 'unknown');
+      }
+      // A kind this version does not know: the reason of another refusal would be a wrong one.
+      return make('refused', $localize`:@@help.unknown.message:Não deu certo.`, null, 'unknown');
     case 429: {
       const seconds = problem.retryAfterSeconds;
       return make(
@@ -321,6 +386,17 @@ export function describeFailure(error: unknown, context?: TvFailureContext): TvF
         return make('adb-permission', adbPermissionMessage(), null, 'unknown');
       if (code === 'adb_device_changed') {
         return make('adb-device-changed', adbDeviceChangedMessage(), null, 'unknown');
+      }
+      if (code === AGENT_STARTING_CODE) {
+        return {
+          ...make(
+            'agent-reconnecting',
+            $localize`:@@tv.error.agent-starting:O PC está iniciando. Tente de novo em instantes.`,
+            null,
+            'timeout',
+          ),
+          code,
+        };
       }
       const failed = commandFailedMessage(code, context);
       return {
@@ -344,12 +420,15 @@ export function describeFailure(error: unknown, context?: TvFailureContext): TvF
               'timeout',
             )
           : isReconnecting(error)
-            ? make(
-                'agent-reconnecting',
-                $localize`:@@tv.error.agent-reconnecting:O PC está reconectando.`,
-                null,
-                'timeout',
-              )
+            ? {
+                ...make(
+                  'agent-reconnecting',
+                  $localize`:@@tv.error.agent-reconnecting:O PC está reconectando.`,
+                  null,
+                  'timeout',
+                ),
+                until: 'pc-back',
+              }
             : make(
                 'agent-offline',
                 $localize`:@@tv.error.agent-offline:O PC está desligado ou sem internet.`,

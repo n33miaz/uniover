@@ -46,6 +46,13 @@ public static class TvCommandNames
     /// <summary>O administrador escolheu uma TV achada na rede; o agente do PC passa a controlá-la.</summary>
     public const string Select = "tv.select";
 
+    /// <summary>The owner began to give a PC the permission that the phone has on the TV, and then sent it, sealed. Only the outcome is kept.</summary>
+    public const string AccessBegin = "tv.access.begin";
+    public const string AccessPut = "tv.access.put";
+
+    /// <summary>The PC had to drop that permission: <c>pending</c> while it did not confirm. Also when nobody asked, because the giver lost the TV or the PC.</summary>
+    public const string AccessDrop = "tv.access.drop";
+
     // TV Livre: cada passo é um comando próprio (e isolado) para a TV, e a trilha guarda quem o mandou. O detalhe é a
     // revisão aplicada ou a contagem de apps, nunca o conteúdo da configuração. Os pedaços da foto não entram: um
     // pedido de aplicar com foto são até 16 mensagens, e só o apply (ou a falha de um pedaço) deixa linha.

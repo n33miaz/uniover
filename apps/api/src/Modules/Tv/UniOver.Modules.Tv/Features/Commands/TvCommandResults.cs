@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Http;
+using UniOver.BuildingBlocks.AgentProtocol;
 using UniOver.BuildingBlocks.Web;
 using UniOver.Modules.Devices.Contracts.Agents;
 using UniOver.Modules.Tv.Domain;
@@ -29,6 +30,11 @@ internal static class TvProblems
     public const string InternalType = "internal-error";
     public const string AccessNotReadyType = "tv-access-not-ready";
 
+    /// <summary>Inside the API only: the TV has no PC because its PC is on another TV now.</summary>
+    public const string AwayCode = "tv_away";
+
+    private const string AwayTitle = "O computador desta TV está em outra TV agora. Abra esta TV no UniOver para usá-la.";
+
     public const string PermissionScreenRequiredDetail =
         "Abra de novo o UniOver no celular e tente outra vez: a TV só mostra o pedido com a tela de espera aberta.";
 
@@ -53,6 +59,10 @@ internal static class TvProblems
         ArgumentNullException.ThrowIfNull(outcome);
 
         var (status, type, title) = Describe(outcome.Status);
+        if (outcome is { Status: TvSendStatus.AppOnly, ErrorCode: AwayCode })
+        {
+            title = AwayTitle;
+        }
 
         // O código do agente (ex.: TV_UNREACHABLE) ajuda a tela e o log; o texto livre dele não sai da API.
         Dictionary<string, object?>? extensions = outcome.Status == TvSendStatus.CommandFailed && outcome.ErrorCode is { Length: > 0 } code
@@ -86,9 +96,6 @@ internal static class TvProblems
             statusCode: StatusCodes.Status503ServiceUnavailable, title: "As TVs ainda não estão disponíveis. Tente de novo em instantes.",
             type: ProblemDetailsExtensions.TypeBase + AccessNotReadyType);
 
-    /// <summary>The answer to every request that needs a PC, on a TV without one.</summary>
-    public static IResult AppOnly() => Fail(TvSendOutcome.Failed(TvSendStatus.AppOnly));
-
     /// <summary>The 404 of a TV the account does not see. Only with <paramref name="joinedInto"/>, one it sees, it says where the record went.</summary>
     public static IResult NotFound(Guid? joinedInto) => joinedInto is null
         ? Results.NotFound()
@@ -118,5 +125,9 @@ internal static class TvHttp
     }
 
     public static TvCommandOrigin? OriginOf(ICurrentUser current, HttpContext http) =>
-        current.UserId is { } userId ? new TvCommandOrigin(userId, ClientOf(http)) : null;
+        current.UserId is { } userId ? new TvCommandOrigin(userId, ClientOf(http), OperationId: OperationOf(http)) : null;
+
+    /// <summary>The id of the touch, as the app sent it; null without one (an earlier app) or with anything that is not an id.</summary>
+    private static string? OperationOf(HttpContext http) =>
+        http.Request.Headers[AgentOperations.Header].ToString() is var sent && AgentOperations.IsValid(sent) ? sent : null;
 }

@@ -91,4 +91,12 @@ public class PhonePermissionTest {
         assertEquals(TvError.NOT_PAIRED, bench.result());
         assertEquals(TvError.NOT_PAIRED, refusal(bench.tvs.get(SamsungBench.ID)));
     }
+
+    @Test
+    public void aSilentTvInItsLongRestStillGivesIt() throws Exception {
+        bench.silence();
+        bench.options.silentOpenings = 1;
+        bench.result();
+        assertTrue(bench.family.permission(bench.tvs.get(SamsungBench.ID)).contains(FakeSamsungTv.TOKEN));
+    }
 }

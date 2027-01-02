@@ -13,6 +13,7 @@ from websockets.asyncio.server import ServerConnection
 from uniover_agent import main as main_module
 from uniover_agent.adapters.fakes import FakeClock, FakeSecretStore
 from uniover_agent.adapters.local_config import save_agent_config
+from uniover_agent.composition import maintenance, system
 from uniover_agent.composition import pairing as pairing_module
 from uniover_agent.composition.connection import run
 from uniover_agent.composition.pairing import pairing_info
@@ -167,6 +168,23 @@ def test_api_url_must_be_https_unless_insecure_is_allowed() -> None:
 
 
 @pytest.mark.parametrize(
+    "url",
+    [
+        "https://[invalid",
+        "https://api.test]",
+        "https://secret\u2100.test",
+        "https://api.test:secret",
+        "https://api.test:99999",
+    ],
+)
+def test_an_address_that_cannot_be_read_is_an_incomplete_address(url: str) -> None:
+    with pytest.raises(ConfigError) as refused:
+        require_api_url(Settings(api_url=url))
+    assert str(refused.value) == "UNIOVER_API_URL precisa ser um endereço http(s) completo"
+    assert refused.value.__context__ is None  # a traceback would show the address
+
+
+@pytest.mark.parametrize(
     "url", ["http://localhost:5000", "http://127.0.0.2:5000", "http://[::1]:5000"]
 )
 def test_insecure_http_reaches_loopback_hosts(url: str) -> None:
@@ -259,6 +277,24 @@ def test_run_refuses_an_unreadable_config_without_quoting_it_and_recovers_once_f
 
     assert main(["run"], secrets=FakeSecretStore()) == EXIT_NOT_PAIRED
     assert "agent.toml ilegível" not in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("configured", [".", Path.cwd().anchor])
+def test_self_update_starts_with_a_log_file_without_a_name(
+    configured: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(system, "installation_base", lambda: tmp_path)
+    # The layout migration overwrites the variable; without it the configured value gets through.
+    monkeypatch.setattr(main_module, "migrate_layout", lambda **_: None)
+    monkeypatch.setattr(maintenance, "update_agent", lambda **_: 0)
+    monkeypatch.setenv("UNIOVER_LOG_FILE", configured)
+    monkeypatch.setenv("UNIOVER_SELF_CARE", "false")
+    try:
+        assert main(["self-update"], secrets=FakeSecretStore()) == 0
+    finally:
+        system.configure_logging("WARNING")
+
+    assert (tmp_path / "logs" / "update.log").is_file()
 
 
 def test_pairing_info_fits_what_the_api_accepts() -> None:

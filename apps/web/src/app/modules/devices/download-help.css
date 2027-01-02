@@ -1,4 +1,4 @@
-/* Dica do aviso: uma linha recolhida a dobra é a de `fold.css`; aberta, passos e imagens. */
+/* Dica do aviso: uma linha recolhida a dobra é a de `fold.css`; aberta, passos e desenhos. */
 :host {
   display: block;
   margin-top: var(--space-4);
@@ -27,16 +27,6 @@ li::marker {
 .text {
   display: block;
   text-wrap: pretty;
-}
-
-/* Captura real: fundo neutro, borda fina e cantos do cartão; nunca esticada além do tamanho dela. */
-img {
-  display: block;
-  max-width: 100%;
-  height: auto;
-  margin-top: var(--space-2);
-  border: 1px solid var(--a-line);
-  border-radius: var(--radius-xs);
 }
 
 /* Desenho do aviso: o arquivo na lista e o menu logo abaixo, com o botão certo marcado. */

@@ -68,6 +68,23 @@ strong {
   font-size: var(--fs-small);
 }
 
+app-pc-owner {
+  margin-top: var(--space-4);
+}
+
+.lead + app-pc-owner {
+  text-align: center;
+}
+
+.finished app-pc-owner {
+  margin: 0 0 var(--space-5);
+  text-align: center;
+}
+
+.phone-account.or {
+  margin-top: 0;
+}
+
 /* A espera: três pontos que respiram em sequência; parados com "reduzir movimento". */
 .waiting {
   display: flex;

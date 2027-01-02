@@ -42,7 +42,7 @@ from uniover_agent.ports import TransportError
 from uniover_agent.ports.pc import PcUnsupported
 
 from .support import AGENT_ID, FakeAudio, dump, envelope
-from .test_pc_composition import FakeInput, FakeLauncher, FakePower
+from .support_pc_composition import FakeInput, FakeLauncher, FakePower
 
 POWERCFG = "C:/Windows/System32/powercfg.exe"
 SCHEME = "381b4222-f694-41f0-9685-ff5bb260df2e"

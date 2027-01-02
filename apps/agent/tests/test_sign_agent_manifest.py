@@ -178,6 +178,15 @@ def test_without_embedded_key_a_public_manifest_only_needs_to_match_the_commit(
     assert verify(path) == expected
 
 
+def test_the_help_of_generate_key_asks_for_one_person_at_a_time(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("COLUMNS", "200")
+    with pytest.raises(SystemExit):
+        tool.parser().parse_args(["generate-key", "--help"])
+    assert "uma pessoa por vez" in " ".join(capsys.readouterr().out.split())
+
+
 def test_the_publish_workflow_uses_the_activation_decision_and_a_sequence() -> None:
     workflow = (AGENT.parent.parent / ".github" / "workflows" / "deploy.yml").read_text(
         encoding="utf-8"

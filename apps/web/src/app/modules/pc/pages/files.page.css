@@ -121,3 +121,10 @@ app-pc-sheet,
 app-pc-confirm-sheet {
   overflow-wrap: anywhere;
 }
+/* The bar ends with the screen, so the row of the access goes above it, still at the foot of the page. */
+app-pc-files-access:not(:empty):has(+ app-pc-files-bar) {
+  margin: auto 0 var(--space-3);
+}
+app-pc-files-access:not(:empty) + app-pc-files-bar {
+  margin-top: 0;
+}

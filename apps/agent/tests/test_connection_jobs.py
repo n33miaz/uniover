@@ -18,8 +18,8 @@ from uniover_agent.core.diagnostics import DiagnosticsRecorder
 from uniover_agent.core.loop_progress import LoopProgress
 
 from .support import AGENT_ID, FakeAudio
+from .support_pc_composition import FakeInput, FakeLauncher, FakePower
 from .test_disk_alarm import Store
-from .test_pc_composition import FakeInput, FakeLauncher, FakePower
 
 DISK = "DiskAlarm.run"
 TV_JOBS = ["TvSessionManager.watch", "tv_work"]

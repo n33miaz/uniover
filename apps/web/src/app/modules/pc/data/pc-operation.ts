@@ -3,7 +3,8 @@ export const OPERATION_HEADER = 'X-Operation-Id';
 
 /**
  * Um código novo por comando: 16 caracteres hexadecimais aleatórios, no formato que o contrato aceita (8 a 40 letras, números,
- * `_` e `-`). É só um nome para seguir o toque nos registros; nunca leva texto, tecla nem coordenada.
+ * `_` e `-`). É só um nome para seguir o toque nos registros e para o PC reconhecer o pedido que o navegador
+ * repetiu; nunca leva texto, tecla nem coordenada.
  */
 export function newOperationId(): string {
   const bytes = new Uint8Array(8);

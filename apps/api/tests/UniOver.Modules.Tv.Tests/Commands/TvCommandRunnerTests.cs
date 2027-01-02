@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
+using UniOver.BuildingBlocks.Web;
 using UniOver.Modules.Tv.Adapters;
 using UniOver.Modules.Tv.Domain;
 using UniOver.Modules.Tv.Features.Commands;
@@ -25,10 +26,13 @@ public class TvCommandRunnerTests
 
         public int Posts { get; private set; }
 
+        public TvMessage? LastMessage { get; private set; }
+
         public Task<TvSendOutcome> RequestAsync(string agentId, TvMessage message, TimeSpan timeout, CancellationToken cancellationToken)
         {
             Requests++;
             LastTimeout = timeout;
+            LastMessage = message;
             return Task.FromResult(outcome);
         }
 
@@ -80,6 +84,36 @@ public class TvCommandRunnerTests
         var options = Options.Create(new TvModuleOptions { CommandTimeoutSeconds = 8, HibernatingTimeoutSeconds = 25 });
         var runner = new TvCommandRunner(options, new FixedAgentResolver(agentId), presence ?? new FakePresence(), sender, state, audit, stream, TimeProvider.System, NullLogger<TvCommandRunner>.Instance);
         return (runner, sender, audit, stream, state);
+    }
+
+    [Theory]
+    [InlineData("tv.key.v2", "0192f1e47b3a7c2e", "0192f1e47b3a7c2e")]
+    [InlineData("tv.key.v2", null, null)]
+    [InlineData("tv.power.off.v1", "0192f1e47b3a7c2e", "0192f1e47b3a7c2e")]
+    [InlineData("tv.pair.v1", "0192f1e47b3a7c2e", null)]
+    public async Task TheIdOfTheTouch_GoesWithWhatChangesTheTv_AndOnlyWhenTheAppSentOne(string type, string? sent, string? expected)
+    {
+        var (runner, sender, _, _, _) = Build(TvSendOutcome.Ok(TimeSpan.Zero));
+
+        await runner.RunAsync(
+            Origin with { OperationId = sent }, TvCommandNames.Key, "OK", Message with { Type = type }, waitForReply: true, CancellationToken.None);
+
+        sender.LastMessage!.OperationId.Should().Be(expected);
+    }
+
+    [Theory]
+    [InlineData("0192f1e47b3a7c2e", "0192f1e47b3a7c2e")]
+    [InlineData("volume agora", null)]
+    [InlineData(null, null)]
+    public void TheOriginReadsTheIdOfTheRequest_AndMakesNoneUp(string? header, string? expected)
+    {
+        var http = new DefaultHttpContext();
+        if (header is not null)
+        {
+            http.Request.Headers["X-Operation-Id"] = header;
+        }
+
+        TvHttp.OriginOf(new SignedIn(), http)!.OperationId.Should().Be(expected, "an app without the id works as before");
     }
 
     [Fact]
@@ -317,5 +351,14 @@ public class TvCommandRunnerTests
         type.Should().Be(expectedType);
         title.Should().NotBeNullOrWhiteSpace();
         StatusCodes.Status200OK.Should().NotBe(httpStatus);
+    }
+
+    private sealed class SignedIn : ICurrentUser
+    {
+        public bool IsAuthenticated => true;
+
+        public Guid? UserId { get; } = Guid.NewGuid();
+
+        public Guid? SessionId => null;
     }
 }

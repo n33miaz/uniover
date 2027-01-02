@@ -7,6 +7,7 @@ from functools import partial
 from typing import Any
 
 from uniover_agent.adapters.pc_direct_aiortc import build_peer
+from uniover_agent.adapters.pc_input_guard import GUARD
 from uniover_agent.adapters.pc_screen_presence import keep_screen_stop
 from uniover_agent.adapters.pc_screen_process import ScreenProcess
 from uniover_agent.config import Settings, require_pc_direct_extra_ranges
@@ -79,7 +80,7 @@ def _build_direct(  # noqa: PLR0913, PLR0917 - dependências da montagem
     # controle (serviço e par) e para a tela (o processo filho a recebe na mensagem de início).
     extra_ranges = require_pc_direct_extra_ranges(settings)
     screen = screen or _LatestScreen()
-    return PcDirectService(
+    service = PcDirectService(
         factory=factory
         or partial(
             build_peer, extra_ranges=extra_ranges, ice_servers=tuple(settings.pc_direct_ice_servers)
@@ -107,3 +108,6 @@ def _build_direct(  # noqa: PLR0913, PLR0917 - dependências da montagem
         extra_ranges=extra_ranges,
         screen_stop_keeper=keep_screen_stop if sys.platform == "win32" else None,
     )
+    # A mesma trava que as perguntas de permissão seguram: o app sabe por que a entrada parou.
+    service.bind_consent(GUARD)
+    return service

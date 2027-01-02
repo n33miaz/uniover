@@ -70,6 +70,164 @@ describe('settings search', () => {
   });
 });
 
+/** What the search found before the rows lost their line: the place, who sees it and every word that led to it. */
+const FOUND_BEFORE: readonly (readonly [place: string, who: 'guest' | 'owner', words: string])[] = [
+  ['/ajustes/perfil', 'guest', 'Perfil Seu nome, permissões e sair conta e-mail'],
+  ['/ajustes/perfil#name-title', 'guest', 'Seu Nome Perfil apelido mudar trocar como me chamar'],
+  ['/ajustes/perfil#abilities-title', 'guest', 'O Que Você Pode Fazer Perfil permissões liberado'],
+  [
+    '/ajustes/perfil#usage-title',
+    'guest',
+    'Seu Tempo de Uso Perfil limite horário minutos tv pc quanto resta medido',
+  ],
+  [
+    '/ajustes/perfil#session-title',
+    'guest',
+    'Sair da Conta Perfil desconectar logout apagar dados deste aparelho',
+  ],
+  [
+    '/ajustes/seguranca',
+    'guest',
+    'Segurança Senha e aparelhos com acesso à conta proteger proteção',
+  ],
+  ['/ajustes/seguranca#password-title', 'guest', 'Senha Segurança trocar mudar alterar nova'],
+  [
+    '/ajustes/seguranca#recovery-code-title',
+    'guest',
+    'Esqueci a Senha Segurança perdi código de recuperação',
+  ],
+  [
+    '/ajustes/seguranca#totp-title',
+    'guest',
+    'Aplicativo Autenticador Segurança código duas etapas verificação celular novo recuperação',
+  ],
+  [
+    '/ajustes/seguranca#sessions-title',
+    'guest',
+    'Aparelhos com Acesso Segurança tirar encerrar celular perdido roubado desconectar outros sessões',
+  ],
+  [
+    '/ajustes/seguranca#security-title',
+    'guest',
+    'Passkeys Segurança rosto digital biometria confirmar chave',
+  ],
+  [
+    '/ajustes/seguranca#qr-approval-title',
+    'guest',
+    'Entrada pelo QR Segurança sempre confirmar aprovar computador código senha passkey',
+  ],
+  ['/ajustes/seguranca/siri', 'owner', 'Atalhos da Siri Segurança iphone voz comando atalho tv'],
+  [
+    '/ajustes/dispositivos',
+    'guest',
+    'Dispositivos Conectar um PC e ver os seus computador computadores notebook aparelho parear programa windows',
+  ],
+  [
+    '/instalar',
+    'guest',
+    'Instalar o UniOver Ter o app no celular ou no computador baixar aplicativo atalho tela de início android iphone atualizar',
+  ],
+  [
+    '/ajustes#tema',
+    'guest',
+    'Tema Aparência cor cores claro escuro automático modo noturno aparência',
+  ],
+  [
+    '/familia',
+    'guest',
+    'Família Dar o que é seu a quem você escolher convite convidar convidado visita compartilhar dividir emprestar prazo pessoas casa',
+  ],
+  [
+    '/ajustes/pessoas',
+    'owner',
+    'Pessoas e Permissões Liberar, pausar e tirar o acesso convidado conta remover pausar bloquear liberar',
+  ],
+  [
+    '/ajustes/tvs-por-pessoa',
+    'owner',
+    'TVs por Pessoa Quem vê e quem controla cada TV televisão usa',
+  ],
+  [
+    '/ajustes/tours',
+    'guest',
+    'Tours Aprender a usar cada parte do app ajuda tutorial como usar ensinar',
+  ],
+  ['/ajustes/sobre', 'guest', 'Sobre Versão do app informações atualização'],
+  ['/ajustes/sobre/creditos', 'guest', 'Créditos Sobre licença autores imagens exercícios'],
+  ['/ajustes/sistema', 'owner', 'Sistema TVs da casa, limites e saúde do app configuração'],
+  [
+    '/ajustes/sistema#system-tv-title',
+    'owner',
+    'TVs da Casa Sistema televisão adicionar remover computador da apelido',
+  ],
+  [
+    '/ajustes/sistema#health-title',
+    'owner',
+    'Saúde do Sistema Sistema funcionando ligado conexão versão lento atraso',
+  ],
+  [
+    '/ajustes/sistema#agent-errors-title',
+    'owner',
+    'Erros dos Computadores Sistema problema falha pc',
+  ],
+  [
+    '/ajustes/sistema#session-ends-title',
+    'owner',
+    'Por Que as Sessões Acabam Sistema entrar de novo saiu sozinho login motivo',
+  ],
+  ['/ajustes/sistema#capacity-title', 'owner', 'Capacidade Sistema espaço memória cheio dados'],
+  [
+    '/ajustes/sistema#system-devices-title',
+    'owner',
+    'Limite de Computadores Sistema quantos pcs por convidado aviso desconectado minutos',
+  ],
+  [
+    '/ajustes/sistema#system-home-title',
+    'owner',
+    'Módulos em Breve Sistema início mostrar esconder tela inicial',
+  ],
+  [
+    '/ajustes/sistema#system-cleanup-title',
+    'owner',
+    'Limpeza da TV Sistema automática leve profunda memória lenta travando',
+  ],
+  [
+    '/ajustes/sistema#system-contact-title',
+    'owner',
+    'Contato de Alimentos Sistema e-mail comida treino busca',
+  ],
+  [
+    '/ajustes/auditoria',
+    'owner',
+    'Atividades Quem fez o quê e quando auditoria histórico registro registros entrou',
+  ],
+];
+
+describe('what the search already found', () => {
+  const found = (account: SettingsAccount, typed: string) =>
+    search(account, typed).map((place) => `${place.link}#${place.fragment ?? ''}`);
+
+  it.each(FOUND_BEFORE)('every option found today is still found: %s (%s)', (place, who, words) => {
+    const key = place.includes('#') ? place : `${place}#`;
+    for (const account of who === 'guest' ? [OWNER, GUEST] : [OWNER]) {
+      const lost = words.split(/[^\p{L}\p{N}]+/u).filter((word) => {
+        const places = word ? found(account, word) : [key];
+        return !places.includes(key);
+      });
+      expect(lost).toEqual([]);
+      expect(found(account, words)).toContain(key);
+    }
+  });
+
+  it('has no place without a line that says where it is, unless the name already says it', () => {
+    for (const place of settingsPlaces(settingsGroups(OWNER))) {
+      if (place.link === '/familia') expect(place.where).toBe('');
+      else expect(place.where, place.title).not.toBe('');
+      expect(place.where).not.toBe(place.title);
+    }
+  });
+});
+
 describe('settings entries', () => {
   const places = settingsPlaces(settingsGroups(OWNER));
 

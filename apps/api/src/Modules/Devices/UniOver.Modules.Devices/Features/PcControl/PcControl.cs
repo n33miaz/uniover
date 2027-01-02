@@ -248,8 +248,11 @@ internal sealed partial class PcControlHandler(
             return PcProblems.DeviceRefused(refusal);
         }
 
-        // O movimento leva o aparelho (a aprovação no PC), mas nunca a operação: é alta taxa e não entra no registro.
-        var message = PcMessages.WithOrigin(PcMessages.Pointer(dx, dy, scrollX, scrollY), target.Capabilities, origin, withOperation: false);
+        // O movimento leva o aparelho (a aprovação no PC), mas nunca a operação: é alta taxa e não entra no registro. A rolagem leva a que
+        // o app mandou: o pedido que o navegador repete não anda a página duas vezes.
+        var message = PcMessages.WithOrigin(PcMessages.Pointer(dx, dy, scrollX, scrollY), target.Capabilities, origin,
+            withOperation: origin.IsFromApp && (scrollX, scrollY) != (0, 0), PcMessages.OnceCapability);
+        message = PcMessages.WithOwner(message, target.IsOwner, target.HelloAt, target.Capabilities);
         var sent = await gateway.SendAsync(target.Slug, NumberedFor(target, message, request.Seq, null), cancellationToken);
         if (sent.IsFailure)
         {
@@ -315,7 +318,7 @@ internal sealed partial class PcControlHandler(
 
     private static bool ReachesCapability(PcTarget target, string capability) => capability switch
     {
-        PcMessages.FilesCapability or PcMessages.LidCapability or PcUnlockCapability => !target.IsShared,
+        PcMessages.FilesCapability or PcMessages.FilesAccessCapability or PcMessages.LidCapability or PcUnlockCapability => !target.IsShared,
         PcMessages.ScreenRtcCapability => target.Allows(PcMemberScopes.Screen),
         _ when capability.StartsWith("pc.power.", StringComparison.Ordinal) => target.Allows(PcMemberScopes.Power),
         _ => true,
@@ -396,11 +399,11 @@ internal sealed partial class PcControlHandler(
         }
 
         return target.Connected
-            ? new ReadyTarget(target.AgentId, target.Slug, target.Capabilities, target.HelloAt, target.IsShared, null, target.EndOf(PcMemberScopes.Power))
+            ? new ReadyTarget(target.AgentId, target.Slug, target.Capabilities, target.HelloAt, target.IsShared, null, target.EndOf(PcMemberScopes.Power), target.IsOwner)
             : new ReadyTarget(target.AgentId, target.Slug, target.Capabilities, target.HelloAt, target.IsShared, RemoteCareProblems.Offline());
     }
 
     private readonly record struct ReadyTarget(
         Guid AgentId, string Slug, IReadOnlyList<string> Capabilities, DateTimeOffset? HelloAt, bool IsShared, IResult? Failure,
-        DateTimeOffset? PowerUntil = null);
+        DateTimeOffset? PowerUntil = null, bool IsOwner = false);
 }

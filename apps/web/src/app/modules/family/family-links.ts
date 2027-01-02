@@ -14,6 +14,7 @@ import { problemOf } from '../../core/auth/api-problem';
 import { ClockService } from '../../core/time/clock.service';
 import { untilText } from '../../shared/ui/received-from';
 import { FamilyApi, familyError, type Invite } from './family-api';
+import { focusAfterRow } from './family-motion';
 
 /** The part of the address of "Família" that opens it at this group. */
 export const LINKS = 'links';
@@ -46,34 +47,44 @@ function lengthName(length: string | null): string {
   selector: 'app-family-links',
   template: `
     @if (rows().length > 0) {
-      <section>
-        <h2 #heading class="ui-section-label" tabindex="-1" i18n="@@family.links">
-          Links esperando
-        </h2>
-        @if (error(); as error) {
-          <p class="ui-notice bad" role="alert">{{ error }}</p>
-        }
-        <ul class="ui-group">
-          @for (link of rows(); track link.id) {
-            <li class="ui-row waiting">
-              <span class="ui-row-text" [id]="'family-link-' + link.id">
-                <span class="ui-row-title">{{ link.kind }}</span>&ngsp;
-                <span class="ui-row-sub">{{ link.length }}</span>&ngsp;
-                <span class="ui-row-sub" i18n="@@family.link.until">Vale {{ link.until }}</span>
-              </span>
-              <button
-                type="button"
-                class="ui-btn"
-                [disabled]="busy()"
-                [attr.aria-describedby]="'family-link-' + link.id"
-                (click)="cancel(link.id)"
-                i18n="@@family.link.cancel"
-              >
-                Cancelar
-              </button>
-            </li>
-          }
-        </ul>
+      <section class="group ui-collapse" [animate.leave]="'leaving'">
+        <div class="ui-collapse-inner">
+          <div class="group-body">
+            <h2 #heading class="ui-section-label" tabindex="-1" i18n="@@family.links">
+              Links esperando
+            </h2>
+            @if (error(); as error) {
+              <p class="ui-notice bad" role="alert">{{ error }}</p>
+            }
+            <ul class="ui-group">
+              @for (link of rows(); track link.id) {
+                <li [attr.data-row]="link.id" [animate.leave]="'ui-collapse leaving'">
+                  <div class="ui-collapse-inner">
+                    <div class="ui-row waiting">
+                      <span class="ui-row-text" [id]="'family-link-' + link.id">
+                        <span class="ui-row-title">{{ link.kind }}</span>&ngsp;
+                        <span class="ui-row-sub">{{ link.length }}</span>&ngsp;
+                        <span class="ui-row-sub" i18n="@@family.link.until"
+                          >Vale {{ link.until }}</span
+                        >
+                      </span>
+                      <button
+                        type="button"
+                        class="ui-btn"
+                        [disabled]="busy()"
+                        [attr.aria-describedby]="'family-link-' + link.id"
+                        (click)="cancel(link.id)"
+                        i18n="@@family.link.cancel"
+                      >
+                        Cancelar
+                      </button>
+                    </div>
+                  </div>
+                </li>
+              }
+            </ul>
+          </div>
+        </div>
       </section>
     }
   `,
@@ -83,6 +94,7 @@ export class FamilyLinks {
   private readonly api = inject(FamilyApi);
   private readonly now = inject(ClockService).now;
   private readonly injector = inject(Injector);
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
   private readonly heading = viewChild<ElementRef<HTMLElement>>('heading');
   private readonly links = signal<readonly Invite[]>([]);
 
@@ -132,7 +144,9 @@ export class FamilyLinks {
         if (status !== 404 && status !== 410) throw error;
         this.used.emit();
       });
+      const focusNext = focusAfterRow(this.host, id, this.injector);
       this.links.update((links) => links.filter((link) => link.id !== id));
+      focusNext();
     } catch (error) {
       this.error.set(familyError(error));
     } finally {

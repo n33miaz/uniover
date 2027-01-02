@@ -108,4 +108,19 @@ public sealed class PcControlEnvelopeTests(PostgresFixture postgres)
         envelope.TryGetProperty("operationId", out _).Should().BeFalse("o movimento é alta taxa e não entra no registro");
         envelope.TryGetProperty("deviceId", out _).Should().BeTrue();
     }
+
+    [Theory]
+    [InlineData("0192f1e47b3a7c2e")]
+    [InlineData(null)]
+    public async Task AScroll_CarriesTheIdOfTheTouch_OnlyWhenTheAppSentOne(string? operationId)
+    {
+        await using var app = await TransportApp.StartAsync(postgres);
+        await using var agent = await ConnectAsync(app, "transport.keepalive.v1", "command.once.v1", Capability, OperationCapability);
+
+        using var response = await PostAsync(app, "pointer", new { dx = 0, dy = 0, scrollY = 120 }, operationId: operationId);
+        var envelope = (await Within(agent.ReceiveAsync()))!.Value;
+
+        response.StatusCode.Should().Be(HttpStatusCode.NoContent);
+        (envelope.TryGetProperty("operationId", out var id) ? id.GetString() : null).Should().Be(operationId);
+    }
 }

@@ -10,6 +10,7 @@ import { TrainingServer, mockTrainingApi } from './support/training-server';
 import { seedTraining } from './support/training-seed';
 import { openTraining } from './support/training-pages';
 import { installFakeEventSource, mockTvApi } from '../tv/tv-mock';
+import { openModule } from '../home/open-module';
 
 // A API é simulada pelas rotas do Playwright, que não enxergam o que passa pelo service worker.
 test.use({ serviceWorkers: 'block', actionTimeout: 20_000 });
@@ -136,7 +137,7 @@ test.describe('convidado que só tem o Treino', () => {
       'Backup de Fotos',
       'PC',
     ]);
-    await page.locator('article[data-module="training"] a.card-link').click();
+    await openModule(page, 'training');
     await expect(page).toHaveURL(/\/treino\/$/);
     await expect(page.getByRole('heading', { level: 1, name: 'Treino' })).toBeVisible();
     await expect(page.locator('app-training-page')).toBeVisible();
@@ -266,13 +267,13 @@ test.describe('convidado que tem a TV e o Treino', () => {
     // Treino -> Início -> TV.
     await header.getByRole('button', { name: 'Voltar' }).click();
     await expect(page).toHaveURL(/\/$/);
-    await page.locator('article[data-module="tv"] a.card-link').click();
+    await openModule(page, 'tv');
     await expect(page).toHaveURL(/\/tv\/$/);
 
     // TV -> Início -> Treino.
     await page.locator('header.head').getByRole('link', { name: 'Voltar ao Início' }).click();
     await expect(page).toHaveURL(/\/$/);
-    await page.locator('article[data-module="training"] a.card-link').click();
+    await openModule(page, 'training');
     await expect(page).toHaveURL(/\/treino\/$/);
     await expect(page.getByRole('heading', { level: 1, name: 'Treino' })).toBeVisible();
   });

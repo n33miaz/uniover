@@ -1,15 +1,19 @@
 <section class="section" aria-labelledby="sessions-title">
   <h2 id="sessions-title" class="ui-section-label">{{ title() }}</h2>
   @if (note(); as said) {
-    <p
-      class="ui-notice ui-rise"
-      [class.ok]="!said.failed"
-      [class.bad]="said.failed"
-      [attr.role]="said.failed ? 'alert' : 'status'"
-    >
-      <app-settings-glyph [name]="said.failed ? 'alert' : 'checkCircle'" />
-      <span>{{ said.text }}</span>
-    </p>
+    <div class="ui-collapse" [animate.leave]="'leaving'">
+      <div class="ui-collapse-inner">
+        <p
+          class="ui-notice"
+          [class.ok]="!said.failed"
+          [class.bad]="said.failed"
+          [attr.role]="said.failed ? 'alert' : 'status'"
+        >
+          <app-settings-glyph [name]="said.failed ? 'alert' : 'checkCircle'" />
+          <span>{{ said.text }}</span>
+        </p>
+      </div>
+    </div>
   }
   @if (sessions(); as list) {
     @if (list.length === 0) {
@@ -17,7 +21,7 @@
     } @else {
       <ul class="sessions">
         @for (item of list; track item.id) {
-          <li class="session ui-card">
+          <li class="session ui-card" [animate.leave]="'row-leaving'">
             <details>
               <summary>
                 <strong>{{ device(item) }}</strong>

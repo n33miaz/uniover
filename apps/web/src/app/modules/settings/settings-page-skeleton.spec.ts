@@ -11,21 +11,45 @@ describe('SettingsPageSkeleton', () => {
     fixture.componentRef.setInput('marker', 'settings');
   });
 
-  it('draws the setting groups while the settings list is waiting', () => {
+  it('draws the search and the groups of every account while the settings list is waiting', () => {
     fixture.componentRef.setInput('kind', 'list');
     fixture.detectChanges();
-    expect(fixture.nativeElement.querySelectorAll('.group')).toHaveLength(2);
-    expect(fixture.nativeElement.querySelector('.search')).not.toBeNull();
+    const groups = Array.from<HTMLElement>(fixture.nativeElement.querySelectorAll('.list > *'));
+    expect(groups[0].classList).toContain('search');
+    // You, the family (one row, no title), your devices and help.
+    expect(
+      groups
+        .slice(1)
+        .map((group) => [
+          group.querySelectorAll('.label').length,
+          group.querySelectorAll('.group > div').length,
+        ]),
+    ).toEqual([
+      [1, 2],
+      [0, 1],
+      [1, 2],
+      [1, 2],
+    ]);
+    // The theme is the real one, above: no drawing of it here.
+    expect(fixture.nativeElement.querySelector('.themes')).toBeNull();
   });
 
-  it('draws the identity, form, abilities and session areas for the profile', () => {
+  it('draws the form, usage, abilities, identity and session areas for the profile, in this order', () => {
     fixture.componentRef.setInput('kind', 'profile');
     fixture.detectChanges();
     expect(fixture.nativeElement.querySelectorAll('.field')).toHaveLength(1);
     expect(fixture.nativeElement.querySelector('.identity .avatar')).not.toBeNull();
     expect(fixture.nativeElement.querySelector('.identity-who')).not.toBeNull();
-    expect(fixture.nativeElement.querySelectorAll('.profile > .label')).toHaveLength(4);
-    expect(fixture.nativeElement.querySelectorAll('.card')).toHaveLength(2);
+    expect(fixture.nativeElement.querySelectorAll('.profile > .label')).toHaveLength(5);
+    expect(fixture.nativeElement.querySelectorAll('.card')).toHaveLength(3);
+    const blocks = fixture.nativeElement.querySelectorAll('.profile > :not(.label)');
+    expect([...blocks].map((block: Element) => block.classList[0])).toEqual([
+      'panel',
+      'card',
+      'card',
+      'identity',
+      'card',
+    ]);
   });
 
   it('draws three theme choices and the installation line for appearance', () => {

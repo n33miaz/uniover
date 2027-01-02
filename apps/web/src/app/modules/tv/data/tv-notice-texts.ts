@@ -1,4 +1,5 @@
 import type { AdbSheetPhase } from './tv-adb-permission';
+import { powerSilentText } from './tv-power';
 import { unsupportedKeyMessage } from './tv-store';
 import type { TvWakeHint } from './tv-types';
 
@@ -77,12 +78,12 @@ export function noticeButton(id: NoticeButtonId): string {
   }
 }
 
-/** The label of a failure the store tells: a key the TV lacks is for its own remote, the rest is worth a new tap. */
+/** The label of a failure the store tells: a key the TV lacks, or a TV that did not turn on or off, is for its own remote, the rest is worth a new tap. */
 export function toastLabel(text: string): NoticeLabelId {
   const missingKey = (['MUTE', 'CHANNEL_UP', 'HOME'] as const).some(
     (key) => unsupportedKeyMessage(key) === text,
   );
-  return missingKey ? 'remote' : 'again';
+  return missingKey || text === powerSilentText() ? 'remote' : 'again';
 }
 
 export function otherTvDetail(name: string): string {
@@ -101,6 +102,15 @@ export function pairingDetail(canPair: boolean): string {
 
 export function permissionOwnerDetail(): string {
   return $localize`:@@tv.notice.permission.owner:Peça a quem controla a TV para escolher Permitir na tela dela.`;
+}
+
+/** The name of the entry of the menu: the line is the same offer. */
+export function pcOfferLabel(): string {
+  return $localize`:@@tv.access.title:Usar Também pelo PC`;
+}
+
+export function pcOfferDetail(): string {
+  return $localize`:@@tv.notice.pc-offer:Um PC seu pode controlar esta TV, sem outra pergunta nela.`;
 }
 
 export function slowDetail(): string {

@@ -1,5 +1,6 @@
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
+import { ClimateAvailability } from '../../core/modules/climate-availability';
 import { PcAvailability } from '../../core/modules/pc-availability';
 import { AccountRole, SessionState } from '../../core/session/session-state';
 import { DEFAULT_TOUR_CONFIG, TOUR_CONFIG } from '../../shared/ui/tour/tour-step';
@@ -9,12 +10,18 @@ import { offeredTours } from './offered-tours';
 describe('offeredTours', () => {
   const role = signal<AccountRole | null>(null);
   const permissions = signal<readonly string[] | null>(null);
+  const climate = signal(false);
+  const win = window as { Capacitor?: unknown };
+  /** The app of a phone that reaches the robots. */
+  const installVacuum = () =>
+    (win.Capacitor = { Plugins: { UniOverVacuum: { command: vi.fn() } } });
 
   function tours() {
     TestBed.configureTestingModule({
       providers: [
         { provide: SessionState, useValue: { role, knownPermissions: permissions } },
         { provide: PcAvailability, useValue: { available: signal(true) } },
+        { provide: ClimateAvailability, useValue: { available: climate } },
         { provide: TOUR_CONFIG, useValue: DEFAULT_TOUR_CONFIG },
       ],
     });
@@ -25,15 +32,21 @@ describe('offeredTours', () => {
   beforeEach(() => {
     role.set('guest');
     permissions.set(null);
+    climate.set(false);
   });
+  afterEach(() => delete win.Capacitor);
 
   it('gives each tour the address of its module and the name the shell knows it by', () => {
+    climate.set(true);
+    installVacuum();
     tours();
     const offered = TestBed.runInInjectionContext(offeredTours)();
     expect(offered.map(({ module, glyph, link, area }) => [module, glyph, link, area])).toEqual([
       ['tv', 'tv', '/tv', 'tv'],
       ['pc', 'desktop', '/pc', 'pc'],
       ['training', 'dumbbell', '/treino', 'treino'],
+      ['climate', 'climate', '/ar', 'ar'],
+      ['vacuum', 'vacuum', '/aspirador', 'aspirador'],
     ]);
   });
 
@@ -53,5 +66,31 @@ describe('offeredTours', () => {
     expect(modules()).toEqual(['pc']);
     permissions.set(['module:training', 'module:tv']);
     expect(modules()).toEqual(['tv', 'training']);
+  });
+
+  it('lists the air and the vacuum only where they exist', () => {
+    const modules = tours();
+    role.set('owner');
+    expect(modules()).toEqual(['tv', 'pc', 'training']);
+    climate.set(true);
+    expect(modules()).toEqual(['tv', 'pc', 'training', 'climate']);
+  });
+
+  it('lists the vacuum in the app that reaches it', () => {
+    installVacuum();
+    role.set('owner');
+    expect(tours()()).toEqual(['tv', 'pc', 'training', 'vacuum']);
+  });
+
+  it('hides the air and the vacuum from a guest without their permission', () => {
+    climate.set(true);
+    installVacuum();
+    permissions.set(['module:tv']);
+    const modules = tours();
+    expect(modules()).toEqual(['tv']);
+    permissions.set(['module:climate']);
+    expect(modules()).toEqual(['climate']);
+    permissions.set(['module:vacuum']);
+    expect(modules()).toEqual(['vacuum']);
   });
 });

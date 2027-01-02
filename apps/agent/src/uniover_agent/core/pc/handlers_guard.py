@@ -84,7 +84,8 @@ def guarded(
     `noisy=False` é para o fluxo de alta taxa (o movimento do mouse): uma falha repetida seria uma
     linha de registro por movimento, então vai só para o nível de depuração, e a rajada de recusas
     do sistema vira UMA linha agregada (`burst`). A recusa do sistema (`PcInputRefused`) volta ao
-    app com a causa (`session_locked`, `elevated_window` ou `failed`), para ele dizer o que houve.
+    app com a causa (`session_locked`, `elevated_window`, `accept_on_pc` ou `failed`), para ele
+    dizer o que houve.
     """
 
     async def run(command: Command) -> CommandResult:

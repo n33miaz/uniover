@@ -63,7 +63,7 @@ public sealed class IdentityPersistenceTests(PostgresFixture postgres) : IDispos
             "__ef_migrations_history", "account_preferences", "account_recovery_codes", "capacity_alerts", "capacity_samples", "dead_letters", "device_refresh_challenges",
             "guest_invites", "household_invites", "household_members", "household_shares", "households", "idempotency_keys", "install_hint_answers", "login_audit",
             "outbox_messages", "passkeys", "password_reset_tokens",
-            "qr_login_requests", "refresh_device_keys", "refresh_recovery_challenges", "refresh_tokens", "step_up_confirmations", "system_settings",
+            "qr_login_requests", "refresh_device_keys", "refresh_recovery_challenges", "refresh_tokens", "session_ends", "step_up_confirmations", "system_settings",
             "totp_factors", "usage_extras", "usage_limits", "user_grants", "users", "webauthn_challenges");
         publicTables.Should().BeEmpty();
         otherSchemas.Should().BeEmpty();

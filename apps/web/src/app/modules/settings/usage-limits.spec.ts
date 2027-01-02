@@ -96,6 +96,19 @@ describe('usage limits', () => {
     expect(limitsProblem(hours(['08:00', '12:00'], ['11:00', '13:00']))).toContain('cruzam');
   });
 
+  it('accepts a range that starts when the previous one ends', () => {
+    const draft = draftOf([
+      {
+        day: 'monday',
+        hours: [
+          { from: '08:00', to: '12:00' },
+          { from: '12:00', to: '13:00' },
+        ],
+      },
+    ]);
+    expect(limitsProblem(draft)).toBeNull();
+  });
+
   it('describes one day', () => {
     expect(dayRuleText({ minutes: null, hours: [] })).toBe('sem limite');
     expect(dayRuleText({ minutes: 30, hours: [{ from: '18:00', to: '20:00' }] })).toBe(

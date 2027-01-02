@@ -5,9 +5,11 @@ import { APP_CONFIG } from '../../../../core/config/app-config';
 import type { TvDirectCommandType } from '../../../../core/direct/direct-channel';
 import { TvDirect } from '../tv-direct';
 import { TvJoined } from '../tv-joined';
+import { TvPcBack } from '../tv-pc-back';
 import { TvSelection } from '../tv-selection';
 import { parsePowerOffOutcome, type TvPowerOffOutcome } from '../tv-types';
 import type { TvCarrier, TvCommand } from './tv-carrier';
+import { touchHeaders } from './tv-operation';
 
 const BASE = `${APP_CONFIG.apiBase}/v1/tv`;
 
@@ -21,12 +23,20 @@ export class AgentCarrier implements TvCarrier {
   private readonly selection = inject(TvSelection);
   private readonly joined = inject(TvJoined);
   private readonly direct = inject(TvDirect);
+  private readonly pcBack = inject(TvPcBack);
 
   carries(): boolean {
     return true;
   }
 
   async send(command: TvCommand, tvId: string | null): Promise<TvPowerOffOutcome | null> {
+    const outcome = await this.carry(command, tvId);
+    // The command of a TV left behind says nothing about the PC of the one in use.
+    if (tvId === this.selection.tvId()) this.pcBack.tell();
+    return outcome;
+  }
+
+  private async carry(command: TvCommand, tvId: string | null): Promise<TvPowerOffOutcome | null> {
     switch (command.kind) {
       case 'key': {
         // O canal leva a tecla (e o agente a põe na MESMA fila das teclas da nuvem); `false` é "nada saiu": a nuvem leva. Sem o canal o
@@ -74,9 +84,10 @@ export class AgentCarrier implements TvCarrier {
 
   private post(path: string, body: unknown, tvId: string | null): Promise<unknown> {
     return this.joined.send(
-      this.injector
-        .get(HttpClient)
-        .post<unknown>(`${BASE}/${path}`, body, tvId ? { params: { tvId } } : {}),
+      this.injector.get(HttpClient).post<unknown>(`${BASE}/${path}`, body, {
+        headers: touchHeaders(),
+        ...(tvId ? { params: { tvId } } : {}),
+      }),
     );
   }
 }

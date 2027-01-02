@@ -22,16 +22,18 @@
     </app-auth-state>
   } @else {
     @if (preview(); as invite) {
-      <h1>{{ invite.name }}</h1>
+      <h1 #title tabindex="-1">{{ invite.name }}</h1>
     } @else if (thing) {
       <h1>{{ thing.title }}</h1>
+    } @else if (scene() === 'signed-in') {
+      <h1 #title tabindex="-1" i18n="@@family.enter.signed-in">Você Já Entrou</h1>
     } @else if (forAccount) {
-      <h1 i18n="@@auth.invite.title">Criar Conta</h1>
+      <h1 #title tabindex="-1" i18n="@@auth.invite.title">Criar Conta</h1>
     } @else {
-      <h1 i18n="@@family.enter.title">Convite de Família</h1>
+      <h1 #title tabindex="-1" i18n="@@family.enter.title">Convite de Família</h1>
     }
 
-    @switch (view()) {
+    @switch (scene()) {
       @case ('opening') {
         @if (thing && !thing.button) {
           <p class="text" role="status">{{ thing.lead }}</p>
@@ -52,20 +54,41 @@
           }
         }
       }
+      @case ('signed-in') {
+        <p class="text" i18n="@@family.enter.signed-in-as">A conta aberta neste navegador é:</p>
+        <ng-container [ngTemplateOutlet]="openOne" />
+        <p class="text" i18n="@@family.enter.signed-in-detail">
+          O convite cria outra conta. Se você criar, este navegador passa a usar a nova. A de agora
+          continua existindo.
+        </p>
+        <button
+          type="button"
+          class="ui-btn primary block"
+          (click)="createAnother()"
+          i18n="@@family.enter.another"
+        >
+          Criar Conta Nova
+        </button>
+        <a class="ui-btn secondary block more" routerLink="/" i18n="@@family.enter.back"
+          >Voltar ao App</a
+        >
+      }
       @case ('new') {
         @if (forAccount) {
           <p class="text lead">{{ lead() }}</p>
+          <app-family-enter-who />
           <app-invite-form [create]="create" />
         } @else {
           <p class="text" i18n="@@family.enter.lead">Para usar as coisas de uma família.</p>
           <a
-            class="ui-btn secondary block"
+            class="ui-btn secondary block sign-in"
             routerLink="/entrar"
             [queryParams]="signIn"
             i18n="@@family.enter.sign-in"
             >Já tem conta? Entre nela.</a
           >
           <h2 class="text" i18n="@@family.enter.create">Não tem? Crie aqui.</h2>
+          <app-family-enter-who [family]="true" />
           <app-invite-form [asks]="'name'" [create]="create" />
         }
       }
@@ -88,6 +111,9 @@
           <p class="uses">{{ uses() }}</p>
           &ngsp;
           <p class="text end">{{ until() }}</p>
+          <p class="text" i18n="@@family.enter.as">Você entra com a conta</p>
+          <ng-container [ngTemplateOutlet]="openOne" />
+          <app-family-enter-who [family]="true" />
         }
         <app-auth-messages [banner]="banner()" [countdown]="account.countdown()" />
         <button
@@ -153,3 +179,12 @@
     }
   }
 </app-auth-layout>
+
+<ng-template #openOne>
+  <p class="account">
+    @if (session.displayName(); as name) {
+      <b>{{ name }}</b>
+    }
+    {{ session.user()?.email }}
+  </p>
+</ng-template>

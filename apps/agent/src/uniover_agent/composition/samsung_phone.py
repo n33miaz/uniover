@@ -13,10 +13,13 @@ from uniover_agent.adapters.tv_nearby import opaque_id
 from uniover_agent.adapters.tv_samsung import SamsungTvDriver
 from uniover_agent.adapters.tv_samsung_proof import prove_phone_permission
 from uniover_agent.composition.samsung_tokens import (
+    KeptPermission,
     change_phone_permission,
     find_phone_permission,
     forget_phone_permission,
     keep_phone_permission,
+    phone_permission_ids,
+    read_phone_permission,
     samsung_identity_of,
 )
 from uniover_agent.composition.tv_identity import remember_tv_identity
@@ -48,7 +51,7 @@ class SamsungPhone:
     ) -> None:
         self._secrets, self._host, self._known, self._access = secrets, host, known, access
         self.is_this_tv: Callable[[str], bool] = lambda _tv_id: False
-        self._used_id: str | None = None
+        self._used: KeptPermission | None = None
 
     def connect(
         self,
@@ -64,37 +67,40 @@ class SamsungPhone:
 
     @property
     def in_use(self) -> bool:
-        return self._used_id is not None
+        return self._used is not None
 
     def choose(self) -> PhonePermission | None:
         """The permission to use instead of the PC's, which does not work; `None` without one."""
-        names = samsung_identity_of(self._known.hint, self._known.mac)
-        ids = sorted(driven_ids(self._host, "samsung", self._known))
         try:
-            found = find_phone_permission(self._secrets, ids, names)
+            found = find_phone_permission(self._secrets, *self._own_tv())
         except Exception as exc:
             _log.warning("não consegui ler a permissão do celular (%s)", type(exc).__name__)
             return None
         if found is None:
             return None
-        self._used_id = found[0]
-        return found[1]
+        self._used = found
+        return found.permission
+
+    def _own_tv(self) -> tuple[list[str], tuple[str, ...]]:
+        """The ids and the names of the TV this PC drives."""
+        ids = sorted(driven_ids(self._host, "samsung", self._known))
+        return ids, samsung_identity_of(self._known.hint, self._known.mac)
 
     def renew(self, token: str) -> None:
         """The TV gave another token for the same name."""
-        if self._used_id is not None:
-            change_phone_permission(self._secrets, self._used_id, token=token)
+        if self._used is not None:
+            change_phone_permission(self._secrets, self._used, token=token)
 
     def refused(self) -> None:
         """The TV no longer takes it: kept, marked, and not tried again."""
-        used = self._used_id
+        used = self._used
         self.leave()
         if used is not None:
             change_phone_permission(self._secrets, used, refused=True)
 
     def leave(self) -> None:
-        if self._used_id is not None:
-            self._used_id = None
+        if self._used is not None:
+            self._used = None
             self._use_own()
 
     # ---- `AccessTv` ----
@@ -108,7 +114,7 @@ class SamsungPhone:
     def allowed(self) -> bool:
         return self._access.token is not None and not self._access.needed
 
-    async def prove(self, tv_id: str, permission: PhonePermission) -> str:
+    async def prove(self, tv_id: str, delivery: str, permission: PhonePermission) -> str:
         proof = await self._manager.while_closed(
             lambda: prove_phone_permission(self._host, permission, self._known)
         )
@@ -117,22 +123,36 @@ class SamsungPhone:
         remember_tv_identity(self._known, proof.identity)
         known = self._known
         names = samsung_identity_of(*proof.identity.ids, proof.identity.mac, known.hint, known.mac)
-        keep_phone_permission(
-            self._secrets,
-            tv_id,
-            names,
-            replace(permission, token=proof.token),
-            refused=proof.code == PHONE_PERMISSION_REFUSED,
-        )
+        ids = {tv_id, *phone_permission_ids(self._secrets, self._own_tv()[0], names)}
+        refused = proof.code == PHONE_PERMISSION_REFUSED
+        if refused and find_phone_permission(self._secrets, sorted(ids), names) is not None:
+            return proof.code  # one that the TV did not refuse, maybe of another person, stays
+        permission = replace(permission, token=proof.token)
+        kept = KeptPermission(tv_id, permission, refused, delivery)
+        keep_phone_permission(self._secrets, names, kept)
+        # One for each TV: a former one under another id would come back after the drop of this.
+        for former in sorted(ids - {tv_id}):
+            forget_phone_permission(self._secrets, former)
         if proof.code == OK:
             RuntimeFlagSignals().request_restart()
         return proof.code
 
-    async def forget(self, tv_id: str) -> None:
+    async def forget(self, tv_id: str, delivery: str) -> None:
+        """What `delivery` installed: of the TV driven now, under every id it has; of another TV,
+        only under that id. What any other delivery installed stays."""
+        used = self._used
+        in_use = used is not None and used.delivery == delivery
+        ids = {tv_id} | ({used.tv_id} if used is not None else set())
         try:
-            forget_phone_permission(self._secrets, tv_id)
+            own = phone_permission_ids(self._secrets, *self._own_tv())
+            if self.is_this_tv(tv_id) or not ids.isdisjoint(own):
+                ids.update(own)
+            for each in sorted(ids):
+                entry = read_phone_permission(self._secrets, each)
+                if entry is not None and entry.delivery == delivery:
+                    forget_phone_permission(self._secrets, each)
         finally:
-            if self._used_id == tv_id:
+            if in_use:
                 await self._manager.while_closed(self._stop_using)
 
     async def _stop_using(self) -> None:

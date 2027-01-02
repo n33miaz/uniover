@@ -1,4 +1,4 @@
-import { Component, signal } from '@angular/core';
+import { Component, type DestroyRef, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { Router, provideRouter } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
@@ -6,6 +6,7 @@ import { ConnectivityService } from '../../../core/connectivity/connectivity.ser
 import { PcAvailability } from '../../../core/modules/pc-availability';
 import { SessionState } from '../../../core/session/session-state';
 import { PC_FILES_LIMITS, PcFiles } from '../data/pc-files';
+import { PcFilesAccess, type PcFilesAccessState } from '../data/pc-files-access';
 import { FILES_PAGE, PcFilesApi } from '../data/pc-files-api';
 import { PcFilesManager, type PcPlaceRow } from '../data/pc-files-manager';
 import {
@@ -37,7 +38,14 @@ const fails = (error: unknown) => () => Promise.reject(error);
 const tidy = (element: Element | null | undefined) =>
   element?.textContent?.replace(/\s+/g, ' ').trim();
 
-async function setup(options: { allowed?: boolean; capable?: boolean } = {}) {
+async function setup(
+  options: { allowed?: boolean; capable?: boolean; access?: PcFilesAccessState } = {},
+) {
+  const access = signal<PcFilesAccessState | null>(options.access ?? null);
+  const turnedOffHere = signal(false);
+  const visit = vi.fn<(destroy: DestroyRef) => void>();
+  const inUse = signal('pc-1');
+  const turnOff = vi.fn<(pc: string | null) => Promise<void>>(async () => undefined);
   const pc = new FakeFolders();
   pc.items.set('docs', [folderItem('Fotos'), fileItem('a.txt', 3), fileItem('b.txt', 4)]);
   const files = createFakePcFiles();
@@ -60,6 +68,10 @@ async function setup(options: { allowed?: boolean; capable?: boolean } = {}) {
         },
       },
       { provide: PcStore, useValue: store },
+      {
+        provide: PcFilesAccess,
+        useValue: { state: access, pc: inUse, turnOff, turnedOffHere, visit },
+      },
       { provide: PcFilesLeave, useValue: {} },
       { provide: PcAvailability, useValue: { inUse: () => 'pc-1' } },
       { provide: ConnectivityService, useValue: { serverState: signal('ok') } },
@@ -124,6 +136,12 @@ async function setup(options: { allowed?: boolean; capable?: boolean } = {}) {
   await settled();
   return {
     pc,
+    access,
+    turnedOffHere,
+    visit,
+    inUse,
+    turnOff,
+    store,
     files,
     manager,
     harness,
@@ -138,6 +156,8 @@ async function setup(options: { allowed?: boolean; capable?: boolean } = {}) {
     settled,
   };
 }
+
+type Page = Awaited<ReturnType<typeof setup>>;
 
 describe('FilesPage', () => {
   beforeEach(() => localStorage.clear());
@@ -161,6 +181,49 @@ describe('FilesPage', () => {
     const { pc, root } = await setup(options);
     expect(root.textContent).toContain(text);
     expect(pc.api.roots).not.toHaveBeenCalled();
+  });
+
+  it('a PC with the files turned off says so, and how to turn them on', async () => {
+    const { root, pc } = await setup({ capable: false, access: { on: false, since: null } });
+    expect(root.textContent).toContain('Ligue os arquivos no programa do PC.');
+    expect(root.textContent).toContain('Arquivos pelo celular: desligado');
+    expect(pc.api.roots).not.toHaveBeenCalled();
+  });
+
+  it('the folders leave as soon as the files are turned off', async () => {
+    const { root, row, access, settled } = await setup({ access: { on: true, since: null } });
+    expect(row('Documentos')).toBeDefined();
+    access.set({ on: false, since: null });
+    await settled();
+    expect(row('Documentos')).toBeUndefined();
+    expect(root.textContent).toContain('Ligue os arquivos no programa do PC.');
+    expect(root.textContent).toContain('Os arquivos pelo celular estão desligados.');
+    expect(root.textContent).not.toContain('ainda não troca arquivos');
+    // On again at the PC: the page opens.
+    access.set({ on: true, since: null });
+    await settled();
+    expect(row('Documentos')).toBeDefined();
+  });
+
+  it('says that they are off also while the PC that stopped offering them is read again', async () => {
+    const { root, access, turnedOffHere, store, settled } = await setup({
+      access: { on: false, since: null },
+    });
+    turnedOffHere.set(true);
+    store.capabilities.set([]);
+    access.set(null);
+    await settled();
+    expect(root.textContent).toContain('Os arquivos pelo celular estão desligados.');
+    expect(root.textContent).not.toContain('ainda não troca arquivos');
+  });
+
+  it('asks whether the files are on each time it is entered', async () => {
+    const { visit } = await setup();
+    expect(visit).toHaveBeenCalledTimes(1);
+    const router = TestBed.inject(Router);
+    await router.navigateByUrl('/other');
+    await router.navigateByUrl(FILES_PAGE);
+    expect(visit).toHaveBeenCalledTimes(2);
   });
 
   it('opening a folder moves the focus to its place in the trail, which is a navigation', async () => {
@@ -334,6 +397,60 @@ describe('FilesPage', () => {
     await press('Trazer para o Celular');
     expect(files.bringAll.mock.calls[0][0].map(({ name }) => name)).toEqual(['a.txt', 'b.txt']);
   });
+
+  it.each([
+    [
+      'files turned off',
+      (page: Page) => page.access.set({ on: false, since: null }),
+      'Os arquivos pelo celular estão desligados.',
+    ],
+    [
+      'a PC without the files',
+      (page: Page) => page.store.capabilities.set([]),
+      'Este PC ainda não troca arquivos.',
+    ],
+    [
+      'permission taken away',
+      (page: Page) => page.files.allowed.set(false),
+      'Sua conta não tem permissão para arquivos.',
+    ],
+  ])('sends nothing chosen after sending was closed: %s', async (_, close, reason) => {
+    const page = await setup();
+    await page.tap('Documentos');
+    const picker = page.root.querySelector<HTMLInputElement>('input[type="file"]')!;
+    Object.defineProperty(picker, 'files', { configurable: true, value: [new File(['a'], 'a')] });
+    // The picker of the system stays open while the page changes under it.
+    close(page);
+    await page.settled();
+    picker.dispatchEvent(new Event('change'));
+    await page.settled();
+    expect(page.files.send).not.toHaveBeenCalled();
+    expect(page.root.querySelector('.ui-notice')?.textContent).toContain(reason);
+  });
+
+  it.each([
+    ['the trail', [PC_FILES_CAPABILITY], 'nav [aria-current="page"]'],
+    ['the reason', [], 'p.ui-notice'],
+  ])(
+    'with no access to tell, a question that leaves hands the focus to %s',
+    async (_, capabilities, target) => {
+      const { tap, press, button, access, inUse, turnOff, store, root, settled } = await setup({
+        access: { on: true, since: null },
+      });
+      turnOff.mockReturnValue(new Promise(() => undefined));
+      await tap('Documentos');
+      button('Desligar')!.focus();
+      await press('Desligar');
+      await press('Desligar');
+      // Another PC while the request is on its way: nothing is known about its access yet.
+      inUse.set('pc-2');
+      store.capabilities.set(capabilities);
+      access.set(null);
+      await settled();
+      await vi.waitFor(() => expect(root.querySelector('dialog')).toBeNull());
+      await vi.waitFor(() => expect(document.activeElement).toBe(root.querySelector(target)));
+    },
+  );
 
   it('while selecting, the way out is offered once, and the focus goes to the list', async () => {
     const { tap, press, button, row } = await setup();

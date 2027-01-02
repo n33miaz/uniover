@@ -11,13 +11,22 @@ import {
   otherTvButtonName,
   otherTvDetail,
   pairingDetail,
+  pcOfferDetail,
+  pcOfferLabel,
   permissionOwnerDetail,
   slowDetail,
   toastLabel,
 } from './data/tv-notice-texts';
+import { TvPcOffer } from './data/tv-pc-offer';
 import { TvPrefs } from './data/tv-prefs';
 import { TvRetry } from './data/tv-retry';
-import { linkLabel, turnOnText } from './data/tv-status';
+import {
+  linkLabel,
+  powerWaitText,
+  turnOnText,
+  unconfirmedLabel,
+  unconfirmedText,
+} from './data/tv-status';
 import { TvStore } from './data/tv-store';
 import { offersTurnOn } from './ui/power-sheet';
 
@@ -32,6 +41,9 @@ export interface TvPageView {
   /** No panel is open: the result of an action is for the page to tell. */
   readonly showToast: Signal<boolean>;
   readonly openPairing: () => void;
+  /** The permission of the phone can go to a PC, and the person did not answer yet. */
+  readonly offersPc: Signal<boolean>;
+  readonly openPcAccess: () => void;
 }
 
 /**
@@ -49,6 +61,7 @@ export class TvPageClaims {
   /** O "Tentar de Novo" (do aviso e das teclas com o PC desligado). */
   private readonly tries = inject(TvRetry);
   private readonly board = inject(TvNoticeBoard);
+  private readonly pcOffer = inject(TvPcOffer);
   private readonly slowWatch = inject(SlowCommandWatch);
   private readonly sessionNotice = inject(SessionNoticeState);
 
@@ -82,13 +95,18 @@ export class TvPageClaims {
   /** This account may turn the TV on, the TV needs it and the request has a way out. */
   private readonly turnsOn = computed(() => offersTurnOn(this.store, this.access));
 
+  private readonly seemsOff = computed(
+    () => this.store.status() === 'tv-off' || this.store.unconfirmed() || this.turnsOn(),
+  );
+
   /** What there is to say about the TV as it is now: a state that dims the remote, the reason of the dimmed buttons or nothing. */
   private readonly stateNotice = computed<'strip' | 'reason' | null>(() => {
     if (!this.access.view() || this.page.noPcEver() || this.page.unconfigured()) {
       // Both need a TV to talk about.
       return null;
     }
-    if (this.page.strip() || this.store.status() === 'tv-off' || this.turnsOn()) return 'strip';
+    if (this.store.expectedPower()) return 'strip';
+    if (this.page.strip() || this.seemsOff()) return 'strip';
     const some = this.access.control() || this.access.power() || this.access.launch();
     return this.notices.tvReasonRow && !this.page.notPaired() && some && this.store.disabledReason()
       ? 'reason'
@@ -103,7 +121,10 @@ export class TvPageClaims {
   private stateContent(): NoticeContent | null {
     const kind = this.stateNotice();
     if (kind === null) return null;
-    const detail = this.store.disabledReason() ?? this.page.strip() ?? '';
+    const expected = this.store.expectedPower();
+    if (expected) return this.expectedContent(expected);
+    const unconfirmed = this.store.unconfirmed() ? unconfirmedText() : '';
+    const detail = this.store.disabledReason() ?? this.page.strip() ?? unconfirmed;
     if (kind === 'reason') return this.reasonContent(detail);
     if (this.store.pcOff()) {
       return {
@@ -114,15 +135,34 @@ export class TvPageClaims {
         button: { text: noticeButton('retry'), run: () => this.tries.press() },
       };
     }
-    if (this.store.status() === 'tv-off' || this.turnsOn()) return this.offContent(detail);
+    if (this.seemsOff()) return this.offContent(detail);
     return this.store.status() === 'offline'
       ? { level: 'error', label: noticeLabel('offline'), detail }
       : { level: 'progress', label: noticeLabel('starting'), detail, busy: true };
   }
 
+  /** The button stays in its place, where a second tap does nothing (`TvRetry.press`). */
+  private expectedContent(expected: 'on' | 'off'): NoticeContent {
+    return {
+      level: 'progress',
+      label: expected === 'on' ? noticeLabel('starting') : powerWaitText(expected),
+      detail: powerWaitText(expected),
+      busy: true,
+      button:
+        expected === 'on' && this.turnsOn()
+          ? {
+              text: noticeButton('turn-on'),
+              name: turnOnText(),
+              run: () => this.tries.press(),
+            }
+          : undefined,
+    };
+  }
+
   /** What is known of a TV to turn on: only a reading calls it off. */
   private offLabel(): string {
     const status = this.store.status();
+    if (this.store.unconfirmed()) return unconfirmedLabel();
     if (status === 'hot') return linkLabel('tv_standby');
     return status !== 'tv-off' || this.store.unanswered()
       ? noticeLabel('silent')
@@ -218,6 +258,19 @@ export class TvPageClaims {
       // What worked is already in front of the person: it is only spoken (`spoken` of the page).
       if (notice?.kind !== 'error') return null;
       return { level: 'error', label: noticeLabel(toastLabel(notice.text)), detail: notice.text };
+    });
+    // The calmest of all: it waits for any other, and only the person sends it away.
+    this.board.claim('pc-offer', () => {
+      const tv = this.page.offersPc() ? this.pcOffer.tv() : null;
+      return (
+        tv && {
+          level: 'info',
+          label: pcOfferLabel(),
+          detail: pcOfferDetail(),
+          button: { text: noticeButton('show'), run: () => this.page.openPcAccess() },
+          dismiss: () => this.pcOffer.settle(tv.id),
+        }
+      );
     });
     this.board.claim('slow', () =>
       this.slowWatch.isSlow('tv')

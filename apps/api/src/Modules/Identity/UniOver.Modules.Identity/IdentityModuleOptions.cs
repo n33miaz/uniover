@@ -82,7 +82,8 @@ public sealed class IdentityModuleOptions
 
     /// <summary>
     /// Quanto tempo depois de entrar a conta SEM passkey ainda confirma uma entrada pelo QR sem digitar a senha de novo
-    /// (padrão 5 min). Passado isso, o celular pede a senha. Quem tem passkey sempre confirma com ela.
+    /// (padrão 5 min). Passado isso, o celular pede a senha. Quem tem passkey sempre confirma com ela, e a conta
+    /// pode abrir mão desta folga (<see cref="AccountPreferences.AlwaysConfirmQrLogin"/>).
     /// </summary>
     public int QrRecentLoginMinutes { get; set; } = 5;
 
@@ -93,6 +94,9 @@ public sealed class IdentityModuleOptions
 
     /// <summary>Limites do plano gratuito contra os quais o cartão de capacidade mede (<c>Modules:Identity:Capacity</c>).</summary>
     public Features.Capacity.CapacityOptions Capacity { get; set; } = new();
+
+    /// <summary>The stored counts of ended sessions (<c>Modules:Identity:SessionEnds</c>).</summary>
+    public Features.SessionEnds.SessionEndsOptions SessionEnds { get; set; } = new();
 
     /// <summary>Limits of the households (<c>Modules:Identity:Households</c>).</summary>
     public Features.Households.HouseholdOptions Households { get; set; } = new();
@@ -148,6 +152,7 @@ public sealed class IdentityModuleOptions
         && o.QrRecentLoginMinutes is >= 0 and <= 60
         && o.QrMaxPending >= 1
         && o.Capacity.IsValid()
+        && o.SessionEnds.IsValid()
         && o.Households.IsValid()
         && o.Usage.IsValid();
 }

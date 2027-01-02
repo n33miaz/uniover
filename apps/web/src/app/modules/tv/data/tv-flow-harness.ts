@@ -17,12 +17,15 @@ import { StreamEvent, StreamService } from '../../../core/sse/stream.service';
 import { TvPage } from '../tv-page';
 import { TV_CHOICE_RIGHT } from '../../../core/tv-permission/tv-choice';
 import { type PairPhase, PairSheet } from '../ui/pair-sheet';
+import { PcAccessSheet } from '../ui/pc-access-sheet';
 import { TvAddFlow } from '../ui/tv-add-flow';
 import { type FakeTvPlugin, createFakeTvPlugin } from './transport/fake-tv-plugin';
 import { PhoneTvs } from './transport/phone-tvs';
 import { type AdbSheetPhase, TvAdbPermission } from './tv-adb-permission';
 import type { AddFailure } from './tv-add-failure';
 import type { AcceptPhase, AddScanOutcome, AddStep } from './tv-add-steps';
+import { TvPhoneAccess } from './tv-phone-access';
+import type { AccessPhase } from './tv-phone-access-texts';
 import { TvRetry } from './tv-retry';
 import { TvStore, type TvStatus } from './tv-store';
 
@@ -38,6 +41,7 @@ export type FlowState =
   | `failure:${AddFailure}`
   | `pair:${PairPhase}`
   | `adb:${AdbSheetPhase}`
+  | `pc:${AccessPhase}`
   | 'add:reading-pcs'
   | 'add:pcs-failed'
   | 'add:no-way'
@@ -136,10 +140,10 @@ class World {
   };
 
   /** The app, with the phone's own way to the TVs. */
-  phone(links: World['links'] = {}): FakeTvPlugin {
+  phone(links: World['links'] = {}, family = 'android'): FakeTvPlugin {
     this.plugin = createFakeTvPlugin();
     this.plugin.tellsAccount();
-    for (const id of Object.keys(links)) this.plugin.has(id);
+    for (const id of Object.keys(links)) this.plugin.has(id, 'Sala', family);
     this.plugin.install();
     this.links = links;
     return this.plugin;
@@ -206,6 +210,7 @@ class Screen {
     }
     const pair = this.part(PairSheet);
     if (pair) return `pair:${pair['phase']()}`;
+    if (this.part(PcAccessSheet)) return `pc:${TestBed.inject(TvPhoneAccess).phase()}`;
     const adb = TestBed.inject(TvAdbPermission);
     if (adb.waiting()) return 'adb:on-the-tv';
     if (adb.sheetOpen()) return `adb:${adb.phase()}`;
@@ -353,6 +358,7 @@ export const switchFails = (how: string, status: string): Way => ({
 const REST_MS = 10 * 60 * SECOND;
 /** A wait may end a little after its limit: the painting and the opening of the screen on the TV come before it. */
 const SLACK_MS = 3 * SECOND;
+const STRIDE_MS = 10 * SECOND;
 
 export function signIn(id: string, permissions: readonly string[] | null): void {
   TestBed.inject(SessionState).setUser({
@@ -455,9 +461,12 @@ export function describeFlow<S extends FlowState>(
 
       if (way.wait) {
         let passed = 0;
+        // The screen is painted once for each step, and one for each second of a long wait does not fit
+        // in the time of a test. Only the last seconds go one by one.
         while (tv.state() === state && passed <= way.wait.ms + SLACK_MS) {
-          await tv.pass(SECOND);
-          passed += SECOND;
+          const step = passed + STRIDE_MS < way.wait.ms ? STRIDE_MS : SECOND;
+          await tv.pass(step);
+          passed += step;
         }
         const { then } = way.wait;
         expect(then === 'closed' ? tv.state().split(':')[0] : tv.state(), `${passed} ms`).toBe(

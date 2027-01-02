@@ -20,10 +20,10 @@ import asyncio
 import hashlib
 import logging
 import re
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import Awaitable, Callable, Iterator, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Final, Protocol
+from typing import Any, Final, Protocol
 
 from uniover_agent.core.domain import TvState
 from uniover_agent.core.envelopes import EnvelopeFactory, serialized_size
@@ -315,6 +315,62 @@ def _fingerprint(icon: AppIcon) -> str:
     return hashlib.sha256(icon.data).hexdigest()
 
 
+def icon_messages(
+    envelopes: EnvelopeFactory,
+    apps: Sequence[AppEntry],
+    pending: Sequence[tuple[str, AppIcon]],
+    correlation_id: str | None = None,
+) -> Iterator[tuple[dict[str, Any], list[tuple[str, AppIcon]]]]:
+    """Cada `tv.apps.v2` a enviar, com a lista completa, e os ícones que couberam nele."""
+    left = list(pending)
+    while left:
+        chunk = _pack(envelopes, apps, left, correlation_id)
+        if not chunk:
+            # Nem um ícone cabe: descarta o primeiro e segue (não ocorre com o limite de 32 KB).
+            _log.warning("ícone de %s grande demais para a mensagem; ignorado", left[0][0])
+            left = left[1:]
+            continue
+        yield _apps_message(envelopes, apps, chunk, correlation_id), chunk
+        left = left[len(chunk) :]
+
+
+def _apps_message(
+    envelopes: EnvelopeFactory,
+    apps: Sequence[AppEntry],
+    chunk: Sequence[tuple[str, AppIcon]],
+    correlation_id: str | None,
+) -> dict[str, Any]:
+    icons = dict(chunk)
+    return envelopes.tv_apps_v2(
+        [(a.package, a.label, icons.get(a.package)) for a in apps], correlation_id
+    )
+
+
+def _pack(
+    envelopes: EnvelopeFactory,
+    apps: Sequence[AppEntry],
+    pending: Sequence[tuple[str, AppIcon]],
+    correlation_id: str | None,
+) -> list[tuple[str, AppIcon]]:
+    """Tantos ícones, na ordem, quantos cabem em `MAX_ENVELOPE_BYTES` (o real é medido)."""
+    total = serialized_size(_apps_message(envelopes, apps, (), correlation_id))
+    chunk: list[tuple[str, AppIcon]] = []
+    for package, icon in pending:
+        cost = ((len(icon.data) + 2) // 3) * 4 + len(icon.mime) + _ICON_FRAMING_BYTES
+        if total + cost > MAX_ENVELOPE_BYTES:
+            break
+        chunk.append((package, icon))
+        total += cost
+    # A estimativa tem folga, mas a regra é o tamanho real: tira ícones até caber.
+    while chunk:
+        if serialized_size(_apps_message(envelopes, apps, chunk, correlation_id)) <= (
+            MAX_ENVELOPE_BYTES
+        ):
+            break
+        chunk.pop()
+    return chunk
+
+
 class AppIconPublisher:
     """Publica `tv.apps.v2` em tarefa de fundo, com os ícones que forem ficando prontos."""
 
@@ -462,17 +518,7 @@ class AppIconPublisher:
     async def _publish(self, apps: list[AppEntry], ready: list[tuple[str, AppIcon]]) -> None:
         """Envia os ícones ainda não enviados, em quantas mensagens o orçamento de bytes exigir."""
         pending = [(p, i) for p, i in ready if self._sent.get(p) != _fingerprint(i)]
-        while pending:
-            chunk = self._pack(apps, pending)
-            if not chunk:
-                # Nem um ícone cabe: descarta o primeiro e segue (não ocorre com o limite de 32 KB).
-                _log.warning("ícone de %s grande demais para a mensagem; ignorado", pending[0][0])
-                pending = pending[1:]
-                continue
-            icons = dict(chunk)
-            envelope = self._envelopes.tv_apps_v2(
-                [(a.package, a.label, icons.get(a.package)) for a in apps]
-            )
+        for envelope, chunk in icon_messages(self._envelopes, apps, pending):
             try:
                 await self._transport.send(envelope)
             except TransportError as exc:
@@ -481,32 +527,3 @@ class AppIconPublisher:
                 return
             for package, icon in chunk:
                 self._sent[package] = _fingerprint(icon)
-            pending = pending[len(chunk) :]
-
-    def _pack(
-        self, apps: list[AppEntry], pending: list[tuple[str, AppIcon]]
-    ) -> list[tuple[str, AppIcon]]:
-        """Tantos ícones, na ordem, quantos cabem em `MAX_ENVELOPE_BYTES` (o real é medido)."""
-        base = serialized_size(
-            self._envelopes.tv_apps_v2([(a.package, a.label, None) for a in apps])
-        )
-        chunk: list[tuple[str, AppIcon]] = []
-        total = base
-        for package, icon in pending:
-            cost = ((len(icon.data) + 2) // 3) * 4 + len(icon.mime) + _ICON_FRAMING_BYTES
-            if total + cost > MAX_ENVELOPE_BYTES:
-                break
-            chunk.append((package, icon))
-            total += cost
-        # A estimativa tem folga, mas a regra é o tamanho real: tira ícones até caber.
-        while chunk:
-            icons = dict(chunk)
-            real = serialized_size(
-                self._envelopes.tv_apps_v2(
-                    [(a.package, a.label, icons.get(a.package)) for a in apps]
-                )
-            )
-            if real <= MAX_ENVELOPE_BYTES:
-                break
-            chunk.pop()
-        return chunk

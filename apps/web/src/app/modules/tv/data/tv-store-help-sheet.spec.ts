@@ -1,3 +1,4 @@
+import { HttpErrorResponse } from '@angular/common/http';
 import { TestBed } from '@angular/core/testing';
 import { FailureHelpService } from '../../../shared/ui/help-sheet/failure-help.service';
 import { TvStore } from './tv-store';
@@ -5,8 +6,10 @@ import {
   api,
   createTvStore,
   disposeTvStore,
+  emit,
   flush,
   help,
+  hot,
   identify,
   online,
   problem,
@@ -176,6 +179,49 @@ describe('TvStore', () => {
       const id = store.shortcuts()![0].id;
       await store.renameShortcut(id, 'Novo nome');
       expect(help()?.help.title).toBe('Sem Internet');
+    });
+
+    describe('"O PC está reconectando."', () => {
+      const unavailable = (extra: object) =>
+        new HttpErrorResponse({
+          status: 503,
+          error: { type: 'https://uniover.app/problems/agent-offline', ...extra },
+        });
+      const failWith = async (error: unknown) => {
+        await started();
+        api.sendKey.mockRejectedValueOnce(error);
+        await store.sendKey('OK');
+        expect(help()).not.toBeNull();
+        await vi.advanceTimersByTimeAsync(1_000);
+      };
+
+      it('ends when the state arrives with the PC connected, and no key is sent again', async () => {
+        await failWith(unavailable({ reconnecting: true }));
+        expect(help()?.help.message).toBe('O PC está reconectando.');
+        expect(help()?.ended).toBe(false);
+        emit('tv.state', hot);
+        expect(help()?.ended).toBe(true);
+        expect(api.sendKey).toHaveBeenCalledTimes(1);
+      });
+
+      it('goes on while the state says that the PC is away, or only the apps arrive', async () => {
+        await failWith(unavailable({ reconnecting: true }));
+        emit('tv.shortcuts', []);
+        expect(help()?.ended).toBe(false);
+        emit('tv.state', { ...hot, agentOnline: false });
+        expect(help()?.ended).toBe(false);
+      });
+
+      it.each([
+        ['a PC that does not answer', unavailable({ reconnecting: true, stalled: true })],
+        ['a PC that is off', unavailable({})],
+        ['a TV that did not answer', problem(504, 'agent-timeout')],
+        ['the network', new HttpErrorResponse({ status: 0 })],
+      ])('the sheet of %s stays when the PC returns', async (_name, error) => {
+        await failWith(error);
+        emit('tv.state', hot);
+        expect(help()?.ended).toBe(false);
+      });
     });
   });
 });

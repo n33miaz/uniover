@@ -1,0 +1,115 @@
+<dialog
+  #dialog
+  class="sheet ui-dialog flat"
+  aria-labelledby="pc-access-title"
+  aria-describedby="pc-access-step pc-access-text"
+  [attr.aria-busy]="busy() ? 'true' : null"
+  (cancel)="leave($event)"
+>
+  <div class="content">
+    <app-tv-scene [scene]="view().scene" [pose]="cards() ? 'small' : 'middle'" [left]="left()" />
+    @if (cards(); as cards) {
+      <ul class="cards" [attr.aria-label]="view().title">
+        @for (card of cards; track card.id) {
+          <li>
+            <button type="button" class="card" (click)="card.choose()">
+              <span class="tv" aria-hidden="true"></span>
+              <b>{{ card.name }}</b>
+            </button>
+          </li>
+        }
+      </ul>
+    }
+
+    <div class="tv-name">
+      <h2 id="pc-access-title" i18n="@@tv.access.title">Usar Também pelo PC</h2>
+      <span> · {{ name() }}</span>
+    </div>
+
+    <ng-template #words>
+      @for (now of [view()]; track now.title) {
+        <div class="ui-rise">
+          <h3 id="pc-access-step" class="title">{{ now.title }}</h3>
+          <p id="pc-access-text" class="text">{{ now.text }}</p>
+          @if (stuck(); as more) {
+            <p class="text">{{ more }}</p>
+          }
+        </div>
+      }
+    </ng-template>
+    <div class="words">
+      <div role="status">
+        @if (!problem()) {
+          <ng-container [ngTemplateOutlet]="words" />
+        }
+      </div>
+      <div role="alert">
+        @if (problem()) {
+          <ng-container [ngTemplateOutlet]="words" />
+        }
+      </div>
+      <!-- The words of every phase hold the room, unseen, so the height is the same in all of them at any letter size. -->
+      @for (other of allViews(); track $index) {
+        <div class="ghost" aria-hidden="true">
+          <b class="title" [attr.data-text]="other.title"></b>
+          <span class="text" [attr.data-text]="other.text"></span>
+        </div>
+      }
+    </div>
+  </div>
+
+  <div class="footer answers sheet-buttons">
+    @let main = view().main;
+    @if (main === 'leave' || main === 'type' || main === 'move') {
+      <button type="button" class="ui-btn secondary" (click)="leave()" i18n="@@tv.pair.cancel">
+        Cancelar
+      </button>
+    } @else if (main === 'wait' || main === 'retry') {
+      <button type="button" class="ui-btn secondary" (click)="leave()" i18n="@@tv.pair.close">
+        Fechar
+      </button>
+    }
+    @switch (main) {
+      @case ('type') {
+        <button
+          type="button"
+          class="ui-btn primary"
+          (click)="access.answer(true)"
+          i18n="@@tv.access.type"
+        >
+          Digitar Código
+        </button>
+      }
+      @case ('move') {
+        <button
+          type="button"
+          class="ui-btn primary"
+          (click)="access.answer(true)"
+          i18n="@@tv.access.move"
+        >
+          Trocar a TV
+        </button>
+      }
+      @case ('retry') {
+        <button
+          type="button"
+          class="ui-btn primary"
+          (click)="access.retry()"
+          i18n="@@tv.pair.retry"
+        >
+          Tentar de Novo
+        </button>
+      }
+      @case ('ready') {
+        <button type="button" class="ui-btn primary" (click)="leave()" i18n="@@tv.pair.ready">
+          Pronto
+        </button>
+      }
+      @case ('close') {
+        <button type="button" class="ui-btn primary" (click)="leave()" i18n="@@tv.pair.close">
+          Fechar
+        </button>
+      }
+    }
+  </div>
+</dialog>

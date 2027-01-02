@@ -8,6 +8,10 @@ export const PC_MODULE = 'module:pc';
 export const PC_SCREEN = 'pc:screen';
 /** Trocar arquivos com o PC que a própria pessoa conectou: só vale com o controle do PC, como a tela. */
 export const PC_FILES = 'pc:files';
+/** Usar o ar-condicionado, com a conta da marca que a própria pessoa conecta. */
+export const CLIMATE_MODULE = 'module:climate';
+/** Usar o robô aspirador que a própria pessoa conecta, só pelo app no Android. */
+export const VACUUM_MODULE = 'module:vacuum';
 
 /** As ações da TV: cada uma só vale com o módulo da TV (a API recusa a lista que traga uma sem ele). */
 export const TV_ACTIONS = [
@@ -39,9 +43,26 @@ export const CATALOG: readonly string[] = [
   PC_MODULE,
   PC_SCREEN,
   PC_FILES,
+  CLIMATE_MODULE,
+  VACUUM_MODULE,
 ];
 
-const MODULES: readonly string[] = [TV_MODULE, TRAINING_MODULE, SHOPPING_MODULE, PC_MODULE];
+const MODULES: readonly string[] = [
+  TV_MODULE,
+  TRAINING_MODULE,
+  SHOPPING_MODULE,
+  PC_MODULE,
+  CLIMATE_MODULE,
+  VACUUM_MODULE,
+];
+
+/** O que só entra interruptor por interruptor: nenhum modelo pronto liga, nem o "acesso completo". */
+const ONE_BY_ONE: readonly string[] = [CLIMATE_MODULE, VACUUM_MODULE];
+
+/** Tudo o que o seletor mostra como interruptor: o catálogo sem a permissão legada do histórico. */
+export const OFFERED: readonly string[] = CATALOG.filter(
+  (permission) => permission !== LEGACY_HISTORY,
+);
 
 /** Modelo "só controlar a TV": o mesmo que a API concede a um convite sem lista (a TV inteira, menos editar atalhos). */
 export const TV_CONTROL_ONLY: readonly string[] = [
@@ -56,11 +77,12 @@ export const TV_CONTROL_ONLY: readonly string[] = [
 export const TRAINING_ONLY: readonly string[] = [TRAINING_MODULE];
 
 /**
- * Modelo "acesso completo": todos os módulos e ações que a tela oferece. É o padrão do convite, para a conta nova usar o
- * próprio PC, a TV, o Treino e as Compras sem depender de ninguém. O PC é sempre o que a própria pessoa conectou.
+ * Modelo "acesso completo": todos os módulos e ações que a tela oferece, menos o Ar e o Aspirador, que se ligam um a um. É o
+ * padrão do convite, para a conta nova usar o próprio PC, a TV, o Treino e as Compras sem depender de ninguém. O PC é sempre
+ * o que a própria pessoa conectou.
  */
-export const COMPLETE_ACCESS: readonly string[] = CATALOG.filter(
-  (permission) => permission !== LEGACY_HISTORY,
+export const COMPLETE_ACCESS: readonly string[] = OFFERED.filter(
+  (permission) => !ONE_BY_ONE.includes(permission),
 );
 
 /** Os modelos prontos do seletor; `custom` é "o que não bate com nenhum modelo". */
@@ -131,10 +153,14 @@ export function hasModule(permissions: readonly string[]): boolean {
   return permissions.some((permission) => MODULES.includes(permission));
 }
 
-/** Qual modelo pronto a lista é (só conta o que a tela conhece); `custom` se não for nenhum. */
+/**
+ * Qual modelo pronto a lista é (só conta o que a tela conhece); `custom` se não for nenhum. O "acesso completo" vale com ou sem
+ * o Ar e o Aspirador; nos outros modelos eles contam.
+ */
 export function modelOf(permissions: readonly string[]): PermissionModel {
   const list = visible(known(permissions));
-  if (samePermissions(list, COMPLETE_ACCESS)) return 'complete';
+  const withoutOneByOne = list.filter((permission) => !ONE_BY_ONE.includes(permission));
+  if (samePermissions(withoutOneByOne, COMPLETE_ACCESS)) return 'complete';
   if (samePermissions(list, visible(TV_CONTROL_ONLY))) return 'tv-control';
   if (samePermissions(list, TRAINING_ONLY)) return 'training';
   return 'custom';
@@ -146,12 +172,18 @@ const MODEL_PERMISSIONS: Readonly<Record<Exclude<PermissionModel, 'custom'>, rea
   training: TRAINING_ONLY,
 };
 
-/** Troca o que a tela conhece pelo modelo, mantendo o que ela não sabe nomear (ver `normalizePermissions`). */
+/**
+ * Troca o que a tela conhece pelo modelo, mantendo o que ela não sabe nomear (ver `normalizePermissions`). O "acesso completo"
+ * também mantém o Ar e o Aspirador como estão; os outros modelos os desligam.
+ */
 export function applyModel(
   current: readonly string[],
   model: Exclude<PermissionModel, 'custom'>,
 ): readonly string[] {
-  const kept = current.filter((permission) => !isKnown(permission));
+  const kept = current.filter(
+    (permission) =>
+      !isKnown(permission) || (model === 'complete' && ONE_BY_ONE.includes(permission)),
+  );
   return normalizePermissions([...MODEL_PERMISSIONS[model], ...kept]);
 }
 
@@ -213,6 +245,10 @@ export function permissionOptionLabel(permission: string): string {
       return $localize`:@@settings.people.option.pc-screen:Ver a tela do PC`;
     case PC_FILES:
       return $localize`:@@settings.people.option.pc-files:Trocar arquivos com o PC`;
+    case CLIMATE_MODULE:
+      return $localize`:@@settings.people.option.climate:Usar o Ar`;
+    case VACUUM_MODULE:
+      return $localize`:@@settings.people.option.vacuum:Usar o Aspirador`;
     default:
       return permission;
   }

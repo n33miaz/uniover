@@ -543,4 +543,119 @@ describe('TvAddFlowState in the app', () => {
       expect(question).not.toHaveBeenCalled();
     });
   });
+
+  describe('a TV that accepts too late', () => {
+    const tv = { id: 'n1', family: 'android', name: 'Sala' };
+    const done = () => plugin.pairing({ id: 'f1', phase: 'done', tv });
+    let answer!: (value: unknown) => void;
+    const pending = (method: 'pairStart' | 'pairFinish') =>
+      plugin[method].mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    const leave = (how: string) => (how === 'leaving' ? flow.ngOnDestroy() : flow.back());
+    /** A TV that only asks on its screen, waiting for the person. */
+    const toAllow = async () => {
+      plugin.pairStart.mockResolvedValue({ method: 'allow' });
+      await flow.scan();
+      void flow.choose(flow.found()[0]);
+      await settle();
+    };
+    const sendCode = async () => {
+      await toCode();
+      pending('pairFinish');
+      flow.typeCode('a3f09c');
+      return { sent: flow.pair(true) };
+    };
+    const forgotten = async () => {
+      await settle();
+      expect(plugin.forget).toHaveBeenCalledWith({ id: 'n1' });
+      expect(phones.linked()).toEqual({});
+    };
+
+    beforeEach(() => vi.useFakeTimers());
+
+    it.each(['leaving', 'going back'])('is forgotten when it allows after %s', async (how) => {
+      await mount();
+      await toAllow();
+      expect(flow.phase()).toBe('waiting');
+      leave(how);
+      done();
+      await forgotten();
+    });
+
+    it.each(['leaving', 'going back'])(
+      'is forgotten when it was asked and %s came before the answer',
+      async (how) => {
+        await mount();
+        pending('pairStart');
+        await flow.scan();
+        void flow.choose(flow.found()[0]);
+        await settle();
+        leave(how);
+        answer({ method: 'allow' });
+        done();
+        await forgotten();
+      },
+    );
+
+    it('is forgotten when it allows after the question timed out', async () => {
+      await mount();
+      pending('pairStart');
+      await flow.scan();
+      void flow.choose(flow.found()[0]);
+      await vi.advanceTimersByTimeAsync(flow.waitMs);
+      expect(flow.failure()).toBe('timeout');
+      done();
+      await forgotten();
+    });
+
+    it('is forgotten when it allows after the countdown and the person left', async () => {
+      await mount();
+      await toAllow();
+      await vi.advanceTimersByTimeAsync(flow.allowSeconds * 1000);
+      expect(flow.phase()).toBe('expired');
+      flow.ngOnDestroy();
+      done();
+      await forgotten();
+    });
+
+    it.each(['leaving', 'going back'])(
+      'is forgotten when the code is answered after %s',
+      async (how) => {
+        await mount();
+        const { sent } = await sendCode();
+        leave(how);
+        answer({ tv });
+        await sent;
+        await forgotten();
+      },
+    );
+
+    it('is forgotten when the code is answered after the step gave up', async () => {
+      await mount();
+      const { sent } = await sendCode();
+      await vi.advanceTimersByTimeAsync(flow.waitMs);
+      await sent;
+      expect(flow.failure()).toBe('timeout');
+      answer({ tv });
+      await forgotten();
+    });
+
+    it.each(['code', 'allow'])('keeps the TV saved before (%s)', async (method) => {
+      await mount();
+      plugin.has('n1');
+      await phones.keep(tv, 'casa');
+      if (method === 'code') {
+        const { sent } = await sendCode();
+        flow.ngOnDestroy();
+        answer({ tv });
+        await sent;
+      } else {
+        await toAllow();
+        flow.ngOnDestroy();
+        done();
+      }
+      await settle();
+      expect(plugin.forget).not.toHaveBeenCalled();
+      expect(phones.linked()).toEqual({ n1: 'casa' });
+    });
+  });
 });

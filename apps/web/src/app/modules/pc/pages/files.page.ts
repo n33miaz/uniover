@@ -16,6 +16,7 @@ import {
 import { LoadingFrame } from '../../../shared/ui/skeleton/loading-frame';
 import { Skeleton } from '../../../shared/ui/skeleton/skeleton';
 import { PcFiles } from '../data/pc-files';
+import { PcFilesAccess } from '../data/pc-files-access';
 import {
   PcFilesManager,
   type PcFilesAnswer,
@@ -35,6 +36,7 @@ import { PcFilesNameSheet } from '../ui/files-name-sheet';
 import { PcFilesLeave } from '../ui/pc-files-leave';
 import { PcIcon } from '../ui/pc-icon';
 import { PcSheet } from '../ui/pc-sheet';
+import { PcFilesAccessRow } from './files-access';
 import { conflictHeading, wordsOf } from './files.page.words';
 
 type Sheet =
@@ -51,6 +53,7 @@ type Sheet =
   imports: [
     LoadingFrame,
     PcConfirmSheet,
+    PcFilesAccessRow,
     PcFilesBar,
     PcFilesList,
     PcFilesMenuSheet,
@@ -61,8 +64,19 @@ type Sheet =
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
+    <!-- Out of the blocks below: both use it. -->
+    <input
+      #picker
+      type="file"
+      multiple
+      hidden
+      [attr.data-live-work]="'off'"
+      aria-label="Arquivos para o PC"
+      i18n-aria-label="@@pc.files.picker"
+      (change)="picked(picker)"
+    />
     @if (closedText(); as text) {
-      <p class="ui-notice">{{ text }}</p>
+      <p #why class="ui-notice" tabindex="-1">{{ text }}</p>
     } @else {
       <div class="top">
         <nav aria-label="Caminho da pasta" i18n-aria-label="@@pc.files.trail.label">
@@ -180,17 +194,9 @@ type Sheet =
           </div>
         </app-loading-frame>
       }
-
-      <input
-        #picker
-        type="file"
-        multiple
-        hidden
-        [attr.data-live-work]="'off'"
-        aria-label="Arquivos para o PC"
-        i18n-aria-label="@@pc.files.picker"
-        (change)="picked(picker)"
-      />
+    }
+    <app-pc-files-access (focusLeft)="focusPage()" />
+    @if (!closedText()) {
       <app-pc-files-bar (renaming)="renameSelected()" />
 
       @switch (sheet()?.kind) {
@@ -301,6 +307,7 @@ export class FilesPage {
   protected readonly manager = inject(PcFilesManager);
   protected readonly files = inject(PcFiles);
   private readonly store = inject(PcStore);
+  private readonly access = inject(PcFilesAccess);
   private readonly doc = inject(DOCUMENT);
   private readonly injector = inject(Injector);
 
@@ -320,6 +327,7 @@ export class FilesPage {
   private readonly list = viewChild(PcFilesList);
   private readonly current = viewChild<ElementRef<HTMLElement>>('here');
   private readonly way = viewChild<ElementRef<HTMLElement>>('way');
+  private readonly why = viewChild<ElementRef<HTMLElement>>('why');
   private readonly nameSheet = viewChild<PcFilesNameSheet>('name');
   /** The file whose actions are on show: its sheet closes before the action begins. */
   private acting: PcPlaceRow | null = null;
@@ -333,8 +341,11 @@ export class FilesPage {
     if (!this.files.allowed()) {
       return $localize`:@@pc.files.forbidden:Sua conta não tem permissão para arquivos.`;
     }
-    return this.store.capabilities().includes(PC_FILES_CAPABILITY)
-      ? null
+    // Turned off a moment ago: the PC may still be about to say it no longer offers them.
+    const off = this.access.state()?.on === false;
+    if (!off && this.store.capabilities().includes(PC_FILES_CAPABILITY)) return null;
+    return off || this.access.turnedOffHere()
+      ? $localize`:@@pc.files.access.closed:Os arquivos pelo celular estão desligados. Ligue os arquivos no programa do PC.`
       : $localize`:@@pc.files.unsupported:Este PC ainda não troca arquivos. Ligue os arquivos no programa do PC.`;
   });
   protected readonly here = computed(() => this.manager.trail().at(-1) ?? '');
@@ -375,7 +386,9 @@ export class FilesPage {
   constructor() {
     inject(PcFilesLeave);
     // What this visit told was seen; what happens later waits for the next one.
-    inject(DestroyRef).onDestroy(() => this.files.clear());
+    const destroy = inject(DestroyRef);
+    destroy.onDestroy(() => this.files.clear());
+    this.access.visit(destroy);
     // The first answer of the shell may still be on its way with the permissions, or with what the PC declares.
     let entered = false;
     effect(() => {
@@ -425,6 +438,11 @@ export class FilesPage {
     if (!list?.focusOn(focus.id, focus.index)) {
       this.current()?.nativeElement.focus({ preventScroll: true });
     }
+  }
+
+  /** Where the person is, or why there is nothing here. */
+  protected focusPage(): void {
+    (this.current() ?? this.why())?.nativeElement.focus();
   }
 
   // ---- the list ----------------------------------------------------------------------------------
@@ -490,7 +508,8 @@ export class FilesPage {
     const chosen = Array.from(picker.files ?? []);
     // The same file can be picked again.
     picker.value = '';
-    if (chosen.length === 0) return;
+    // Sending may have closed while the picker of the system was open: the page already tells why.
+    if (chosen.length === 0 || this.closedText() !== null) return;
     tick();
     this.manager.send(chosen);
   }

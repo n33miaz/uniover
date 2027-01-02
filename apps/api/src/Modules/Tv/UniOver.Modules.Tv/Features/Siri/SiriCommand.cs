@@ -115,6 +115,8 @@ internal sealed class SiriCommandHandler(
             return new SiriResult(SiriStatus.BadRequest);
         }
 
+        code = SiriActions.CurrentOf(token.Actions, code);
+
         // A TV é a da chave. Se o atalho citar uma, tem de ser a mesma: um atalho montado para outra TV não pode "dar certo".
         // A record that was joined is the TV that stayed, in the key and in the shortcut, before and after that record is erased.
         var names = !string.IsNullOrWhiteSpace(request!.Tv);
@@ -157,7 +159,7 @@ internal sealed class SiriCommandHandler(
 
         if (target.IsAppOnly)
         {
-            return new SiriResult(SiriStatus.Ran, null, TvSendOutcome.Failed(TvSendStatus.AppOnly));
+            return new SiriResult(SiriStatus.Ran, null, target.WithoutPc);
         }
 
         current.Set(target);

@@ -15,6 +15,7 @@ import {
   untracked,
   viewChild,
 } from '@angular/core';
+import { PcChoice } from '../../../core/direct/pc-choice';
 import { registerUnsavedWork } from '../../../core/pwa/unsaved-work';
 import { PcArmed } from '../data/pc-armed';
 import type { PcFailure } from '../data/pc-failure';
@@ -30,6 +31,7 @@ import {
   isLongPaste,
   lineText,
   type FieldState,
+  type PasteOutcome,
   type TextDiff,
 } from '../input/live-typing';
 import { canReadPhoneText, readPhoneText } from '../input/phone-clipboard';
@@ -102,6 +104,7 @@ export class PcLiveKeyboard {
   private readonly store = inject(PcStore);
   private readonly input = inject(PcInput);
   private readonly armed = inject(PcArmed);
+  private readonly choice = inject(PcChoice);
   private readonly field = viewChild.required<ElementRef<HTMLTextAreaElement>>('field');
 
   readonly disabled = input(false);
@@ -121,6 +124,7 @@ export class PcLiveKeyboard {
 
   protected composing = false;
   private readonly doc = inject(DOCUMENT);
+  private readonly destroyRef = inject(DestroyRef);
   /**
    * O modo teclado: ligado pelo botão do teclado e desligado por ele, ou quando o sistema fecha o teclado (voltar do
    * Android, "Concluído" do iOS) ou o foco vai para outro lugar. Tocar nas teclas da tela tira o foco do campo por um
@@ -219,7 +223,7 @@ export class PcLiveKeyboard {
     // Um atalho (ou uma tecla com modificador) mexeu no texto do PC por fora: o campo recomeça do que o PC tem.
     const stopDiverge = this.input.onDiverge(() => this.reset());
     this.keyboard.start();
-    inject(DestroyRef).onDestroy(() => {
+    this.destroyRef.onDestroy(() => {
       stopFailure();
       stopIdle();
       stopDiverge();
@@ -381,25 +385,45 @@ export class PcLiveKeyboard {
   }
 
   /**
-   * Pastes on the PC, in one tap, what was copied on this phone: by the clipboard of the PC and the paste keys, or typed on a PC
-   * without it. The read comes before anything else (see `readPhoneText`), and the phone keyboard stays open.
+   * Pastes on the PC, in one tap, what was copied on this phone (see `PcInput.pasteText`). The read comes before anything else
+   * (see `readPhoneText`), and the phone keyboard stays open. A text that did not go is still copied on the phone: another tap
+   * sends it again.
    */
   protected async pasteFromPhone(): Promise<void> {
     tick();
+    const asked = this.choice.scope();
     const read = readPhoneText();
     this.restore();
     const text = await read;
-    // The keyboard was closed, or the PC left, while the phone asked for permission.
+    // The page was closed, or the account or the PC changed, while the phone asked for permission.
+    if (this.destroyRef.destroyed || this.choice.scope() !== asked) return;
+    // The keyboard was closed, or the PC left, meanwhile.
     if (!this.wanted || !this.store.canSend()) return;
     if (text === null) this.failed.emit(this.unreadable);
     else if (text === '') this.failed.emit(this.nothingCopied);
     else {
-      const diff = { erase: 0, insert: text };
       this.armed.clear();
-      this.input.paste(diff);
-      this.recordEcho((echo) => echo.edit(diff));
-      this.reset();
+      const settle = this.liveEcho.hold();
+      const outcome = await this.input.pasteText(text);
+      if (this.destroyRef.destroyed) return;
+      const unsure = outcome.typed || UNCERTAIN_FAILURES.has(outcome.failure?.kind ?? '');
+      if (!outcome.failure) settle((echo) => echo.edit({ erase: 0, insert: text }));
+      else settle(unsure && !outcome.written ? (echo) => echo.failed() : null);
+      this.keyboard.measureCovered();
+      this.tellPaste(outcome, unsure);
     }
+  }
+
+  /** What the person has to know of a paste that ended; one that was typed whole shows in the echo. */
+  private tellPaste({ failure, written }: PasteOutcome, unsure: boolean): void {
+    // The PC or the account changed, or a failure before it, already told, took it from the line.
+    if (failure?.kind === 'cancelled') return;
+    if (written) {
+      // The keys were sent, but only the program in front knows if it pasted.
+      const there = $localize`:@@pc.clipboard.paste-by-hand:O texto já está no PC. Se não apareceu, é só colar lá.`;
+      this.failed.emit(failure ? `${failure.message} ${there}` : there);
+    } else if (failure && unsure) this.failed.emit(this.maybeLost);
+    else if (failure && !NOTED_FAILURES.has(failure.kind)) this.failed.emit(failure.message);
   }
 
   /** Esconde ou mostra o eco do que se digita. Só a escolha fica guardada; o texto nunca. */
@@ -419,7 +443,12 @@ export class PcLiveKeyboard {
     this.recordEcho((echo) => echo.failed());
     if (failure.kind === 'cancelled' || (droppedEdits && kind === 'key')) {
       this.failed.emit(this.notSent);
-    } else if (kind === 'edit' && UNCERTAIN_FAILURES.has(failure.kind)) {
+    } else if (
+      kind === 'edit' &&
+      UNCERTAIN_FAILURES.has(failure.kind) &&
+      // Refused before anything was typed: what the person must read is "Aceite no PC", which this would cover.
+      !failure.acceptOnPc
+    ) {
       this.failed.emit(this.maybeLost);
     } else if (!NOTED_FAILURES.has(failure.kind)) this.failed.emit(failure.message);
   }

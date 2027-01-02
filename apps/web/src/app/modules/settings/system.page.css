@@ -12,9 +12,10 @@
   gap: var(--space-3);
 }
 
-/* Fechado, o grupo é só a linha do nome. */
+/* Fechado, o grupo é só a linha do nome; a folga de baixo acompanha a dobra. */
 .config-group {
   padding: var(--space-1) var(--space-4);
+  transition: padding-bottom var(--dur-base) var(--ease-out);
 }
 
 .config-group[open] {
@@ -69,6 +70,12 @@
 
 .switch-line + .source {
   margin-top: calc(-1 * var(--space-2));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .config-group {
+    transition: none;
+  }
 }
 
 /* A confirmação de um interruptor aparece onde a pessoa está, e não no fim da página. */

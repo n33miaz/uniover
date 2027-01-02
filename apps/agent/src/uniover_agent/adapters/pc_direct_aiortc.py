@@ -124,6 +124,21 @@ def prepare_offer(sdp: str, extra_ranges: ExtraRanges = ()) -> str:
     return "\r\n".join(kept) + "\r\n"
 
 
+def new_connection(aiortc: Any, ice_servers: tuple[IceServer, ...]) -> Any:
+    """A connection with these ICE servers only; with none, no STUN or TURN is used."""
+    servers = [
+        aiortc.RTCIceServer(
+            urls=list(server.urls),
+            username=server.username.get_secret_value() if server.username is not None else None,
+            credential=server.credential.get_secret_value()
+            if server.credential is not None
+            else None,
+        )
+        for server in ice_servers
+    ]
+    return aiortc.RTCPeerConnection(aiortc.RTCConfiguration(iceServers=servers))
+
+
 async def create_local_answer(peer: Any, extra_ranges: ExtraRanges) -> str:
     # A coleta ICE roda em tarefas filhas e herda as faixas desta resposta.
     with _host_extra_ranges.set(extra_ranges):
@@ -152,19 +167,7 @@ class AiortcPeer:
     async def accept_offer(self, sdp: str) -> str:
         aiortc = await load_aiortc()
         offer = prepare_offer(sdp, self._extra_ranges)
-        servers = [
-            aiortc.RTCIceServer(
-                urls=list(server.urls),
-                username=server.username.get_secret_value()
-                if server.username is not None
-                else None,
-                credential=server.credential.get_secret_value()
-                if server.credential is not None
-                else None,
-            )
-            for server in self._ice_servers
-        ]
-        pc = aiortc.RTCPeerConnection(aiortc.RTCConfiguration(iceServers=servers))
+        pc = new_connection(aiortc, self._ice_servers)
         self._pc = pc
 
         async def on_state() -> None:

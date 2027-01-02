@@ -69,6 +69,8 @@ p {
 
 .remote {
   --ring-max: min(100vw - var(--module-left) - var(--module-right) - 4px, 480px);
+  /* The size of the round keys of the TV, which gives the height of the keys under the ring. */
+  --round: clamp(64px, 8.6dvh, 84px);
   display: flex;
   flex: 1 1 0;
   flex-direction: column;
@@ -84,17 +86,22 @@ app-loading-frame {
   inset: 0;
 }
 
-/*
- * The TV has one more row of small keys under its ring. Its room stays, while there is some to spare, so the ring is at the
- * same height in both.
- */
-.remote:not(.blank)::after {
-  content: '';
-  flex: 0 1000 44px;
-  order: 1;
+/* The quick keys, in the place where the TV has one more row of small keys under its ring. */
+.quick {
+  flex: none;
+  min-height: var(--tap);
 }
-.bottom {
-  order: 2;
+/*
+ * With height to spare, the quick keys, the modes and the wind are at the same distance. It is half of what the lower keys of
+ * the TV would leave over there, so the other pieces stay where they are, up to a ceiling.
+ */
+@media (min-height: 700px), (min-aspect-ratio: 6/5) {
+  .remote {
+    --between: clamp(6px, var(--round) - 55.5px, 24px);
+  }
+  .quick {
+    margin-bottom: calc(var(--between) - 6px);
+  }
 }
 /* An open sheet is on the top layer: it takes no gap of the column. */
 app-climate-switch-sheet,
@@ -106,7 +113,7 @@ app-climate-off-sheet {
 /* The room between the header and the ring. What is left over in height goes to the three gaps around the ring, as in the TV. */
 .strip {
   display: grid;
-  flex: 1 0 48px;
+  flex: 1 0 54px;
   align-content: center;
   justify-items: center;
   color: var(--a-ink2);
@@ -116,7 +123,7 @@ app-climate-off-sheet {
 }
 /* One line more: whose the unit is stays above what it does. */
 .strip.received {
-  flex-basis: 66px;
+  flex-basis: 70px;
 }
 .blank .strip {
   flex-grow: 0;
@@ -225,14 +232,14 @@ app-climate-off-sheet {
   .air {
     max-width: 60rem;
   }
+  .remote {
+    --round: clamp(60px, 12dvh, 92px);
+  }
   .remote:not(.blank) {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    grid-template-rows: 1fr auto 1fr;
+    grid-template-rows: 1fr auto auto 1fr;
     column-gap: var(--space-4);
-  }
-  .remote:not(.blank)::after {
-    content: none;
   }
   .remote:not(.blank) .strip {
     grid-area: 1 / 2;
@@ -240,10 +247,17 @@ app-climate-off-sheet {
     padding-bottom: var(--space-2);
   }
   .stage {
-    grid-area: 1 / 1 / 4;
+    grid-area: 1 / 1 / 5;
+  }
+  .quick {
+    grid-area: 2 / 2;
+    min-height: 0;
+  }
+  .quick:empty {
+    margin-bottom: 0;
   }
   .bottom {
-    grid-area: 2 / 2;
+    grid-area: 3 / 2;
   }
 }
 @media (min-aspect-ratio: 6/5) and (max-height: 500px) {
@@ -252,8 +266,7 @@ app-climate-off-sheet {
   }
 }
 @media (prefers-reduced-motion: no-preference) {
-  .notice,
-  .left {
+  .notice {
     animation: notice-in var(--dur-base) var(--ease-out);
   }
 }

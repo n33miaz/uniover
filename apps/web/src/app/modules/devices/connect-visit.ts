@@ -167,6 +167,11 @@ export class ConnectVisit {
     return true;
   }
 
+  /** A pessoa vai trocar de conta aqui: o passo fica para quem entrar, e o computador não. */
+  release(): void {
+    this.update({ userId: null, pc: null });
+  }
+
   /** Volta ao primeiro passo. O computador que ainda não se conectou fica guardado: `begin` conta desde a aprovação dele. */
   restart(): void {
     this.held.clear();

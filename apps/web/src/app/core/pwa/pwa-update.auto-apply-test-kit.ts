@@ -11,6 +11,10 @@ import {
 import { installFakeMessageChannel } from './sw-clients-test-kit';
 import { UnsavedWork } from './unsaved-work';
 
+/**
+ * A troca automática do worker novo: sem toque e sem esperar a pessoa parar, mas só num momento seguro (próxima navegação ou
+ * aba indo para segundo plano) e nunca sobre trabalho em curso, aqui ou noutra aba.
+ */
 export class FakeWorker extends EventTarget {
   state = 'installed';
   /** Janelas do app que o worker diz existir (a desta aba entre elas); `null`: não responde à pergunta. */
@@ -60,6 +64,15 @@ export const flush = () => new Promise((resolve) => setTimeout(resolve));
 /** A troca decide em passos assíncronos (abas, escritas): deixa todos correrem. */
 export async function settle(): Promise<void> {
   for (let i = 0; i < 6; i++) await flush();
+}
+
+export function visibility(state: 'visible' | 'hidden'): void {
+  vi.spyOn(document, 'visibilityState', 'get').mockReturnValue(state);
+}
+
+export async function takeOver(container: EventTarget): Promise<void> {
+  container.dispatchEvent(new Event('controllerchange'));
+  await settle();
 }
 
 /** Fake message channel for each test, and the globals a test replaces put back after it. */

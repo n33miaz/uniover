@@ -12,6 +12,7 @@ import argparse
 import asyncio
 import contextlib
 import logging
+import os
 import threading
 from collections.abc import Sequence
 from functools import partial
@@ -108,6 +109,15 @@ class _Links:
         return ApiLink(PrelogonTransport(settings), envelopes, gate, peer)
 
 
+def lock_missing() -> bool:
+    """O serviço não lê a trava, só vê se ela existe: uma inválida não aparece aqui."""
+    try:
+        os.lstat(win.data_dir() / "unlock.json")
+    except OSError as exc:
+        return isinstance(exc, FileNotFoundError)
+    return False
+
+
 def _version() -> str:
     from uniover_agent.composition.presence import service_version  # noqa: PLC0415
 
@@ -129,7 +139,10 @@ async def _serve(data: Path, stop_signal: threading.Event, start: StartLog) -> N
     service = PrelogonService(
         load=partial(load_settings, data),
         connect=_Links(),
-        helper=HelperClient(on_ready=partial(start.step, "ajudante da tela de entrada encontrado")),
+        helper=HelperClient(
+            on_ready=partial(start.step, "ajudante da tela de entrada encontrado"),
+            lock_missing=lock_missing,
+        ),
         version=_version(),
         start=start,
     )

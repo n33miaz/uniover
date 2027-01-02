@@ -113,3 +113,8 @@
   color: var(--a-ink2);
   font-size: var(--fs-small);
 }
+
+app-pc-owner {
+  display: block;
+  margin-top: var(--space-3);
+}

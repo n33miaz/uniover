@@ -50,6 +50,9 @@ internal sealed record DevicesAppOptions
     /// <summary>Chaves de configuração a mais, aplicadas por último (para conferir que uma chave não tem efeito, por exemplo).</summary>
     public IReadOnlyDictionary<string, string?>? ExtraSettings { get; init; }
 
+    /// <summary>The modules whose tables this host also needs, besides Identity, Devices and TV.</summary>
+    public Func<string, DbContext>[] MoreModules { get; init; } = [];
+
     public int? TokenCacheSeconds { get; init; }
 
     public int? TokenFailureLimit { get; init; }
@@ -123,7 +126,8 @@ internal sealed class DevicesApp : IAsyncDisposable
         options ??= new DevicesAppOptions();
 
         // A aprovação com "Para quem" cria a TV no mesmo commit, então o schema do módulo TV precisa existir.
-        var database = await postgres.CreateMigratedDatabaseAsync(IdentityApp.CreateContext, CreateContext, Tv.TvApp.CreateContext);
+        var database = await postgres.CreateMigratedDatabaseAsync(
+            [IdentityApp.CreateContext, CreateContext, Tv.TvApp.CreateContext, .. options.MoreModules]);
 
         var password = IdentityApp.NewPassword();
         var ownerEmail = "dono@uniover.test";
@@ -389,10 +393,10 @@ internal sealed class DevicesApp : IAsyncDisposable
 
     // ---- passkey (confirmação da aprovação) ----
 
-    public async Task RegisterPasskeyAsync(LoggedIn login, VirtualAuthenticator authenticator)
+    public async Task RegisterPasskeyAsync(LoggedIn login, VirtualAuthenticator authenticator, string? password = null)
     {
         using var begin = await SendAsync(
-            HttpMethod.Post, "/api/v1/identity/passkeys/registration/options", new { password = OwnerPassword }, login.AccessToken);
+            HttpMethod.Post, "/api/v1/identity/passkeys/registration/options", new { password = password ?? OwnerPassword }, login.AccessToken);
         begin.StatusCode.Should().Be(System.Net.HttpStatusCode.OK);
         var opened = await JsonAsync(begin);
         var challengeId = opened.GetProperty("challengeId").GetGuid();

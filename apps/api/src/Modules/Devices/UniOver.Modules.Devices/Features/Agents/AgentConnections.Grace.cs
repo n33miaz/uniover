@@ -1,4 +1,5 @@
 using UniOver.Modules.Devices.Contracts.Agents;
+using UniOver.Modules.Devices.Ports;
 
 namespace UniOver.Modules.Devices.Features.Agents;
 
@@ -49,6 +50,15 @@ internal sealed partial class AgentConnections
         {
             return _drops.ContainsKey(agentId);
         }
+    }
+
+    /// <summary>Whether the agent of this session already opened a newer connection on another instance. Asks the database.</summary>
+    public async Task<bool> HasMovedAsync(IAgentSession session, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(session);
+        return newerConnections is not null
+            && presence.Get(session.AgentId)?.ConnectedSince is { } since
+            && await newerConnections.HasNewerThanAsync(session.AgentId, since, cancellationToken);
     }
 
     /// <summary>Quem chama segura o lock. Substitui a espera anterior do agente, se havia.</summary>

@@ -19,6 +19,7 @@ import { SystemTvSection } from './system-tv-section';
 import { SystemAgentErrorsSection } from './system-agent-errors-section';
 import { SystemCapacitySection } from './system-capacity-section';
 import { SystemHealthSection } from './system-health-section';
+import { SystemSessionEndsSection } from './system-session-ends-section';
 
 /**
  * Sistema (só do administrador): a configuração do app feita aqui, sem mexer em variáveis do servidor. Cada módulo que
@@ -33,6 +34,7 @@ import { SystemHealthSection } from './system-health-section';
     SystemAgentErrorsSection,
     SystemCapacitySection,
     SystemHealthSection,
+    SystemSessionEndsSection,
     SystemTvSection,
   ],
   templateUrl: './system.page.html',

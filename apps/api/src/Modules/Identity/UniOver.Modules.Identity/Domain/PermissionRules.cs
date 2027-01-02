@@ -47,6 +47,17 @@ public static class PermissionRules
         AccessPermissions.TvHistory,
     ];
 
+    /// <summary>What an account needs to use a PC and a TV of its own: the PC with its screen and the TV with what is done with it.</summary>
+    public static IReadOnlyList<string> OwnDevices { get; } =
+    [
+        AccessPermissions.TvModule,
+        AccessPermissions.TvControl,
+        AccessPermissions.TvPower,
+        AccessPermissions.TvLaunch,
+        AccessPermissions.PcModule,
+        AccessPermissions.PcScreen,
+    ];
+
     /// <summary>
     /// Confere e normaliza: sem repetidas, na ordem do catálogo. Lista ausente ou vazia, item desconhecido (caixa e
     /// espaços contam), item nulo, lista sem nenhum módulo e ação sem o módulo dela são recusados. Nenhum erro repete o

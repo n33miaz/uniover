@@ -6,6 +6,7 @@
 # volta ao anterior se algo falhar) e troca so o que e deste servico:
 #   - %ProgramFiles%\UniOver\desktop\{app,python}: o codigo e o Python que o servico roda (administradores e SYSTEM);
 #   - ...\desktop\app\tools: copia destes scripts e do unlock-trust.ps1, para ligar e desligar a trava depois;
+#   - a peca de rede do acesso antes do logon (install-prelogon.ps1, ADR 0046), sempre DESLIGADA no fim;
 #   - servico UniOverDesktop: LocalSystem (so ele entra na sessao do console e no desktop seguro), inicio automatico,
 #     reinicio depois de falha, token restrito aos privilegios de lancar o ajudante na sessao do console;
 #   - %ProgramData%\UniOver\desktop: administradores e SYSTEM; usuarios so atravessam a pasta (o segredo de cada sessao
@@ -26,6 +27,10 @@ param(
     # So candidatos, sem confianca: vao para a janela de unlock-trust.ps1, que os confere com o codigo digitado.
     [string]$UnlockDevice = '',
     [string]$UnlockKeys = '',
+    # A credencial do acesso antes do logon (ADR 0046), por um pipe como o da presenca, e a quem ela pertence.
+    [string]$PrelogonHandoff = '',
+    [string]$PrelogonApi = '',
+    [string]$PrelogonAgent = '',
     [string]$PythonVersion = '3.14',
     [int]$ServiceWaitSeconds = 30
 )
@@ -53,7 +58,10 @@ $DataRoot = Join-Path $DataParent $ServiceFolder
 $DataLogs = Join-Path $DataRoot 'logs'
 $DataParts = @()
 # O que a janela da trava carrega: unlock-trust.ps1 usa este script, que usa o da presenca.
-$ProtectedScripts = @('unlock-trust.ps1', 'install-desktop.ps1', 'install-presence.ps1')
+$ProtectedScripts = @('unlock-trust.ps1', 'install-desktop.ps1', 'install-presence.ps1', 'install-prelogon.ps1')
+$PrelogonFailedExit = 5  # EXIT_PRELOGON_FAILED em elevated_inputs.py
+# As regras do Firewall da tela de entrada: a que vale e a anterior, desativada e inteira, ate uma troca terminar.
+$PrelogonRules = @('UniOver-Prelogon-UDP-In', ('UniOver-Prelogon-UDP-In' + $PreviousSuffix))
 
 function Get-SessionKeyNames([string]$Folder) {
     # Um segredo por sessao do Windows, e o numero da sessao nao tem teto: vale o que esta na pasta.
@@ -71,6 +79,7 @@ $KnownDataFiles = @(
 $UnlockName = 'unlock.json'
 $UnlockNew = 'unlock.json.new'
 $UnlockPrevious = 'unlock.json.previous'
+$UnlockProblem = ''  # o que a ultima volta de Edit-UnlockFile nao desfez
 # So na remocao pedida: uma instalacao que falha tambem limpa os dados conhecidos, e nao pode desligar a trava.
 if ($Action -eq 'uninstall') { $KnownDataFiles += @($UnlockName, $UnlockNew, $UnlockPrevious) }
 $HelperLog = Join-Path $DataLogs 'desktop-helper.log'
@@ -245,12 +254,108 @@ function Restore-UnlockPrevious {
     Write-Log 'trava da tela de bloqueio: arquivo anterior de volta'
 }
 
+function Get-PrelogonEntry {
+    # So "nao existe" vale como ausente; uma consulta que falhou e erro.
+    try { return Get-Service -Name 'UniOverPrelogon' -ErrorAction Stop } catch {
+        if ($_.CategoryInfo.Category -ne 'ObjectNotFound') { throw }
+    }
+}
+
+function Get-PrelogonRule([string]$Name) {
+    # So "nao existe" vale como sem regra: uma falha ao ler o Firewall nunca passa por desligado.
+    try { return Get-NetFirewallRule -Name $Name -ErrorAction Stop } catch {
+        if ($_.CategoryInfo.Category -ne 'ObjectNotFound') { throw }
+    }
+}
+
+function Test-PrelogonOn {
+    # Ha alguma parte aberta, no servico ou nas regras? O que nao da para ler conta como aberto.
+    try {
+        $entry = Get-PrelogonEntry
+        if ($null -ne $entry -and ($entry.Status -ne 'Stopped' -or $entry.StartType -ne 'Disabled')) { return $true }
+        foreach ($name in $PrelogonRules) {
+            $rule = Get-PrelogonRule $name
+            if ($rule -and [string]$rule.Enabled -ne 'False') { return $true }
+        }
+        return $false
+    } catch {
+        Write-Log ('tela de entrada, estado ilegivel: ' + $_.Exception.Message)
+        return $true
+    }
+}
+
+function Test-PrelogonLeft {
+    # Resta algo para a remocao, mesmo desligado? O que nao da para ler conta como resto.
+    foreach ($name in @('prelogon', 'prelogon-install.log')) { if (Test-Path -LiteralPath (Join-Path $DataParent $name)) { return $true } }
+    try {
+        if ($null -ne (Get-PrelogonEntry)) { return $true }
+        foreach ($name in $PrelogonRules) { if (Get-PrelogonRule $name) { return $true } }
+        return $false
+    } catch {
+        Write-Log ('tela de entrada, estado ilegivel: ' + $_.Exception.Message)
+        return $true
+    }
+}
+
+function Invoke-PrelogonScript([string]$Do, [hashtable]$Values = @{}) {
+    # O vizinho desta mesma copia. Ele confere a pasta e os outros scripts; quem o abre confere a ele.
+    $path = Join-Path $PSScriptRoot 'install-prelogon.ps1'
+    if ((Test-ReparsePoint $path) -or (Test-OpenToOthers $path $WriteRights $TrustedOwners)) { throw "'$path' pode ser alterada por outros usuarios deste PC" }
+    $global:LASTEXITCODE = 1
+    & $path -Action $Do -ServiceWaitSeconds $ServiceWaitSeconds @Values | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw "tela de entrada: $Do falhou (veja prelogon-install.log)" }
+}
+
+function Install-PrelogonPart {
+    # Falso se falhou. Sem credencial nova nada entra, e uma peca que ja existia e refeita com a guardada.
+    try {
+        if ($PrelogonHandoff) { Invoke-PrelogonScript 'install' @{ Handoff = $PrelogonHandoff; ApiUrl = $PrelogonApi; AgentId = $PrelogonAgent } }
+        elseif ($null -ne (Get-PrelogonEntry)) { Invoke-PrelogonScript 'install' }
+        return $true
+    } catch {
+        Write-Log ('tela de entrada: ' + $_.Exception.Message)
+        return $false
+    }
+}
+
+function Close-Prelogon {
+    # Depois de o arquivo sair ou mudar: ate parar, a peca ainda diz a API que a trava saiu. Devolve o que dizer a pessoa.
+    try { if (Test-PrelogonOn) { Invoke-PrelogonScript 'disable' } } catch {
+        Write-Log ('tela de entrada: ' + $_.Exception.Message)
+        return ' O servi\u00e7o da tela de entrada n\u00e3o foi desligado por inteiro. Abra esta janela e repita.'
+    }
+    return ''
+}
+
+function Uninstall-Desktop {
+    # A peca da tela de entrada sai primeiro. Se ela nao sair, nada mais sai, e a remocao pode ser repetida.
+    if (Test-PrelogonLeft) { Invoke-PrelogonScript 'uninstall' }
+    Uninstall-Presence
+}
+
 function Install-Desktop {
     Restore-UnlockPrevious
     $first = $null -eq (Get-ServiceBinary)
     $offset = 0
     if (Test-Path -LiteralPath $HelperLog) { $offset = (Get-Item -LiteralPath $HelperLog).Length }
-    Install-Presence
+    # O servico e a regra da tela de entrada como estavam. Vazio: nada mudou neles.
+    $prelogonState = @{}
+    $ruleLeft = ''
+    try {
+        # Sem o servico, uma regra que sobrou so fecha: nao ha estado a devolver, e uma falha nela nao para a instalacao,
+        # mas sai no codigo dela se a regra continuar aberta no fim.
+        if ($null -eq (Get-PrelogonEntry)) { $ruleLeft = Close-Prelogon }
+        elseif (Test-PrelogonOn) { Invoke-PrelogonScript 'disable' @{ Previous = $prelogonState } }
+        Install-Presence
+    } catch {
+        $failure = $_
+        if ($prelogonState.Count) {
+            try { Invoke-PrelogonScript 'restore' @{ Previous = $prelogonState } } catch { Write-Log ('tela de entrada, estado anterior: ' + $_.Exception.Message) }
+        }
+        throw $failure
+    }
+    $prelogonDone = Install-PrelogonPart
+    if ($ruleLeft -and (Test-PrelogonOn)) { $prelogonDone = $false }
     # O servico ja esta no ar: um ajudante calado nao desfaz nada, so sai com codigo proprio e sem abrir a janela da trava.
     try { Confirm-Helper $offset } catch {
         Write-Log ('servico instalado, ajudante sem confirmar: ' + $_.Exception.Message)
@@ -258,6 +363,7 @@ function Install-Desktop {
         return
     }
     if ($first -and $UnlockDevice -and $UnlockKeys) { Invoke-FirstUnlock }
+    if (-not $prelogonDone) { $script:ExitCode = $PrelogonFailedExit }
 }
 
 function Invoke-FirstUnlock {
@@ -316,13 +422,25 @@ function Wait-HelperLoaded([long]$Offset, [switch]$AnyFile) {
     throw "o ajudante nao confirmou a leitura em $ServiceWaitSeconds s"
 }
 
-function Set-UnlockFile([string]$Device, [string[]]$Keys) {
+function Set-UnlockFile([string]$Device, [string[]]$Keys, [scriptblock]$OpenPrelogon) {
     # Liga a trava ou troca as chaves. UM SO CHAMADOR, unlock-trust.ps1 (ADR 0042): ele passa exatamente o PC e as chaves
     # (base64) que conferiram com o codigo que a pessoa leu no celular e digitou na janela elevada. Nunca chamar com
     # valores sem essa conferencia, nem direto dos argumentos deste script ou de um arquivo do agente: quem os
-    # escolhe assinaria a propria aprovacao.
-    $json = ConvertTo-Json -InputObject ([ordered]@{ device = $Device; keys = @($Keys) }) -Compress
-    Edit-UnlockFile $json
+    # escolhe assinaria a propria aprovacao. Com $OpenPrelogon, o arquivo tambem liga o acesso antes do logon.
+    $content = [ordered]@{ device = $Device; keys = @($Keys) }
+    if ($OpenPrelogon) { $content.prelogon = $true }
+    Edit-UnlockFile (ConvertTo-Json -InputObject $content -Compress) $OpenPrelogon
+}
+
+function Clear-PrelogonField {
+    # Desliga so o acesso antes do logon; a trava fica. O carregador confere o arquivo antes: regravar um que outra conta
+    # pode mudar o tornaria confiavel.
+    if ($null -eq (Get-DataEntry $UnlockName)) { return }
+    Invoke-ServicePython 'confere a trava' $UnlockCheck @($DataRoot, $UnlockName)
+    $content = [IO.File]::ReadAllText((Join-Path $DataRoot $UnlockName)) | ConvertFrom-Json
+    if ($null -eq $content.PSObject.Properties['prelogon']) { return }
+    $content.PSObject.Properties.Remove('prelogon')
+    Edit-UnlockFile (ConvertTo-Json -InputObject $content -Compress)
 }
 
 function Clear-UnlockFile {
@@ -330,8 +448,9 @@ function Clear-UnlockFile {
     Edit-UnlockFile ''
 }
 
-function Edit-UnlockFile([string]$Json) {
+function Edit-UnlockFile([string]$Json, [scriptblock]$Then) {
     # Grava $Json (ou tira o arquivo, se vazio), reinicia o servico e so termina bem com o ajudante no ar depois de ler.
+    # $Then roda com o arquivo no lugar; se falhar, o anterior volta, com o dono e as permissoes dele.
     $target = Join-Path $DataRoot $UnlockName
     $new = Join-Path $DataRoot $UnlockNew
     $aside = Join-Path $DataRoot $UnlockPrevious
@@ -370,11 +489,13 @@ function Edit-UnlockFile([string]$Json) {
         if (Test-Path -LiteralPath $HelperLog) { $offset = (Get-Item -LiteralPath $HelperLog).Length }
         Start-PresenceService
         Wait-HelperLoaded $offset
+        if ($Then) { & $Then | Out-Null }
     } catch {
         $reason = $_.Exception.Message
         $problem = if ($touched) { Undo-UnlockEdit $changed $had $running } else { '' }
+        $script:UnlockProblem = $problem
         $state = if (-not $touched) { 'nada mudou' } elseif ($problem) { "o estado anterior NAO voltou por inteiro; $problem" } elseif ($had) { 'o arquivo anterior foi mantido' } else { 'nenhum arquivo ficou' }
-        $what = if ($Json) { 'a protecao pedida para a tela de bloqueio NAO esta ligada' } else { 'a protecao da tela de bloqueio NAO foi desligada' }
+        $what = if ($Then) { 'o acesso antes do logon NAO foi ligado' } elseif ($Json) { 'a protecao pedida para a tela de bloqueio NAO esta ligada' } else { 'a protecao da tela de bloqueio NAO foi desligada' }
         throw "${what}: $reason; $state"
     } finally {
         try { Remove-DataFile $new } catch { Write-Log ("nao consegui apagar ${new}: " + $_.Exception.Message) }
@@ -426,7 +547,7 @@ try {
     Assert-ProgramPaths
     Initialize-InstallLog
     Write-Log "inicio: $Action (desktop seguro)"
-    if ($Action -eq 'install') { Install-Desktop } else { Uninstall-Presence }
+    if ($Action -eq 'install') { Install-Desktop } else { Uninstall-Desktop }
     Write-Log "fim: $Action (desktop seguro)"
     exit $ExitCode
 } catch {

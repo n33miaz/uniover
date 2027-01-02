@@ -1,6 +1,9 @@
+import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
+import { PcAvailability } from '../../../core/modules/pc-availability';
 import { SessionState } from '../../../core/session/session-state';
 import { PcPrefs } from '../data/pc-prefs';
+import { status } from '../pc-test-kit';
 import { PcPadSettingsSheet } from './pad-settings-sheet';
 
 describe('PcPadSettingsSheet', () => {
@@ -48,6 +51,25 @@ describe('PcPadSettingsSheet', () => {
     expect(pointer().getAttribute('aria-valuetext')).toBe('4 de 7, padrão');
     expect(document.activeElement).toBe(pointer());
     expect(invert().checked).toBe(false);
+  });
+
+  it('follows the acceleration of Windows, with no line about it', () => {
+    fixture.destroy();
+    TestBed.resetTestingModule();
+    const mouse = { acceleration: true, speed: 10 };
+    TestBed.configureTestingModule({
+      providers: [
+        {
+          provide: PcAvailability,
+          useValue: { status: signal({ ...status(), mouse }), capabilities: signal([]) },
+        },
+      ],
+    });
+    fixture = TestBed.createComponent(PcPadSettingsSheet);
+    fixture.detectChanges();
+    root = fixture.nativeElement;
+    expect(switchOf('Aceleração').checked).toBe(true);
+    expect(root.textContent).not.toContain('No Windows do PC');
   });
 
   it('has the grabber of the other sheets', () => {

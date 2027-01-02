@@ -545,7 +545,7 @@ test.describe('no default blue highlight', () => {
     // Every control is reached by keyboard and then pressed: WebKit can take most of the default limit for that.
     test.slow();
     await openRoute('/')(page);
-    await page.getByRole('button', { name: 'Editar', exact: true }).click();
+    await page.getByRole('button', { name: 'Ordenar', exact: true }).click();
     const sheet = page.getByRole('dialog', { name: 'Personalizar' });
     await expect(sheet).toBeVisible();
     await settle(page);

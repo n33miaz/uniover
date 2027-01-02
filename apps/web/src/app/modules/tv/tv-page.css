@@ -92,13 +92,23 @@
   --tv-ok-off-ink: var(--a-on-accent);
 }
 /* O nome do app sem ícone usa a superfície e a tinta mais forte do tema, para continuar legível apagado. */
-.tv:is(.pc-off, .waiting) {
+.tv:is(.pc-off, .waiting, .tv-gray) {
   --tile-fallback-bg: var(--a-surface);
   --tile-fallback-ink: var(--a-ink-max);
   --tv-cap-ink: var(--a-ink-max);
 }
-.tv.pc-off {
+/* The remote dims as a whole, so the shortcut row drops its own. */
+.tv:is(.pc-off, .tv-gray) {
   --tv-off-dim: 1;
+}
+/* The TV is off, in standby or changing: the keys do what they always do, and the power key stands out. */
+.tv.tv-gray :is(app-tv-control, app-tv-view-only) {
+  opacity: var(--tv-gray-dim);
+  filter: grayscale(1);
+}
+.power.ringed {
+  border-color: var(--a-accent);
+  box-shadow: 0 0 0 2px var(--a-accent);
 }
 .tv.pc-off :is(app-tv-control, app-tv-view-only) {
   opacity: var(--tv-pc-off-dim, 0.62);

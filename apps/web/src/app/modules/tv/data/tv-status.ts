@@ -30,7 +30,7 @@ export function statusLabel(status: TvStatus): string {
     case 'unresponsive':
       return $localize`:@@tv.status.unresponsive:sem resposta`;
     case 'tv-unreachable':
-      return $localize`:@@tv.status.tv-unreachable:PC não alcança a TV`;
+      return $localize`:@@tv.status.tv-unreachable:TV fora de alcance`;
     case 'permission-needed':
       return $localize`:@@tv.status.permission-needed:falta a permissão na TV`;
     case 'app-unpaired':
@@ -60,9 +60,26 @@ export function stripText(status: TvStatus, seenAt: string | null): string | nul
   }
 }
 
+/** What the power button is waiting for. */
+export function powerWaitText(expected: 'on' | 'off'): string {
+  return expected === 'on'
+    ? $localize`:@@tv.power.label-turning-on:Ligando a TV`
+    : $localize`:@@tv.power.label-turning-off:Desligando a TV`;
+}
+
 /** What the button that turns the TV on does. */
 export function turnOnText(): string {
   return $localize`:@@tv.apps-why.fix-wake:Ligar a TV`;
+}
+
+/** The name of a TV that did not confirm that it turned on, on the notice line and in the panel of the status. */
+export function unconfirmedLabel(): string {
+  return $localize`:@@tv.status.unconfirmed:Sem Confirmação`;
+}
+
+/** What is known of a TV that answers and did not say that it turned on: nobody calls it on, nor off. */
+export function unconfirmedText(): string {
+  return $localize`:@@tv.reason.unconfirmed:A TV respondeu, mas não disse se está ligada. Os botões funcionam.`;
 }
 
 /**
@@ -113,6 +130,7 @@ export function linkLabel(state: TvLinkState | null): string {
  *   `agent-off` · `pc-off` (o computador do agente, confirmado desligado) · `unresponsive` (a leitura passou do prazo
  *   sem resposta) · `offline` (o aparelho está sem rede);
  * - `tv-off`: a TV está desligada (ou não responde ao celular que a controla);
+ * - `unconfirmed`: the TV answers, but it did not say that the request to turn it on worked;
  * - `permission-needed`: o PC achou a TV, mas ninguém escolheu "Permitir" na tela dela;
  * - `not-configured` e `repair-failed` são os casos de **atenção**: pedem uma providência de quem cuida da casa.
  *   O store não tem uma fase de erro própria, então ela é derivada destes dois fatos concretos: nenhum agente foi
@@ -125,6 +143,7 @@ export type TvIndicator =
   | 'waking'
   | 'unresponsive'
   | 'tv-off'
+  | 'unconfirmed'
   | 'tv-unreachable'
   | 'permission-needed'
   | 'agent-off'
@@ -188,6 +207,7 @@ export function indicatorPhase(indicator: TvIndicator): TvPhase {
       return 'connecting';
     case 'unresponsive':
     case 'tv-off':
+    case 'unconfirmed':
     case 'tv-unreachable':
       return 'no-reply';
     case 'agent-off':
@@ -343,12 +363,20 @@ export function indicatorText(
         actionLabel: canControl && canTurnOn ? turnOnText() : retry,
         hints: NO_HINTS,
       };
+    case 'unconfirmed':
+      return {
+        title: unconfirmedLabel(),
+        meaning: unconfirmedText(),
+        action: canControl && canTurnOn ? 'wake' : 'retry',
+        actionLabel: canControl && canTurnOn ? turnOnText() : retry,
+        hints: NO_HINTS,
+      };
     case 'tv-unreachable':
       return {
-        title: $localize`:@@tv.indicator.tv-unreachable.title:O PC não alcança a TV`,
+        title: $localize`:@@tv.indicator.tv-unreachable.title:TV Fora de Alcance`,
         meaning: canControl
-          ? $localize`:@@tv.indicator.tv-unreachable.meaning:O computador está ligado, mas não consegue falar com a TV. Ele procura a TV sozinho; tocar abaixo pede a procura agora.`
-          : $localize`:@@tv.indicator.tv-unreachable.meaning-view:O computador está ligado, mas não consegue falar com a TV. Ele procura a TV sozinho.`,
+          ? $localize`:@@tv.indicator.tv-unreachable.meaning:A TV está desligada ou fora de alcance. O PC procura a TV sozinho; tocar abaixo pede a procura agora.`
+          : $localize`:@@tv.indicator.tv-unreachable.meaning-view:A TV está desligada ou fora de alcance. O PC procura a TV sozinho.`,
         action: 'retry',
         actionLabel: $localize`:@@tv.indicator.tv-unreachable.action:Procurar a TV`,
         hints: tvUnreachableHints(),

@@ -5,17 +5,24 @@
 #   Os valores chegam por um caminho sem confianca e sao so candidatos. A pessoa digita na janela o codigo que o app
 #   mostra no celular; o arquivo so e gravado, com exatamente os valores conferidos, se o codigo for o destes candidatos.
 # Desligar: -Lock off, sem nenhum valor.
+# O acesso antes do logon (ADR 0046): -Lock prelogon-on, com os mesmos candidatos, a credencial (-Prelogon*) e a mesma
+#   janela, ou -Lock prelogon-off, sem valor nem janela. Ligar e tudo ou nada (Invoke-PrelogonSwitch).
 #
 # O codigo digitado so entra pelo teclado, nesta janela. Nunca criar outra entrada para ele (parametro, variavel de
 # ambiente, arquivo ou area de transferencia) nem grava-lo no log: quem o escolhe escolhe os valores.
 #
 # Saida: 0 mudou; 2 a pessoa desistiu ou errou $UnlockMaxWrong vezes e nada mudou; 1 falhou (o motivo fica em
-# %ProgramData%\UniOver\desktop-unlock.log).
+# %ProgramData%\UniOver\desktop-unlock.log); 6 a volta ou o desligamento do acesso ficou pela metade.
 [CmdletBinding()]
 param(
-    [Parameter(Mandatory = $true)][ValidateSet('on', 'off')][string]$Lock,
+    [Parameter(Mandatory = $true)][ValidateSet('on', 'off', 'prelogon-on', 'prelogon-off')][string]$Lock,
     [string]$Device = '',
     [string]$Keys = '',
+    # O pipe com a credencial cifrada e a quem ela pertence, como em install-desktop.ps1; e as faixas de uma VPN roteada.
+    [string]$PrelogonHandoff = '',
+    [string]$PrelogonApi = '',
+    [string]$PrelogonAgent = '',
+    [string]$PrelogonRanges = '',
     [int]$ServiceWaitSeconds = 30
 )
 
@@ -27,7 +34,8 @@ $ErrorActionPreference = 'Stop'
 
 # Na primeira instalacao quem abre a janela e install-desktop.ps1, ja carregado: as funcoes e as pastas sao as dele.
 if (-not (Test-Path -LiteralPath 'Function:\Edit-UnlockFile')) {
-    . (Join-Path $PSScriptRoot 'install-desktop.ps1') -Action install -ServiceWaitSeconds $ServiceWaitSeconds
+    # Ele tem parametros com os nomes -Prelogon* e os esvaziaria.
+    . (Join-Path $PSScriptRoot 'install-desktop.ps1') -Action install -ServiceWaitSeconds $ServiceWaitSeconds -PrelogonHandoff $PrelogonHandoff -PrelogonApi $PrelogonApi -PrelogonAgent $PrelogonAgent
 }
 
 $InstallLogName = 'desktop-unlock.log'
@@ -35,6 +43,9 @@ $UnlockTrustDomain = 'uniover-unlock-trust-v1'
 $Crockford = '0123456789ABCDEFGHJKMNPQRSTVWXYZ'
 $UnlockCodeLength = 16
 $UnlockMaxWrong = 5
+$PrelogonLeftExit = 6  # EXIT_LEFT em secure_desktop_prelogon.py
+# O validador da propria peca, antes de a janela abrir. Sem aspas duplas ($UnlockCheck).
+$RangesCheck = 'import sys; from uniover_agent.adapters import prelogon_channel as c; c._ranges(sys.argv[1].split(chr(44)))'
 # A instalacao troca por "Agora nao".
 $UnlockCancelText = 'Cancelar'
 
@@ -121,7 +132,8 @@ function New-UnlockWindow($Attempt) {
     Add-Type -AssemblyName System.Drawing
     [System.Windows.Forms.Application]::EnableVisualStyles()
     $form = New-Object System.Windows.Forms.Form
-    $form.Text = Expand-UnlockText 'uniover - prote\u00e7\u00e3o da tela de bloqueio'
+    $prelogon = $Lock -eq 'prelogon-on'
+    $form.Text = Expand-UnlockText $(if ($prelogon) { 'uniover - acesso antes de entrar no Windows' } else { 'uniover - prote\u00e7\u00e3o da tela de bloqueio' })
     $form.Font = [System.Drawing.SystemFonts]::MessageBoxFont
     $form.FormBorderStyle = 'FixedDialog'
     $form.MaximizeBox = $false
@@ -152,7 +164,11 @@ function New-UnlockWindow($Attempt) {
             $form.Close()
         })
     } else {
-        [void](Add-UnlockLabel $panel ((Expand-UnlockText 'Ligar a prote\u00e7\u00e3o da tela de bloqueio neste PC:\n') + $Attempt.Device))
+        $what = if ($prelogon) { 'o acesso antes de entrar no Windows' } else { 'a prote\u00e7\u00e3o da tela de bloqueio' }
+        [void](Add-UnlockLabel $panel ((Expand-UnlockText "Ligar $what neste PC:\n") + $Attempt.Device))
+        if ($prelogon) {
+            [void](Add-UnlockLabel $panel (Expand-UnlockText 'A partir de agora, este PC aceita, antes de algu\u00e9m entrar no Windows, uma conex\u00e3o confirmada no celular. Toda conta do Windows deste PC deve ter uma senha.\n\nA prote\u00e7\u00e3o da tela de bloqueio tamb\u00e9m fica ligada.'))
+        }
         [void](Add-UnlockLabel $panel (Expand-UnlockText 'Abra o UniOver no celular, confira se o PC \u00e9 este e digite aqui o c\u00f3digo que o celular mostra. N\u00e3o use um c\u00f3digo que apare\u00e7a neste computador.'))
         $field = New-Object System.Windows.Forms.TextBox
         $field.Width = 260
@@ -163,7 +179,7 @@ function New-UnlockWindow($Attempt) {
         $panel.Controls.Add($field)
         $window.Field = $field
         $window.Status = Add-UnlockLabel $panel (Expand-UnlockText 'S\u00e3o 16 letras e n\u00fameros. Hifens e mai\u00fasculas n\u00e3o importam.')
-        $ok.Text = Expand-UnlockText 'Ligar prote\u00e7\u00e3o'
+        $ok.Text = Expand-UnlockText $(if ($prelogon) { 'Ligar acesso' } else { 'Ligar prote\u00e7\u00e3o' })
         $ok.Enabled = $false
         $form.AcceptButton = $ok
         # Um codigo incompleto nao gasta tentativa.
@@ -219,8 +235,14 @@ function Invoke-UnlockTrust {
     if (-not (Test-Elevated)) { throw 'este passo so roda com elevacao' }
     Get-ServicePython | Out-Null
     $attempt = $null
-    if ($Lock -eq 'on') {
+    $prelogon = $Lock -eq 'prelogon-on'
+    if ($prelogon -or $Lock -eq 'on') {
         $attempt = New-UnlockAttempt $Device ($Keys -split ',')
+        if ($prelogon) {
+            # Sem -PrelogonHandoff a API ja tem uma em uso: liga com a guardada, que enable confere.
+            if ($PrelogonHandoff -and $PrelogonAgent -cne $attempt.Device) { throw 'a credencial e de outro PC' }
+            if ($PrelogonRanges) { Invoke-ServicePython 'confere as faixas extras' $RangesCheck @($PrelogonRanges) }
+        }
     } elseif ($Device -or $Keys) {
         throw 'desligar nao recebe nenhum valor'
     }
@@ -229,19 +251,57 @@ function Invoke-UnlockTrust {
     if (-not $window.Confirmed) {
         Write-Log 'trava da tela de bloqueio: sem confirmacao na janela, nada mudou'
         if ($null -ne $attempt -and $attempt.Wrong -ge $UnlockMaxWrong) {
-            Show-UnlockMessage (Expand-UnlockText 'O c\u00f3digo n\u00e3o conferiu e nada mudou. Para tentar de novo, abra esta janela outra vez.')
+            $end = if ($prelogon) { 'o acesso n\u00e3o foi ligado' } else { 'nada mudou' }
+            Show-UnlockMessage (Expand-UnlockText "O c\u00f3digo n\u00e3o conferiu e $end. Para tentar de novo, abra esta janela outra vez.")
         }
         return 2
     }
     if ($Lock -eq 'off') {
         Clear-UnlockFile | Out-Null
-        Show-UnlockMessage (Expand-UnlockText 'A prote\u00e7\u00e3o da tela de bloqueio foi desligada.')
+        $left = Close-Prelogon
+        Show-UnlockMessage (Expand-UnlockText ('A prote\u00e7\u00e3o da tela de bloqueio foi desligada.' + $left))
         return 0
     }
     if (-not $attempt.Accepted) { throw 'o codigo nao foi conferido' }
-    Set-UnlockFile $attempt.Device $attempt.Keys | Out-Null
-    Show-UnlockMessage (Expand-UnlockText 'A prote\u00e7\u00e3o da tela de bloqueio est\u00e1 ligada.')
+    $open = if ($prelogon) { {
+            $values = @{ ExtraRanges = $PrelogonRanges }
+            if ($PrelogonHandoff) { $values += @{ Handoff = $PrelogonHandoff; ApiUrl = $PrelogonApi; AgentId = $PrelogonAgent } }
+            Invoke-PrelogonScript 'install' $values
+            Invoke-PrelogonScript 'enable'
+        } }
+    Set-UnlockFile $attempt.Device $attempt.Keys $open | Out-Null
+    if ($prelogon) { return 0 }
+    $left = Close-Prelogon
+    Show-UnlockMessage (Expand-UnlockText ('A prote\u00e7\u00e3o da tela de bloqueio est\u00e1 ligada.' + $left))
     return 0
+}
+
+function Invoke-PrelogonSwitch {
+    # Quem desiste na janela (2) nao muda nada: o acesso fica como estava, ligado ou nao. Fora isso, ligar e tudo ou nada:
+    # com uma falha Invoke-UnlockTrust devolve o arquivo da trava, e o acesso termina desligado, mesmo se estava ligado
+    # antes. Desligar roda sempre, tambem sem o servico (uma regra pode ter sobrado), e quem decide e o estado no fim.
+    # Repetir nao muda nada, e a falha de uma metade nao segura a outra.
+    if (-not (Test-Elevated)) { throw 'este passo so roda com elevacao' }
+    $code = 0
+    $said = @()
+    if ($Lock -eq 'prelogon-on') {
+        try { $code = Invoke-UnlockTrust } catch { $code = 1; $said += $_.Exception.Message }
+        if ($code -eq 0) {
+            try { Show-UnlockMessage (Expand-UnlockText 'O acesso antes de entrar no Windows est\u00e1 ligado.') } catch { Write-Log 'sem janela para o aviso' }
+            return 0
+        }
+        if ($code -eq 2) { return $code }
+    }
+    $left = @(
+        try { Invoke-PrelogonScript 'disable' } catch { $_.Exception.Message }
+        try { Clear-PrelogonField } catch { $_.Exception.Message }
+        if ($UnlockProblem) { $UnlockProblem }
+    )
+    if ($left) { $code = $PrelogonLeftExit }
+    $said = @($said + $left | Select-Object -Unique) -join '; '
+    Write-Log ('acesso antes do logon: ' + $(if ($left) { 'NAO voltou ou nao foi desligado por inteiro' } else { 'ficou desligado' }) + $(if ($said) { ": $said" }))
+    if ($said) { Show-UnlockFailure $said }
+    return $code
 }
 
 if ($MyInvocation.InvocationName -eq '.') { return }
@@ -250,7 +310,7 @@ try {
     Assert-ProgramPaths
     if (Test-Elevated) { Initialize-InstallLog }
     Write-Log "inicio: trava da tela de bloqueio ($Lock)"
-    $exit = Invoke-UnlockTrust
+    $exit = if ($Lock -like 'prelogon-*') { Invoke-PrelogonSwitch } else { Invoke-UnlockTrust }
     Write-Log "fim: trava da tela de bloqueio ($Lock), codigo $exit"
     exit $exit
 } catch {

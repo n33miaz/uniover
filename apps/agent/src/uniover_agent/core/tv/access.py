@@ -6,6 +6,7 @@ with the first `put`, a `drop`, the closed window, the lost connection or the en
 
 import asyncio
 import logging
+import re
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from typing import Any, Final, Protocol
@@ -20,7 +21,8 @@ from uniover_agent.ports import Transport
 
 _log = logging.getLogger(__name__)
 
-ACCESS_CAPABILITY: Final = "tv.access.v1"
+# `tv.access.v1` is the one of 0.92.0, whose `drop` erased by the TV, whoever gave the permission.
+ACCESS_CAPABILITY: Final = "tv.access.v2"
 DELIVERY_SECONDS: Final = 300.0
 OK: Final = "ok"
 FAILED: Final = "failed"
@@ -52,6 +54,15 @@ class PhonePermission:
     certificate: str = field(repr=False)
 
 
+# What the contract allows for a token: up to 128 characters of text (no half surrogate pair).
+_TOKEN: Final = re.compile("[^\\ud800-\\udfff]{1,128}")
+
+
+def phone_token_fits(token: object) -> bool:
+    """Whether the phone's token may be kept and used, wherever it came from."""
+    return isinstance(token, str) and _TOKEN.fullmatch(token) is not None
+
+
 class SealedInvalid(Exception):  # noqa: N818 - a fact about what arrived
     """The text does not open for this delivery, or what is inside is not a permission."""
 
@@ -76,8 +87,8 @@ class AccessTv(Protocol):
     def asking(self) -> bool: ...
     def drives(self, tv_id: str) -> bool: ...
     def allowed(self) -> bool: ...
-    async def prove(self, tv_id: str, permission: PhonePermission) -> str: ...
-    async def forget(self, tv_id: str) -> None: ...
+    async def prove(self, tv_id: str, delivery: str, permission: PhonePermission) -> str: ...
+    async def forget(self, tv_id: str, delivery: str) -> None: ...
 
 
 @dataclass(frozen=True, slots=True, eq=False)
@@ -112,7 +123,7 @@ class TvAccess:
         return {
             "tv.access.begin.v1": self._handler(self._begin, while_putting="busy"),
             "tv.access.put.v1": self._handler(self._put, while_putting="expired"),
-            "tv.access.drop.v1": self._handler(self._drop),
+            "tv.access.drop.v2": self._handler(self._drop),
         }
 
     def connection_lost(self) -> None:
@@ -193,17 +204,19 @@ class TvAccess:
                 return TV_NOT_SELECTED
             if tv_id != delivery.tv_id:
                 return SEALED_INVALID
-            return await self._tv.prove(tv_id, delivery.key.open(command.body["sealed"]))
+            permission = delivery.key.open(command.body["sealed"])
+            return await self._tv.prove(tv_id, delivery.transfer_id, permission)
         except SealedInvalid:
             return SEALED_INVALID
         finally:
             self._putting = False
 
     async def _drop(self, command: Command, _connection: int) -> str:
-        tv_id = command.body["tvId"]
-        if self._open is not None and self._open.tv_id == tv_id:
+        """Only the delivery it names, open or installed: of any other there is nothing to do."""
+        transfer_id = command.body["transferId"].lower()
+        if self._open is not None and self._open.transfer_id == transfer_id:
             self._end(self._open)
-        await self._tv.forget(tv_id)
+        await self._tv.forget(command.body["tvId"], transfer_id)
         return OK
 
 

@@ -34,6 +34,8 @@ public class GetModuleInfoHandlerTests
         info.Features.Should().Contain("tv.state.wake_hints", "o agente só conta os avisos de ligar pela rede depois de a API aceitar o campo");
         info.Features.Should().Contain("tv.adb.rebind.v1", "o agente só declara o refazer do registro do ADB depois de a API o listar");
         info.Features.Should().Contain("transport.restart.v1", "o agente só declara que entende o fechamento 4411 depois de a API o listar");
+        info.Features.Should().Contain("transport.swap.v1", "the agent only declares that it moves before the server leaves once the API lists it");
+        info.Features.Should().Contain("command.once.v1", "the agent only declares that it does a touch once after the API lists it");
         info.Features.Should().Contain("agent.handover.v1", "a passagem continua disponível por padrão");
         info.Features.Should().Contain("agent.keepalive.loop_lag", "o agente só manda o atraso do laço no batimento depois de a API aceitar o campo");
         info.Features.Should().Contain("agent.hello.uptime", "o agente só manda o tempo ligado no hello depois de a API aceitar o campo");
@@ -65,7 +67,25 @@ public class GetModuleInfoHandlerTests
     {
         var info = new GetModuleInfoHandler("1.2.3", handoverEnabled: false).Handle();
 
-        info.Features.Should().NotContain("agent.handover.v1");
+        info.Features.Should().NotContain("agent.handover.v1").And.NotContain("transport.swap.v1", "the swap enters by the same route");
         info.Features.Should().Contain("pc.rtc.v1");
+    }
+
+    [Fact]
+    public void Handle_ListsThePermissionOfThePhone_AndNeverItsFirstVersion()
+    {
+        var info = new GetModuleInfoHandler("1.2.3").Handle();
+
+        info.Features.Should().Contain("tv.access.v2", "the agent only declares it after the API lists it");
+        info.Features.Should().NotContain("tv.access.v1", "that agent erases by the TV, whoever gave the permission");
+    }
+
+    [Fact]
+    public void Handle_OmitsThePermissionOfThePhoneWhenItIsTurnedOff()
+    {
+        var info = new GetModuleInfoHandler("1.2.3", tvPhoneAccessEnabled: false).Handle();
+
+        info.Features.Should().NotContain(f => f.StartsWith("tv.access.", StringComparison.Ordinal));
+        info.Features.Should().Contain("tv.select.v1");
     }
 }

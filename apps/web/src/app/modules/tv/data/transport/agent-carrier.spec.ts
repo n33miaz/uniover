@@ -3,6 +3,7 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { TvDirect } from '../tv-direct';
+import { TvPcBack } from '../tv-pc-back';
 import { TvSelection } from '../tv-selection';
 import { AgentCarrier } from './agent-carrier';
 import type { TvCommand } from './tv-carrier';
@@ -47,6 +48,19 @@ describe('AgentCarrier', () => {
 
   afterEach(() => http.verify());
 
+  it('tells that the PC is back only when a command gets through', async () => {
+    const back = vi.fn();
+    TestBed.inject(TvPcBack).listen(back);
+    const refused = rejection(carrier.send(KEY, 'casa'));
+    request('keys').flush({ reconnecting: true }, { status: 503, statusText: 'x' });
+    await refused;
+    expect(back).not.toHaveBeenCalled();
+    const sent = carrier.send(LAUNCH, 'casa');
+    request('shortcuts/a1/launch').flush(null);
+    await sent;
+    expect(back).toHaveBeenCalledTimes(1);
+  });
+
   it.each([
     ['keys', KEY],
     ['text', TEXT],
@@ -74,6 +88,28 @@ describe('AgentCarrier', () => {
     expect(direct.command).toHaveBeenCalledTimes(1);
     expect(direct.trackCloud).toHaveBeenCalledTimes(1);
   });
+
+  it.each([
+    ['keys', KEY],
+    ['text', TEXT],
+    ['shortcuts/a1/launch', LAUNCH],
+    ['settings/open', SETTINGS],
+    ['power/off', POWER_OFF],
+  ])(
+    'gives each touch sent to %s its own id, also when it repeats the last one',
+    async (path, command) => {
+      const ids = new Set<string | null>();
+      for (let touch = 0; touch < 3; touch++) {
+        const sent = carrier.send(command, 'casa');
+        const asked = request(path);
+        expect(asked.request.headers.get('X-Operation-Id')).toMatch(/^[0-9a-f]{16}$/);
+        ids.add(asked.request.headers.get('X-Operation-Id'));
+        asked.flush(null);
+        await sent;
+      }
+      expect(ids.size).toBe(3);
+    },
+  );
 
   it.each([
     ['shortcuts/a1/launch', LAUNCH],

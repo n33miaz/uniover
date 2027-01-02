@@ -20,6 +20,10 @@ TvPresenceStatus = Literal[
     "unreachable", "unresponsive", "reconnecting", "off", "standby", "sleep", "ready"
 ]
 TvProbeResult = Literal["reachable", "unreachable", "unresponsive", "off", "standby"]
+# A leitura de energia: como a sondagem, e `on` quando a própria TV diz que está ligada (`reachable`
+# é a TV que atende sem dizer).
+TvPowerRead = TvProbeResult | Literal["on"]
+SILENT_PROBES: frozenset[TvPowerRead] = frozenset({"unreachable", "unresponsive"})
 
 
 class ModeSource(StrEnum):

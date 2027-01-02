@@ -7,6 +7,7 @@ import {
   showsLastSeen,
   tv,
   tvSummary,
+  updateWarning,
   uptime,
   version,
 } from './devices.page.agent-text';
@@ -137,5 +138,26 @@ describe('agent text', () => {
     [{ session: 'open', agent: 'stopped' }, 'Ligado, programa fechado'],
   ] as const)('tells the presence %o as "%s"', (presence, text) => {
     expect(connection(withPresence(presence))).toBe(text);
+  });
+
+  it.each([
+    ['failed', 'Falha de Atualização', 'bad'],
+    ['blocked', 'Versão nova bloqueada: ela caiu repetidamente', 'bad'],
+    ['pending', 'Atualização pendente', 'warn'],
+    ['rolled_back', 'Voltou para a versão anterior', 'warn'],
+  ] as const)('warns about an update that is %s', (state, text, tone) => {
+    const update = { state } as DeviceAgent['update'];
+    expect(updateWarning({ ...PC, update })).toEqual({ text, tone });
+    expect(updateWarning({ ...PC, update, revoked: true })).toBeNull();
+  });
+
+  it('warns about a program too old to tell its update, and about nothing else', () => {
+    expect(updateWarning({ ...PC, update: null })?.text).toBe(
+      'Versão desconhecida: atualize o programa',
+    );
+    expect(updateWarning({ ...PC, update: null, agentVersion: null })).toBeNull();
+    for (const state of ['current', 'updating', 'unchecked'] as const) {
+      expect(updateWarning({ ...PC, update: { state } as DeviceAgent['update'] })).toBeNull();
+    }
   });
 });

@@ -7,6 +7,7 @@ import {
   filterApps,
   knownApp,
   pickSuggestions,
+  plainName,
   rankInstalledApps,
   replacementOrder,
   suggestionCapacity,
@@ -51,6 +52,14 @@ describe('suggestionCapacity', () => {
     // 390 de tela: a faixa tem 358; 360 de tela: 328.
     expect(suggestionCapacity(358)).toBe(5);
     expect(suggestionCapacity(328)).toBe(4);
+  });
+});
+
+describe('the name of a known app', () => {
+  it('belongs to a single app and is written as `plainName` leaves it', () => {
+    const names = TV_KNOWN_APPS.flatMap((app) => app.names);
+    expect(new Set(names).size).toBe(names.length);
+    expect(names.map(plainName)).toEqual(names);
   });
 });
 

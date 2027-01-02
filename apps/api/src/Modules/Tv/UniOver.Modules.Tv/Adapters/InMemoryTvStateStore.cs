@@ -29,6 +29,14 @@ internal sealed class InMemoryTvStateStore : ITvStateStore
         }
     }
 
+    public void Forget(string agentId)
+    {
+        lock (_gate)
+        {
+            _states.Remove(agentId);
+        }
+    }
+
     public bool NoteOnline(string agentId, bool online)
     {
         lock (_gate)

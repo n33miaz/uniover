@@ -68,7 +68,6 @@ internal sealed partial class AgentHub(
         // nunca sai por causa de uma candidata que não deu certo. Só a conexão da rota comum substitui a anterior na hora.
         byte[]? firstFrame = null;
         var handover = false;
-        Admission admitted = default;
         if (session.IsHandoverCandidate)
         {
             var admission = await AdmitCandidateAsync(session, cancellationToken);
@@ -82,9 +81,19 @@ internal sealed partial class AgentHub(
                 return;
             }
 
+            // A confirmação é a PRIMEIRA coisa que a nova recebe: é por ela que o agente deixa de ser candidato. Enquanto não a
+            // recebe, toda reconexão dele se apresenta de novo como candidata e nunca substitui ninguém por engano. It goes before
+            // the session is attached or recorded: if it cannot be sent, the link that works stays as it was, here and on the
+            // instance that leaves, which closes its own link as soon as it reads a newer connection.
+            if (!await TrySendHandoverAcceptedAsync(session, admission, cancellationToken))
+            {
+                await CloseQuietlyAsync(session, AgentCloseReason.Shutdown);
+                await session.DisposeAsync();
+                return;
+            }
+
             firstFrame = admission.Frame;
             handover = true;
-            admitted = admission;
         }
 
         var connectedAt = time.GetUtcNow();
@@ -103,16 +112,9 @@ internal sealed partial class AgentHub(
             await session.DisposeAsync();
             return;
         }
-        if (handover)
-        {
-            // A confirmação é a PRIMEIRA coisa que a nova recebe: é por ela que o agente deixa de ser candidato. Enquanto não a
-            // recebe, toda reconexão dele se apresenta de novo como candidata e nunca substitui ninguém por engano.
-            await SendHandoverAcceptedAsync(session, admitted, cancellationToken);
-        }
 
         // Voltou: o resultado de um comando que ficou esperando na queda ainda pode chegar por esta sessão.
         correlator.Release(agentId);
-        await persistedPresence.RecordConnectedAsync(agentId, connectedAt, cancellationToken);
         using var heartbeatStop = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         var helloAccepted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var heartbeat = SendKeepAlivesAsync(session, helloAccepted.Task, heartbeatStop.Token);
@@ -121,6 +123,8 @@ internal sealed partial class AgentHub(
 
         try
         {
+            // Started here and awaited below: if it is cancelled, the link still leaves the table and the previous one is closed.
+            var recording = persistedPresence.RecordConnectedAsync(agentId, connectedAt, cancellationToken);
             if (previous is not null)
             {
                 // Um dono da conexão por agente, e a troca já aconteceu (atômica, no Attach): a antiga sai com "handover" se a
@@ -139,6 +143,7 @@ internal sealed partial class AgentHub(
                 }
             }
 
+            await recording;
             var refusals = new Queue<DateTimeOffset>();
             while (true)
             {

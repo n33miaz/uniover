@@ -474,6 +474,7 @@ async function handleTvs(
       capabilities: tv.capabilities,
       allowBackgroundAppClosing: tv.allowBackgroundAppClosing ?? false,
       permissionNeeded: tv.permissionNeeded ?? false,
+      link: tv.link,
       isOwner: tv.isOwner,
       appOnly: tv.appOnly,
       nickname: tv.nickname,

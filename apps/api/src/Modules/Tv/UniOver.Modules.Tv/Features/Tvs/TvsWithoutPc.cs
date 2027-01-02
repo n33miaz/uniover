@@ -6,6 +6,7 @@ using UniOver.Modules.Tv.Contracts;
 using UniOver.Modules.Tv.Domain;
 using UniOver.Modules.Tv.Features.Commands;
 using UniOver.Modules.Tv.Features.Config;
+using UniOver.Modules.Tv.Features.PhoneAccess;
 using UniOver.Modules.Tv.Features.Selection;
 using UniOver.Modules.Tv.Persistence;
 using UniOver.Modules.Tv.Ports;
@@ -98,7 +99,8 @@ internal sealed class TvsWithoutPcHandler(
         }
 
         if (await db.Tvs.CountAsync(
-            t => t.AgentSlug == null && t.OwnerId == origin.UserId && !db.TvJoins.Any(j => j.FromId == t.Id), cancellationToken)
+            // One that a PC connected and left for another TV is not of the app, and has no hash.
+            t => t.AgentSlug == null && t.DeviceHash != null && t.OwnerId == origin.UserId && !db.TvJoins.Any(j => j.FromId == t.Id), cancellationToken)
             >= options.Value.MaxTvsWithoutPcPerAccount)
         {
             return (null, null);
@@ -114,7 +116,7 @@ internal sealed class TvsWithoutPcHandler(
 
     /// <summary>
     /// The owner confirmed that both records are the same TV. The one of the PC stays, with its settings, and receives what the other
-    /// had: the people, the open links, who opens on it, the layout and the apps it lacks. The other is not erased here: it leaves the
+    /// had: the people, the open links, who opens on it, the layout, and the apps and icons it lacks. The other is not erased here: it leaves the
     /// lists, and an old app of the owner still finds it (<see cref="JoinedTvs"/>).
     /// </summary>
     /// <param name="nameFrom">Which of the two gives its name; null: the one of the PC.</param>
@@ -144,7 +146,8 @@ internal sealed class TvsWithoutPcHandler(
         }
 
         // Two families are two TVs. With the PC away its kind is not known, and the word of the owner is enough.
-        if (from.AgentSlug is not null || into.AgentSlug is null || (tvs.ToSummary(into).Kind is { } kind && kind != from.Family))
+        if (from.AgentSlug is not null || into.AgentSlug is null || (tvs.ToSummary(into).Kind is { } kind && kind != from.Family)
+            || !IsOfTheApp(from, into))
         {
             return (null, "not-the-same");
         }
@@ -171,6 +174,7 @@ internal sealed class TvsWithoutPcHandler(
             .Where(d => d.TvId == fromId && ((moves && d.UserId == userId) || db.TvMembers.Any(m => m.TvId == intoId && m.UserId == d.UserId)))
             .ExecuteUpdateAsync(set => set.SetProperty(d => d.TvId, intoId), cancellationToken);
         await db.TvShareLinks.Where(l => l.TvId == fromId).ExecuteUpdateAsync(set => set.SetProperty(l => l.TvId, intoId), cancellationToken);
+        await PhoneAccessRows.MoveAsync(db, fromId, intoId, cancellationToken);
         await db.Database.ExecuteSqlInterpolatedAsync(
             $"""
             INSERT INTO "tv"."tv_layouts" (tv_id, document, updated_at)
@@ -180,6 +184,12 @@ internal sealed class TvsWithoutPcHandler(
         var lacking = await db.Shortcuts.AsNoTracking()
             .Where(s => s.TvId == fromId && !db.Shortcuts.Any(o => o.TvId == intoId && o.Package == s.Package)).ToListAsync(cancellationToken);
         db.Shortcuts.AddRange(lacking.Select(s => s.CopyTo(intoId, s.Position + last)));
+        await db.Database.ExecuteSqlInterpolatedAsync(
+            $"""
+            UPDATE "tv"."shortcuts" t SET icon_mime = s.icon_mime, icon_data = s.icon_data, icon_sha256 = s.icon_sha256, updated_at = {now}
+            FROM "tv"."shortcuts" s
+            WHERE t.tv_id = {intoId} AND s.tv_id = {fromId} AND s.package = t.package AND t.icon_data IS NULL AND s.icon_data IS NOT NULL
+            """, cancellationToken);
 
         into.TakeDeviceOf(from, userId, now);
         if (nameFrom == fromId) into.TakeNameOf(from);
@@ -189,6 +199,13 @@ internal sealed class TvsWithoutPcHandler(
         await transaction.CommitAsync(cancellationToken);
         return (tvs.ToSummary(into), null);
     }
+
+    /// <summary>
+    /// A TV that only a PC connected is no record of a phone. And the PC that left one TV for another tells that they are two, unless it
+    /// went back to the first one since.
+    /// </summary>
+    private static bool IsOfTheApp(ConfiguredTv from, ConfiguredTv into) =>
+        from.DeviceHash is not null && (from.ParkedOn is null || from.ParkedOn != into.AgentSlug || from.NearbyId == into.NearbyId);
 
     /// <summary>Whether another account has the TV, or may have it by the family, which the Identity does not tell by TV.</summary>
     private async Task<bool> IsReachedByOthersAsync(Guid tvId, Guid ownerId, CancellationToken cancellationToken) =>

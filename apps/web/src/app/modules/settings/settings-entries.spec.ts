@@ -12,7 +12,7 @@ const UNKNOWN = account(null);
 
 const entriesOf = (groups: readonly SettingsGroup[]) => groups.flatMap((group) => group.entries);
 const optionsOf = (groups: readonly SettingsGroup[]) =>
-  groups.flatMap((group) => [...group.options, ...group.entries.flatMap((entry) => entry.options)]);
+  groups.flatMap((group) => group.entries.flatMap((entry) => entry.options));
 const outline = (who: SettingsAccount) =>
   Object.fromEntries(
     settingsGroups(who).map((group) => [group.id, group.entries.map((entry) => entry.id)]),
@@ -26,36 +26,43 @@ describe('settingsGroups', () => {
   it('gives the administrator every group and row, in order', () => {
     expect(outline(OWNER)).toEqual({
       personal: ['profile', 'security'],
+      family: ['family'],
       devices: ['devices', 'install'],
-      look: [],
-      people: ['family', 'people', 'tv-people'],
-      app: ['tours', 'about', 'system', 'audit'],
+      help: ['tours', 'about'],
+      admin: ['people', 'tv-people', 'system', 'audit'],
     });
+    expect(Object.keys(outline(OWNER))).toEqual(['personal', 'family', 'devices', 'help', 'admin']);
   });
 
-  it('gives a guest no administrator row', () => {
+  it('puts the administrator rows all in the last group, and nothing else there', () => {
+    const groups = settingsGroups(OWNER);
+
+    expect(groups.at(-1)?.title).toBe('Administração');
+    expect(groups.at(-1)?.entries.every((found) => found.admin)).toBe(true);
+    expect(entriesOf(groups.slice(0, -1)).some((found) => found.admin)).toBe(false);
+  });
+
+  it('never gives a guest the group of the administrator', () => {
     expect(outline(GUEST)).toEqual({
       personal: ['profile', 'security'],
+      family: ['family'],
       devices: ['devices', 'install'],
-      look: [],
-      people: ['family'],
-      app: ['tours', 'about'],
+      help: ['tours', 'about'],
     });
   });
 
   it('gives who administers people the row of people and nothing else of the administrator', () => {
     const manager = { ...GUEST, managesPeople: true };
-    expect(outline(manager)).toEqual({ ...outline(GUEST), people: ['family', 'people'] });
+    expect(outline(manager)).toEqual({ ...outline(GUEST), admin: ['people'] });
     expect(entry(manager, 'people')?.admin).toBe(true);
   });
 
   it('gives an account of unknown role only what needs no sign of who it is', () => {
     expect(outline(UNKNOWN)).toEqual({
       personal: ['profile'],
+      family: ['family'],
       devices: ['install'],
-      look: [],
-      people: ['family'],
-      app: ['about'],
+      help: ['about'],
     });
   });
 
@@ -74,15 +81,6 @@ describe('settingsGroups', () => {
 
   it('treats a role it does not know as one that is not the administrator', () => {
     expect(settingsGroups(account('auditor' as AccountRole))).toEqual(settingsGroups(GUEST));
-  });
-
-  it('keeps the group that has only options of its own', () => {
-    const look = settingsGroups(UNKNOWN).find((group) => group.id === 'look');
-
-    expect(look?.entries).toEqual([]);
-    expect(look?.options).toEqual([
-      expect.objectContaining({ link: '/ajustes', fragment: 'tema', admin: false }),
-    ]);
   });
 
   it.each(['owner', 'guest'] as const)(
@@ -111,7 +109,7 @@ describe('settingsGroups', () => {
   it('keeps the rows of an account with no module and no tour', () => {
     const bare = account('guest', false, false);
 
-    expect(outline(bare)).toEqual({ ...outline(GUEST), app: ['about'] });
+    expect(outline(bare)).toEqual({ ...outline(GUEST), help: ['about'] });
     expect(optionLinks(bare, 'about')).toEqual([]);
   });
 
@@ -151,17 +149,11 @@ describe('settingsGroups', () => {
     }
   });
 
-  it('names and describes every group, row and option', () => {
+  it('names and gives words to every group, row and option', () => {
     const groups = settingsGroups(OWNER);
     const texts = [
       ...groups.flatMap((group) => [group.id, group.title]),
-      ...entriesOf(groups).flatMap((found) => [
-        found.id,
-        found.title,
-        found.about,
-        found.words,
-        found.glyph,
-      ]),
+      ...entriesOf(groups).flatMap((found) => [found.id, found.title, found.words, found.glyph]),
       ...optionsOf(groups).flatMap((option) => [option.title, option.words]),
     ];
 

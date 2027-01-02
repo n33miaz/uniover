@@ -1,6 +1,8 @@
 import { pngIcon, webpIcon } from '../tv-test-kit';
 import { TV_KNOWN_APPS } from '../data/tv-suggestions';
 import {
+  fallbackSymbol,
+  knownAppIcon,
   FALLBACK_HUES,
   fallbackGlyph,
   fallbackHue,
@@ -50,6 +52,17 @@ describe('knownIconSource', () => {
     expect(knownIconSource('roku.app.id999999')).toBeNull();
   });
 
+  it('gives no asset to a package that only resembles a stable alias', () => {
+    for (const name of [
+      'exemplo.roku.app.id12',
+      'roku.app.id12.exemplo',
+      'ROKU.APP.ID12',
+      'br.uniover.launcher.exemplo',
+    ]) {
+      expect(knownIconSource(name), name).toBeNull();
+    }
+  });
+
   it("uses the app's own icon for the UniOver launcher, whose APK only has a vector icon", () => {
     expect(knownIconSource('br.uniover.launcher')).toBe('/icons/icon-192.png');
   });
@@ -91,6 +104,55 @@ describe('showsIcon', () => {
     expect(app('com.android.tv.settings')).toBe(true);
     expect(app('org.videolan.vlc')).toBe(false);
     expect(app('com.exemplo.zebra', 'https://exemplo.test/icone.png')).toBe(false);
+  });
+});
+
+describe('knownAppIcon', () => {
+  const icon = (name: string, tvLabel: string | null) => knownAppIcon({ package: name, tvLabel });
+
+  it('knows an app by its package and, failing that, by the exact name the TV gives it', () => {
+    expect(icon('com.netflix.ninja', 'Qualquer')).toBe('/tv/app-icons/netflix.png');
+    for (const [label, file] of [
+      ['YouTube', 'youtube'],
+      ['Prime Video', 'prime-video'],
+      ['Amazon Prime Video', 'prime-video'],
+      ['Disney+', 'disney-plus'],
+      ['HBO Max', 'max'],
+      ['Apple TV+', 'apple-tv'],
+      ['globoplay', 'globoplay'],
+    ]) {
+      expect(icon('samsung.app.id9999', label), label).toBe(`/tv/app-icons/${file}.png`);
+    }
+  });
+
+  it('never goes by a part of the name, and the package wins over the name', () => {
+    for (const label of ['YouTube TV Guia', 'Meu Netflix', 'Maxx', '', null]) {
+      expect(icon('samsung.app.id9999', label), String(label)).toBeNull();
+    }
+    expect(icon('com.google.android.youtube.tvmusic', 'YouTube')).toBeNull();
+  });
+});
+
+describe('fallbackSymbol', () => {
+  const symbol = (name: string, tvLabel: string | null = null, customLabel: string | null = null) =>
+    fallbackSymbol({ package: name, tvLabel, customLabel });
+
+  it('tells the kind of app by the words of its package and its name', () => {
+    expect(symbol('org.videolan.vlc')).toBe('video');
+    expect(symbol('com.exemplo.a', 'Filmes da Sala')).toBe('video');
+    expect(symbol('com.google.android.youtube.tvmusic')).toBe('music');
+    expect(symbol('com.exemplo.radio')).toBe('music');
+    expect(symbol('com.exemplo.a', 'Jogos')).toBe('game');
+    expect(symbol('com.exemplo.browser')).toBe('browser');
+    expect(symbol('samsung.app.id1', 'Internet')).toBe('browser');
+    expect(symbol('com.exemplo.a', 'HDMI 2')).toBe('input');
+    expect(symbol('samsung.app.id1', null, 'Música')).toBe('music');
+  });
+
+  it('is the generic one when nothing tells, and a word inside another does not count', () => {
+    expect(symbol('com.exemplo.zebra', 'Zebra')).toBe('app');
+    expect(symbol('com.awesome.a', 'Awesome')).toBe('app');
+    expect(symbol('com.android.tv.exemplo')).toBe('app');
   });
 });
 

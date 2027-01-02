@@ -18,19 +18,38 @@ CAUSE_SESSION_LOCKED = "session_locked"
 CAUSE_ELEVATED_WINDOW = "elevated_window"
 # A tela de bloqueio com a trava de confirmação ligada (ADR 0041), à espera do dono.
 CAUSE_UNLOCK_REQUIRED = "unlock_required"
+# Uma pergunta de permissão aberta na tela do PC: a entrada remota espera o dono responder lá.
+CAUSE_ACCEPT_ON_PC = "accept_on_pc"
 CAUSE_UNKNOWN = "failed"
 
 
 class PcInputRefused(OSError):  # noqa: N818 - o nome diz o que aconteceu
     """O sistema recusou a entrada (mouse ou teclado). `cause` é o código estável da causa:
     `session_locked` (tela de bloqueio ou desktop seguro na frente), `elevated_window` (uma janela
-    com mais privilégio no primeiro plano) ou `failed` (não deu para saber). `detail` são os fatos
-    medidos, sem título de janela nem endereço, para o registro."""
+    com mais privilégio no primeiro plano), `accept_on_pc` (uma pergunta de permissão espera o dono
+    no PC) ou `failed` (não deu para saber). `detail` são os fatos medidos, sem título de janela nem
+    endereço, para o registro."""
 
     def __init__(self, message: str, cause: str = CAUSE_UNKNOWN, detail: str = "") -> None:
         super().__init__(message)
         self.cause = cause
         self.detail = detail
+
+
+class PcConsentWatch(Protocol):
+    """Diz se o PC está com uma pergunta de permissão aberta para o dono (a entrada remota espera).
+    Só observa: quem escuta não segura nem libera a entrada."""
+
+    @property
+    def asking(self) -> bool:
+        """Há uma pergunta aberta agora."""
+        ...
+
+    def listen(self, listener: Callable[[], None]) -> Callable[[], None]:
+        """Chama `listener`, em outra thread, quando a primeira pergunta abre e quando a última
+        fecha. O aviso não leva o estado: quem ouve lê `asking`, e dois avisos fora de ordem dão no
+        mesmo. Devolve a função que deixa de escutar."""
+        ...
 
 
 class PcInput(Protocol):
@@ -86,10 +105,9 @@ class PcInput(Protocol):
         ...
 
     def release_orphans(self) -> None:
-        """Solta todo modificador (Shift, Ctrl, Alt, Win) e todo botão do mouse que o sistema dá por
-        apertado, mesmo os que este processo não apertou (a execução anterior do agente saiu
-        segurando um). Só envia o que está apertado de verdade; sem nenhum, não faz nada. Nunca
-        levanta erro."""
+        """Solta os modificadores (Shift, Ctrl, Alt, Win) e os botões do mouse que a execução
+        anterior do agente anotou que segurava, e só esses. Só envia o que está apertado de verdade;
+        sem anotação válida, não faz nada. Nunca levanta erro."""
         ...
 
 

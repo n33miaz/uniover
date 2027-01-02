@@ -31,8 +31,9 @@ type Schemas = components['schemas'];
 
 /** As rotas públicas além do login e do refresh que também exigem o cabeçalho do cliente. */
 const ACCEPT_INVITE_PATH = '/guest-invites/accept';
+const PREVIEW_INVITE_PATH = '/guest-invites/preview';
 const ACCEPT_FAMILY_INVITE_PATH = '/household/invites/accept-new';
-const PUBLIC_POSTS = [ACCEPT_INVITE_PATH, ACCEPT_FAMILY_INVITE_PATH];
+const PUBLIC_POSTS = [ACCEPT_INVITE_PATH, PREVIEW_INVITE_PATH, ACCEPT_FAMILY_INVITE_PATH];
 
 /** Renovação e desafio: um 401 daqui encerra a sessão no aparelho, então precisa ter sido escrito pela API. */
 const REFRESH_PATH = '/auth/refresh';
@@ -57,6 +58,7 @@ export type StreamTicket = Readonly<Schemas['StreamTicketResponse']>;
 export type ModuleInfo = Readonly<Schemas['IdentityModuleInfo']>;
 export type DeploymentVersion = Readonly<Schemas['DeploymentVersion']>;
 export type GuestInviteSummary = Readonly<Schemas['GuestInviteSummary']>;
+export type GuestInvitePreview = Readonly<Schemas['GuestInvitePreviewResponse']>;
 export type GuestInviteCreated = Readonly<Schemas['CreateGuestInviteResponse']>;
 export type GuestSummary = Readonly<Schemas['GuestSummary']>;
 export type LoginSession = Readonly<Schemas['SessionSummary']>;
@@ -221,6 +223,12 @@ export class AuthApi {
   acceptInvite(token: string, email: string, password: string): Promise<TokenResponse> {
     const body: Schemas['AcceptGuestInviteRequest'] = { token, email, password };
     return this.openSession(ACCEPT_INVITE_PATH, body);
+  }
+
+  /** Whether the acceptance would still take the invite: a 410 when it would not. The secret goes only in the body. */
+  previewInvite(token: string): Promise<GuestInvitePreview> {
+    const body: Schemas['PreviewGuestInviteRequest'] = { token };
+    return this.send('POST', PREVIEW_INVITE_PATH, { body });
   }
 
   /** The link of a family for who has no account: the same rules, and the person also says their name. */

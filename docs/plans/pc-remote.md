@@ -100,7 +100,7 @@ Fixed commits, opened on the date above. Vendor articles that could not be opene
 | # | Files | Risk | How to undo | How to prove |
 |---|---|---|---|---|
 | 1 | `direct-channel.ts`, `direct-channel-clock.ts`, `direct-screen-sign.ts`, `screen-page-session.ts` | A live link closed by mistake: only after an event, and only with no answer | Remove the listener | Drill step that cuts the link and fires `online`: under 4 s |
-| 2 | `screen-viewer.ts`, `screen-input.ts`, `screen.page.ts` | More processor use for a moment: capped at 10 per second and 1.5 s | Boost time of 0 | Fake clock in `screen-viewer.spec.ts`; touch time in the probe |
+| 2 | `screen-viewer.ts`, `screen-input.ts`, `screen.page.ts` | More processor use for a moment: capped at 10 per second and 1.5 s | Boost time of 0 | Fake clock in `screen-viewer-hurry.spec.ts`; touch time in the probe |
 | 3 | `contracts/agent/screen/`, `pc_screen_frame.py`, `pc_screen_worker.py`, `screen-viewer.ts`, `screen-page-picture.ts` | A wrong base image: each part names its base, and a mismatch asks for a whole image | The phone stops asking for blocks | Rebuilt image equals the whole one; bytes in the drill |
 | 4 | `screen-viewer.ts`, `screen-page-session.ts` | Size going up and down: confirm before changing, wait before going back | Fixed 1280 px | Fake clock with slow answers |
 | 5 | `screen-viewer.ts`, `screen-page-session.ts` | One larger image when movement returns; a blinking caret prevents it until row 3 | Fixed 1280 px | Sequence of sizes in the spec; photo of small text on a phone |
@@ -183,7 +183,7 @@ Proposals that came up in the sources and that the code already covers:
 > high. A request that is only waiting for its time is moved forward. There is still never more than one request in progress,
 > and `reset` stays false. After the 1.5 s the present pace returns. Call it when a tap, a drag, a scroll, a key or typed text
 > is sent to the PC with the screen on show; a hidden page or a stopped loop ignores it. Write the tests first in
-> `screen-viewer.spec.ts` with a fake clock: pace during and after the boost, one request at a time, slow link, stopped loop.
+> `screen-viewer-hurry.spec.ts` with a fake clock: pace during and after the boost, one request at a time, slow link, stopped loop.
 > Prove it with the touch times of the existing probe before and after. Do not change the agent or the contract.
 
 ### 3. Send only the blocks that changed

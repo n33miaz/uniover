@@ -57,7 +57,8 @@ export class TvAddAccepted {
         (item.kind === null || item.kind === kind),
     );
     const chosen = choices.length > 0 ? await this.askLink(choices) : null;
-    if (chosen) await this.phones.keep(tv, chosen);
+    // The person just said it is this TV, which confirms a saved pairing of it may be replaced.
+    if (chosen) await this.phones.keep(tv, chosen, () => Promise.resolve(true));
     return chosen ?? own;
   }
 }

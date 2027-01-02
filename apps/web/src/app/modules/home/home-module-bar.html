@@ -1,0 +1,54 @@
+<ng-template #picture let-item>
+  <app-module-app-icon class="ico" [icon]="item.icon" [planned]="item.planned" />
+  @if (item.state?.on) {
+    <span class="dot"></span>
+  }
+</ng-template>
+<nav class="bar" aria-label="Módulos" i18n-aria-label="@@home.bar">
+  <ul
+    #list
+    class="items ui-plain edge-fade"
+    [class.more-before]="more().before"
+    [class.more-after]="more().after"
+    (scroll)="scrolled()"
+  >
+    @for (item of shown(); track item.id) {
+      <li
+        [attr.data-id]="item.id"
+        [attr.aria-hidden]="item.waiting || null"
+        [class.dragging]="held() === item.id"
+      >
+        @if (!item.waiting) {
+          <button
+            type="button"
+            class="item"
+            [class.current]="item.id === current()"
+            [attr.aria-current]="item.id === current() ? 'true' : null"
+            [attr.aria-label]="labelOf(item)"
+            [attr.aria-keyshortcuts]="
+              item.group === null ? null : 'Shift+ArrowLeft Shift+ArrowRight'
+            "
+            (click)="tap($event, item.id)"
+            (keydown)="key($event, item.id)"
+          >
+            <span class="icon">
+              <ng-container
+                [ngTemplateOutlet]="picture"
+                [ngTemplateOutletContext]="{ $implicit: item }"
+              />
+            </span>
+            <span class="name" aria-hidden="true">{{ item.title }}</span>
+          </button>
+        }
+      </li>
+    }
+  </ul>
+</nav>
+@if (heldItem(); as item) {
+  <!-- O ícone na mão: fora da fileira, que corta o que passa dela. O lugar dele fica aberto na fileira. -->
+  <span #hand class="held" [class.landing]="dragging() === null" aria-hidden="true">
+    <span class="icon">
+      <ng-container [ngTemplateOutlet]="picture" [ngTemplateOutletContext]="{ $implicit: item }" />
+    </span>
+  </span>
+}

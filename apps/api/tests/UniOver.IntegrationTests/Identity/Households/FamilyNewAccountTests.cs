@@ -6,6 +6,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using UniOver.IntegrationTests.Identity.Passkeys;
 using UniOver.IntegrationTests.Infrastructure;
+using UniOver.Modules.Identity;
 using UniOver.Modules.Identity.Domain;
 using UniOver.Tests.Support;
 
@@ -15,6 +16,8 @@ namespace UniOver.IntegrationTests.Identity.Households;
 [Collection(PostgresGroup.Name)]
 public sealed class FamilyNewAccountTests(PostgresFixture postgres)
 {
+    private static readonly string[] OwnDevices = ["module:tv", "tv:control", "tv:power", "tv:launch", "module:pc", "pc:screen"];
+
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     private static async Task<(int Status, JsonElement Body)> NewAsync(
@@ -34,7 +37,7 @@ public sealed class FamilyNewAccountTests(PostgresFixture postgres)
     }
 
     [Fact]
-    public async Task TheLink_CreatesASignedInAccount_WithNoPermissionOfItsOwn_Once()
+    public async Task TheLink_CreatesASignedInAccount_WithThePermissionsOfItsOwnDevices_Once()
     {
         await using var kit = await HouseholdKit.StartAsync(postgres);
         var ana = await kit.PersonAsync("Ana");
@@ -52,17 +55,41 @@ public sealed class FamilyNewAccountTests(PostgresFixture postgres)
         using var me = await kit.App.SendAsync(HttpMethod.Get, "/api/v1/identity/me", null, body.GetProperty("accessToken").GetString());
         var account = await PasskeyApp.JsonAsync(me);
         account.GetProperty("role").GetString().Should().Be("guest");
-        account.GetProperty("permissions").GetArrayLength().Should().Be(0);
+        account.GetProperty("permissions").EnumerateArray().Select(p => p.GetString()).Should().BeEquivalentTo(OwnDevices);
         var id = account.GetProperty("id").GetGuid();
         (await kit.MembersAsync(ana)).Should().BeEquivalentTo([ana.UserId, id]);
         using var people = await kit.App.SendAsync(HttpMethod.Get, "/api/v1/identity/guests", null, ana.Token);
         (await PasskeyApp.JsonAsync(people)).EnumerateArray().Select(p => p.GetProperty("id").GetGuid()).Should().Contain(id);
         await using var db = kit.App.Db();
-        (await db.UserGrants.AnyAsync(g => g.UserId == id, Ct)).Should().BeFalse();
+        var grants = await db.UserGrants.Where(g => g.UserId == id).ToListAsync(Ct);
+        grants.Select(g => g.Permission).Should().BeEquivalentTo(OwnDevices);
+        grants.Should().OnlyContain(g => g.GrantedBy == ana.UserId);
         (await db.HouseholdMembers.SingleAsync(m => m.UserId == id, Ct)).Until.Should().Be(kit.App.Time.GetUtcNow().AddDays(1));
         (await db.LoginAudit.Where(a => a.UserId == id).Select(a => a.Event).ToListAsync(Ct))
             .Should().BeEquivalentTo(AuditEvents.HouseholdInviteAccepted, AuditEvents.LoginSucceeded);
     }
+
+    /// <summary>The list replaces the default one. An empty value is how the environment says none.</summary>
+    [Theory]
+    [InlineData("", "")]
+    [InlineData(":0", "module:shopping")]
+    public async Task TheOption_SaysWhatTheAccountIsBornWith(string key, string value)
+    {
+        await using var kit = await HouseholdKit.StartAsync(postgres, ("Modules:Identity:Households:NewAccountPermissions" + key, value));
+        var ana = await kit.PersonAsync("Ana");
+        await kit.CreateAsync(ana);
+
+        (await NewAsync(kit, (await kit.InviteAsync(ana)).Token)).Status.Should().Be(200);
+
+        await using var db = kit.App.Db();
+        (await db.UserGrants.Select(g => g.Permission).ToListAsync(Ct)).Should().Equal(value.Length == 0 ? [] : [value]);
+    }
+
+    [Theory]
+    [InlineData("module:unknown")]
+    [InlineData("tv:control")]
+    public void AListThatIsNotValid_IsRefusedAtTheStart(string permission) =>
+        IdentityModuleOptions.IsValid(new() { Households = { NewAccountPermissions = [permission] } }).Should().BeFalse();
 
     [Fact]
     public async Task AHolderWhoDoesNotManagePeople_CreatesUpToTheLimit_AlsoTwoAtTheSameTime()

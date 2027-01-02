@@ -219,6 +219,30 @@ export function fourWays(power: boolean): ClimateUnit {
   });
 }
 
+/** A unit with every function that has a quick key, and the three things of the quiet line. */
+export function allQuick(power = true): ClimateUnit {
+  const blocked = power ? {} : { blocked: 'Ligue o ar' };
+  const swing = { kind: 'switch', place: 'air', label: 'x', ...blocked } as const;
+  const comfort = { ...swing, place: 'comfort' };
+  const timer = { kind: 'timer', place: 'time', label: 'x', max: 420, ...blocked } as const;
+  const info = { kind: 'info', place: 'info', unit: '%' } as const;
+  return makeUnit('Estudo', {
+    state: { power, current: 25 },
+    controls: [
+      { ...POWER, value: power },
+      { ...swing, id: 'swingVertical', value: true },
+      { ...swing, id: 'swingHorizontal', value: false },
+      { ...comfort, id: 'energySaving', value: false },
+      { ...comfort, id: 'displayLight', value: true },
+      { ...timer, id: 'onTimer', value: null },
+      { ...timer, id: 'offTimer', value: null },
+      { ...timer, id: 'sleep', value: 60 },
+      { ...info, id: 'filterLeft', label: 'Filtro', value: 67 },
+      { ...info, id: 'humidity', label: 'Umidade', value: 48 },
+    ],
+  });
+}
+
 /** The unit with one more control. */
 export function withControl(unit: ClimateUnit, control: ClimateControl): ClimateUnit {
   return { ...unit, controls: [...(unit.controls ?? []), control] };

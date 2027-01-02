@@ -31,8 +31,7 @@ interface EntrySource {
   readonly link: string;
   readonly glyph: SettingsGlyphName;
   readonly title: string;
-  /** Uma linha: o que há dentro. */
-  readonly about: string;
+  /** O que há dentro e como a pessoa chamaria isto: a linha mostra só o nome, e a busca acha por estas palavras. */
   readonly words: string;
   readonly when?: (account: SettingsAccount) => boolean;
   readonly options?: readonly OptionSource[];
@@ -41,10 +40,7 @@ interface EntrySource {
 interface GroupSource {
   readonly id: string;
   readonly title: string;
-  /** As linhas do administrador vêm sempre por último no grupo. */
   readonly entries: readonly EntrySource[];
-  /** O que se muda na própria lista, sem abrir outra tela. */
-  readonly options?: readonly OptionSource[];
 }
 
 export interface SettingsOption {
@@ -61,7 +57,6 @@ export interface SettingsEntry {
   readonly link: string;
   readonly glyph: SettingsGlyphName;
   readonly title: string;
-  readonly about: string;
   readonly words: string;
   readonly admin: boolean;
   readonly options: readonly SettingsOption[];
@@ -71,15 +66,26 @@ export interface SettingsGroup {
   readonly id: string;
   readonly title: string;
   readonly entries: readonly SettingsEntry[];
-  readonly options: readonly SettingsOption[];
 }
 
 const LIST = '/ajustes';
 
+/** O tema muda na própria lista, sem abrir outra tela. */
+export const THEME_OPTION: SettingsOption = {
+  title: $localize`:@@settings.option.theme:Tema`,
+  words: $localize`:@@settings.words.theme:cor cores claro escuro automático modo noturno aparência`,
+  link: LIST,
+  fragment: 'tema',
+  admin: false,
+};
+
 const known = (account: SettingsAccount) => account.role !== null;
 const training = (account: SettingsAccount) => account.canUse('training');
 
-/** Tudo o que há em Configurações, do que mais se usa ao que menos se usa. Uma tela nova é mais uma linha aqui. */
+/**
+ * Tudo o que há em Configurações, do que mais se usa ao que menos se usa. Uma tela nova é mais uma linha aqui; as que só o
+ * administrador abre ficam todas no último grupo. O tema não é uma linha: fica no alto da lista (`THEME_OPTION`).
+ */
 const GROUPS: readonly GroupSource[] = [
   {
     id: 'personal',
@@ -90,8 +96,7 @@ const GROUPS: readonly GroupSource[] = [
         link: '/ajustes/perfil',
         glyph: 'user',
         title: SETTINGS_TITLES.profile,
-        about: $localize`:@@settings.about.profile:Seu nome, permissões e sair`,
-        words: $localize`:@@settings.words.profile:conta e-mail`,
+        words: $localize`:@@settings.words.profile:conta e-mail seu nome permissões e sair`,
         options: [
           {
             title: $localize`:@@settings.option.name:Seu Nome`,
@@ -120,8 +125,7 @@ const GROUPS: readonly GroupSource[] = [
         link: '/ajustes/seguranca',
         glyph: 'shield',
         title: SETTINGS_TITLES.security,
-        about: $localize`:@@settings.about.security:Senha e aparelhos com acesso à conta`,
-        words: $localize`:@@settings.words.security:proteger proteção`,
+        words: $localize`:@@settings.words.security:proteger proteção senha e aparelhos com acesso à conta`,
         when: known,
         options: [
           {
@@ -150,11 +154,30 @@ const GROUPS: readonly GroupSource[] = [
             fragment: 'security-title',
           },
           {
+            title: $localize`:@@settings.option.qr-approval:Entrada pelo QR`,
+            words: $localize`:@@settings.words.qr-approval:sempre confirmar aprovar computador código senha passkey`,
+            fragment: 'qr-approval-title',
+          },
+          {
             title: SETTINGS_TITLES.siri,
             words: $localize`:@@settings.words.siri:iphone voz comando atalho tv`,
             link: '/ajustes/seguranca/siri',
           },
         ],
+      },
+    ],
+  },
+  {
+    id: 'family',
+    title: SETTINGS_TITLES.family,
+    entries: [
+      {
+        // Every account has a family of its own and may be in others.
+        id: 'family',
+        link: '/familia',
+        glyph: 'heart',
+        title: SETTINGS_TITLES.family,
+        words: $localize`:@@settings.words.family:convite convidar convidado visita compartilhar dividir emprestar prazo pessoas casa dar o que é seu a quem você escolher`,
       },
     ],
   },
@@ -167,8 +190,7 @@ const GROUPS: readonly GroupSource[] = [
         link: '/ajustes/dispositivos',
         glyph: 'laptop',
         title: $localize`:@@settings.devices.link:Dispositivos`,
-        about: $localize`:@@settings.about.devices:Conectar um PC e ver os seus`,
-        words: $localize`:@@settings.words.devices:computador computadores notebook aparelho parear programa windows`,
+        words: $localize`:@@settings.words.devices:computador computadores notebook aparelho parear programa windows conectar um pc e ver os seus`,
         when: known,
       },
       {
@@ -177,65 +199,20 @@ const GROUPS: readonly GroupSource[] = [
         link: '/instalar',
         glyph: 'download',
         title: SETTINGS_TITLES.install,
-        about: $localize`:@@settings.about.install:Ter o app no celular ou no computador`,
-        words: $localize`:@@settings.words.install:baixar aplicativo atalho tela de início android iphone atualizar`,
+        words: $localize`:@@settings.words.install:baixar aplicativo atalho tela de início android iphone atualizar ter o app no celular ou no computador`,
       },
     ],
   },
   {
-    id: 'look',
-    title: $localize`:@@settings.list.look:Aparência`,
-    entries: [],
-    options: [
-      {
-        title: $localize`:@@settings.option.theme:Tema`,
-        words: $localize`:@@settings.words.theme:cor cores claro escuro automático modo noturno aparência`,
-        fragment: 'tema',
-      },
-    ],
-  },
-  {
-    id: 'people',
-    title: $localize`:@@settings.list.people:Pessoas e Acesso`,
-    entries: [
-      {
-        // Every account has a family of its own and may be in others.
-        id: 'family',
-        link: '/familia',
-        glyph: 'heart',
-        title: SETTINGS_TITLES.family,
-        about: $localize`:@@settings.about.family:Dar o que é seu a quem você escolher`,
-        words: $localize`:@@settings.words.family:convite convidar convidado visita compartilhar dividir emprestar prazo pessoas casa`,
-      },
-      {
-        id: 'people',
-        link: '/ajustes/pessoas',
-        glyph: 'users',
-        title: SETTINGS_TITLES.people,
-        about: $localize`:@@settings.about.people:Liberar, pausar e tirar o acesso`,
-        words: $localize`:@@settings.words.people:convidado conta remover pausar bloquear liberar`,
-      },
-      {
-        id: 'tv-people',
-        link: '/ajustes/tvs-por-pessoa',
-        glyph: 'tv',
-        title: SETTINGS_TITLES.tvPeople,
-        about: $localize`:@@settings.about.tv-people:Quem vê e quem controla cada TV`,
-        words: $localize`:@@settings.words.tv-people:televisão usa`,
-      },
-    ],
-  },
-  {
-    id: 'app',
-    title: $localize`:@@settings.list.app:Aplicativo`,
+    id: 'help',
+    title: $localize`:@@settings.list.help:Ajuda`,
     entries: [
       {
         id: 'tours',
         link: '/ajustes/tours',
         glyph: 'compass',
         title: SETTINGS_TITLES.tours,
-        about: $localize`:@@settings.about.tours:Aprender a usar cada parte do app`,
-        words: $localize`:@@settings.words.tours:ajuda tutorial como usar ensinar`,
+        words: $localize`:@@settings.words.tours:ajuda tutorial como usar ensinar aprender a cada parte do app`,
         when: (account) => known(account) && account.hasTours,
       },
       {
@@ -243,8 +220,7 @@ const GROUPS: readonly GroupSource[] = [
         link: '/ajustes/sobre',
         glyph: 'info',
         title: SETTINGS_TITLES.about,
-        about: $localize`:@@settings.about.about:Versão do app`,
-        words: $localize`:@@settings.words.about:informações atualização`,
+        words: $localize`:@@settings.words.about:informações atualização versão do app`,
         options: [
           {
             title: $localize`:@@settings.about.credits:Créditos`,
@@ -254,13 +230,32 @@ const GROUPS: readonly GroupSource[] = [
           },
         ],
       },
+    ],
+  },
+  {
+    id: 'admin',
+    title: $localize`:@@settings.list.admin:Administração`,
+    entries: [
+      {
+        id: 'people',
+        link: '/ajustes/pessoas',
+        glyph: 'users',
+        title: SETTINGS_TITLES.people,
+        words: $localize`:@@settings.words.people:convidado conta remover pausar bloquear liberar tirar o acesso`,
+      },
+      {
+        id: 'tv-people',
+        link: '/ajustes/tvs-por-pessoa',
+        glyph: 'tv',
+        title: SETTINGS_TITLES.tvPeople,
+        words: $localize`:@@settings.words.tv-people:televisão usa quem vê e quem controla cada tv`,
+      },
       {
         id: 'system',
         link: '/ajustes/sistema',
         glyph: 'gear',
         title: SETTINGS_TITLES.system,
-        about: $localize`:@@settings.about.system:TVs da casa, limites e saúde do app`,
-        words: $localize`:@@settings.words.system:configuração`,
+        words: $localize`:@@settings.words.system:configuração tvs da casa limites e saúde do app`,
         options: [
           {
             title: $localize`:@@settings.option.tvs:TVs da Casa`,
@@ -276,6 +271,11 @@ const GROUPS: readonly GroupSource[] = [
             title: $localize`:@@settings.option.errors:Erros dos Computadores`,
             words: $localize`:@@settings.words.errors:problema falha pc`,
             fragment: 'agent-errors-title',
+          },
+          {
+            title: $localize`:@@settings.option.session-ends:Por Que as Sessões Acabam`,
+            words: $localize`:@@settings.words.session-ends:entrar de novo saiu sozinho login motivo`,
+            fragment: 'session-ends-title',
           },
           {
             title: $localize`:@@settings.option.capacity:Capacidade`,
@@ -309,8 +309,7 @@ const GROUPS: readonly GroupSource[] = [
         link: '/ajustes/auditoria',
         glyph: 'audit',
         title: SETTINGS_TITLES.audit,
-        about: $localize`:@@settings.about.audit:Quem fez o quê e quando`,
-        words: $localize`:@@settings.words.audit:auditoria histórico registro registros entrou`,
+        words: $localize`:@@settings.words.audit:auditoria histórico registro registros entrou quem fez o quê e quando`,
       },
     ],
   },
@@ -346,18 +345,16 @@ export function settingsGroups(account: SettingsAccount): readonly SettingsGroup
   return GROUPS.map((group) => ({
     id: group.id,
     title: group.title,
-    options: optionsOf(LIST, group.options),
     entries: group.entries
       .filter((entry) => open(entry.link, entry.when))
-      .map(({ id, link, glyph, title, about, words, options }) => ({
+      .map(({ id, link, glyph, title, words, options }) => ({
         id,
         link,
         glyph,
         title,
-        about,
         words,
         admin: ownerOnly(link),
         options: optionsOf(link, options),
       })),
-  })).filter((group) => group.entries.length + group.options.length > 0);
+  })).filter((group) => group.entries.length > 0);
 }

@@ -18,6 +18,7 @@ import {
   isTvNotSelected,
   openTvChoice,
 } from '../../../core/tv-permission/tv-choice';
+import { SessionState } from '../../../core/session/session-state';
 import { WAIT_FOR_PAINT } from '../../../core/tv-permission/after-paint';
 import { PromptLeaseHandle, TvPromptLease } from '../../../core/tv-permission/tv-prompt-lease';
 import { StepTimeout, withDeadline } from '../data/tv-add-flow-switch';
@@ -28,6 +29,7 @@ import { TvPrefs } from '../data/tv-prefs';
 import { TvSelection } from '../data/tv-selection';
 import { TvStore } from '../data/tv-store';
 import type { UniOverTvRef } from '../../../core/native/native-plugins';
+import { isAnotherTv } from '../data/transport/phone-errors';
 import { PhonePairing } from '../data/transport/phone-pairing';
 import { type PhoneTv, PhoneTvs, familyKind, isDeviceTv } from '../data/transport/phone-tvs';
 import type { TvKind } from '../data/tv-types';
@@ -60,6 +62,7 @@ const TICK_MS = 1000;
 
 function failurePhase(error: unknown): PairPhase {
   if (error instanceof StepTimeout) return 'unreachable';
+  if (isAnotherTv(error)) return 'another';
   const failure = pairFailureOf(error);
   return failure === 'code' ? 'refused' : failure;
 }
@@ -128,6 +131,10 @@ export class PairSheet {
   private lost: { tvId: string; kind: TvKind | null; old: PhoneTv | null } | null =
     this.phoneToPair();
   private target: UniOverTvRef | null = null;
+  /** Whose pairings a late answer of the TV must not touch, even after a change of account. */
+  private readonly account = inject(SessionState).accountId();
+  /** Who waits for the person to say if the TV that accepted is theirs. */
+  private asked: ((yes: boolean) => void) | null = null;
   protected readonly phase = signal<PairPhase>(this.lost ? 'searching' : 'asking');
   protected readonly busy = computed(() =>
     ['asking', 'pairing', 'searching', 'allow'].includes(this.phase()),
@@ -255,6 +262,15 @@ export class PairSheet {
     else if (this.target) this.pairing.cancel(this.target.id);
   }
 
+  /** Gives up the pairing of a sheet the person left: a TV that accepts anyway is forgotten. */
+  private abandon(foundId: string): void {
+    this.pairing.cancel(foundId, (tv) => this.discard(tv));
+  }
+
+  private discard(tv: UniOverTvRef): void {
+    this.phones.discard(tv.id, this.account);
+  }
+
   /** A TV em uso, quando é o celular que precisa parear com ela. */
   private phoneToPair(): typeof this.lost {
     const old = this.phones.find(this.selection.tvId());
@@ -263,7 +279,7 @@ export class PairSheet {
     return tv && this.firstTime() ? { tvId: tv.id, kind: tv.kind, old: null } : null;
   }
 
-  private async search(lost: { kind: TvKind | null }): Promise<void> {
+  private async search(lost: { kind: TvKind | null; old: PhoneTv | null }): Promise<void> {
     this.show('searching');
     await this.paint();
     if (this.leaving) return;
@@ -272,8 +288,11 @@ export class PairSheet {
       if (this.leaving) return;
       const list = all.filter((tv) => familyKind(tv.family) === lost.kind);
       this.found.set(list);
-      if (list.length === 1) await this.choose(list[0]);
-      else this.show(list.length === 0 ? 'unreachable' : 'choose');
+      const [only] = list;
+      if (!only) this.show('unreachable');
+      else if (list.length === 1 && (!lost.old || this.phones.looksLike(lost.old, only)))
+        await this.choose(only);
+      else this.show('choose');
     } catch (error) {
       this.failed(error);
     }
@@ -281,15 +300,19 @@ export class PairSheet {
 
   /** A TV mostra o código, ou a pergunta que a pessoa aceita nela. */
   protected async choose(tv: UniOverTvRef): Promise<void> {
+    if (this.isOfAnother(tv)) {
+      this.show('another');
+      return;
+    }
     this.target = tv;
     this.show('asking');
     // What the TV will show is said before it is asked.
     await this.paint();
     if (this.leaving) return;
     try {
-      const method = await this.within(this.pairing.start(tv.id));
+      const method = await this.within(this.pairing.start(tv.id, this.lost?.old?.nativeId));
       if (this.leaving) {
-        this.pairing.cancel(tv.id);
+        this.abandon(tv.id);
         return;
       }
       if (method === 'code') {
@@ -300,7 +323,7 @@ export class PairSheet {
       this.countDown(PAIR_ALLOW_MS);
       const accepted = await this.pairing.accepted(tv.id, PAIR_ALLOW_MS);
       if (this.leaving) return;
-      if (accepted) await this.keep(accepted);
+      if (accepted) await this.keep(accepted, () => this.confirm());
       else this.show('expired');
     } catch (error) {
       this.failed(error);
@@ -309,8 +332,16 @@ export class PairSheet {
 
   private async pairByPhone(tv: UniOverTvRef): Promise<void> {
     try {
-      const accepted = await this.within(this.pairing.finish(tv.id, this.code()));
-      await this.keep(accepted);
+      const finishing = this.pairing.finish(tv.id, this.code());
+      // An answer after the person left, even past the deadline, leaves no pairing behind.
+      void finishing.then(
+        (late) => this.leaving && this.discard(late),
+        () => undefined,
+      );
+      const accepted = await this.within(finishing);
+      if (this.leaving) return;
+      // The code was read on the screen of the TV, and it only serves for the certificate of that TV.
+      await this.keep(accepted, async () => true);
     } catch (error) {
       this.failed(error);
     } finally {
@@ -318,15 +349,43 @@ export class PairSheet {
     }
   }
 
-  private async keep(tv: UniOverTvRef): Promise<void> {
+  /**
+   * The TV is already the one of another record, so it never takes the place of this one. A TV only of this phone may still
+   * become a TV of the account that this phone never paired.
+   */
+  private isOfAnother(tv: UniOverTvRef): boolean {
     const { old, tvId: wanted } = this.lost!;
-    const linked = this.phones.linkedTo(tv.id);
-    if (!old && linked && linked !== wanted) {
+    const record = this.phones.recordOf(tv.id);
+    return record !== null && record !== wanted && (old !== null || !isDeviceTv(record));
+  }
+
+  /** Another device may have the name of the TV and accept by itself: only the person saw which TV asked. */
+  private confirm(): Promise<boolean> {
+    this.show('confirm');
+    return new Promise((resolve) => (this.asked = resolve));
+  }
+
+  protected answer(yes: boolean): void {
+    if (yes) this.show('pairing');
+    this.asked?.(yes);
+    this.asked = null;
+  }
+
+  private async keep(tv: UniOverTvRef, confirm: () => Promise<boolean>): Promise<void> {
+    const { old, tvId: wanted } = this.lost!;
+    if (this.isOfAnother(tv)) {
       if (!this.leaving) this.show('another');
       return;
     }
-    if (!old) await this.phones.keep(tv, wanted);
-    const tvId = old ? await this.phones.replace(old, tv) : wanted;
+    const tvId = old
+      ? await this.phones.replace(old, tv, confirm)
+      : (await this.phones.keep(tv, wanted, confirm))
+        ? wanted
+        : null;
+    if (tvId === null) {
+      if (!this.leaving) this.show('expired');
+      return;
+    }
     this.store.selectTv(tvId);
     // Os apps de uma TV que o celular nunca viu só existem depois de ele a alcançar.
     void this.phones.open(tvId).then(() => (old ? undefined : this.store.refresh()));
@@ -449,12 +508,13 @@ export class PairSheet {
   private endPairing(): boolean {
     if (this.leaving) return false;
     this.leaving = true;
+    this.asked?.(false);
     this.stopClocks();
     this.code.set('');
     this.dropLease();
     if (this.lost) {
       if (this.target && ['asking', 'entry', 'allow'].includes(this.phase())) {
-        this.pairing.cancel(this.target.id);
+        this.abandon(this.target.id);
       }
     } else if (this.phase() === 'asking' || this.phase() === 'entry') {
       // A TV mostra o código até o computador desistir: avisa que a folha fechou, sem esperar e sem barulho.

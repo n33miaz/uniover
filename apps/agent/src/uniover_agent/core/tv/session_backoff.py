@@ -43,6 +43,10 @@ class OfflineBackoff:
             return
         raise TvSessionError(TV_UNREACHABLE, "a TV está offline; tento de novo em instantes")
 
+    def end_wait(self) -> None:
+        """A próxima abertura não espera; a TV segue contando como offline até abrir."""
+        self._opening.next_attempt_at = 0.0
+
     def _retry_delay(self) -> float:
         step = self._retry_steps[min(self._opening.count - 1, len(self._retry_steps) - 1)]
         return max(0.0, step * (1 + self._jitter * (2 * self._rng() - 1)))

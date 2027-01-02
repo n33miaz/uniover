@@ -208,10 +208,28 @@ internal static class PrelogonApp
         return (await DevicesApp.JsonAsync(response)).GetProperty("credential").GetString()!;
     }
 
+    /// <summary>
+    /// A pending credential beside the one in use. The route refuses to issue it, so the one in use is put aside while it answers; the
+    /// channel still decides what to do when both exist.
+    /// </summary>
+    public static async Task<string> NextCredentialAsync(TransportApp app, PairedAgent? agent = null)
+    {
+        var id = (agent ?? app.Agent).Id;
+        await using var db = app.App.Db();
+        var row = db.Agents.Where(a => a.Id == id);
+        var inUse = await row.Select(a => a.PrelogonCredentialHash).SingleAsync(TestContext.Current.CancellationToken);
+        await row.ExecuteUpdateAsync(
+            s => s.SetProperty(a => a.PrelogonCredentialHash, (byte[]?)null), TestContext.Current.CancellationToken);
+        var next = await CredentialAsync(app, agent);
+        await row.ExecuteUpdateAsync(
+            s => s.SetProperty(a => a.PrelogonCredentialHash, inUse), TestContext.Current.CancellationToken);
+        return next;
+    }
+
     /// <summary>The network component connected and ready to receive a connection.</summary>
     public static async Task<FakePrelogonService> ReadyAsync(TransportApp app, string? bearer = null, PairedAgent? agent = null)
     {
-        var service = await FakePrelogonService.ConnectAsync(app, await CredentialAsync(app, agent), agent?.Slug);
+        var service = await FakePrelogonService.ConnectAsync(app, await NextCredentialAsync(app, agent), agent?.Slug);
         await service.SendStateAsync("ready");
         await TransportApp.WaitUntilAsync(() => AvailableAsync(app, bearer, agent), "the PC is available");
         return service;

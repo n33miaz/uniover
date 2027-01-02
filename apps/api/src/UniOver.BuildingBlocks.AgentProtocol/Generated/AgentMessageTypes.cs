@@ -67,6 +67,15 @@ public static class AgentMessageTypes
     /// <summary>Tipo de mensagem <c>pc.device.state.v1</c>.</summary>
     public const string PcDeviceStateV1 = "pc.device.state.v1";
 
+    /// <summary>Tipo de mensagem <c>pc.files.access.off.v1</c>.</summary>
+    public const string PcFilesAccessOffV1 = "pc.files.access.off.v1";
+
+    /// <summary>Tipo de mensagem <c>pc.files.access.query.v1</c>.</summary>
+    public const string PcFilesAccessQueryV1 = "pc.files.access.query.v1";
+
+    /// <summary>Tipo de mensagem <c>pc.files.access.v1</c>.</summary>
+    public const string PcFilesAccessV1 = "pc.files.access.v1";
+
     /// <summary>Tipo de mensagem <c>pc.files.cancel.v1</c>.</summary>
     public const string PcFilesCancelV1 = "pc.files.cancel.v1";
 
@@ -220,6 +229,9 @@ public static class AgentMessageTypes
     /// <summary>Tipo de mensagem <c>tv.access.drop.v1</c>.</summary>
     public const string TvAccessDropV1 = "tv.access.drop.v1";
 
+    /// <summary>Tipo de mensagem <c>tv.access.drop.v2</c>.</summary>
+    public const string TvAccessDropV2 = "tv.access.drop.v2";
+
     /// <summary>Tipo de mensagem <c>tv.access.offer.v1</c>.</summary>
     public const string TvAccessOfferV1 = "tv.access.offer.v1";
 
@@ -366,6 +378,9 @@ public static class AgentMessageTypes
         PcClipboardSetV1,
         PcClipboardV1,
         PcDeviceStateV1,
+        PcFilesAccessOffV1,
+        PcFilesAccessQueryV1,
+        PcFilesAccessV1,
         PcFilesCancelV1,
         PcFilesChangeV1,
         PcFilesGetBeginV1,
@@ -417,6 +432,7 @@ public static class AgentMessageTypes
         PresenceStateV1,
         TvAccessBeginV1,
         TvAccessDropV1,
+        TvAccessDropV2,
         TvAccessOfferV1,
         TvAccessPutV1,
         TvAdbRebindV1,

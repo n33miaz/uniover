@@ -30,10 +30,17 @@ describe('deviceLabel', () => {
     expect(deviceLabel(userAgent)).toBe(label);
   });
 
-  it('gives only what it recognises, and nothing for an empty or unknown agent', () => {
+  it('gives only what it recognises, and nothing for a null or unknown agent', () => {
     expect(deviceLabel('Windows')).toBe('Windows');
     expect(deviceLabel(null)).toBeNull();
-    expect(deviceLabel('')).toBeNull();
     expect(deviceLabel('curl/8.0')).toBeNull();
+  });
+
+  it('gives no label for an undefined agent', () => {
+    expect(deviceLabel(undefined)).toBeNull();
+  });
+
+  it('gives no label for an empty agent', () => {
+    expect(deviceLabel('')).toBeNull();
   });
 });

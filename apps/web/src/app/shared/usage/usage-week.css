@@ -1,0 +1,148 @@
+:host {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+:host:empty {
+  display: none;
+}
+
+.shown {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+}
+
+.when {
+  color: var(--a-ink2);
+  font-size: var(--fs-small);
+  font-weight: 650;
+}
+
+.total {
+  font-size: var(--fs-display);
+  font-weight: 750;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+}
+
+/* The seven days go a little past the words beside them, so that each one is 44 px wide on a phone of 360 px. */
+.days {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  margin-inline: calc(-1 * var(--space-2));
+}
+
+.day {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-1);
+  padding-block: var(--space-1);
+  border-radius: var(--radius-sm);
+}
+
+label.day,
+.day input {
+  cursor: pointer;
+}
+
+/* Over the bar, so that the whole day is the target. */
+.day input {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+}
+
+.day:has(:focus-visible) {
+  outline: 3px solid var(--a-accent);
+}
+
+.bar {
+  position: relative;
+  width: 20px;
+  height: 72px;
+  overflow: hidden;
+  border-radius: var(--radius-xs);
+}
+
+span.bar:not(.ui-skeleton) {
+  background: color-mix(in srgb, var(--a-ink3) 16%, var(--a-surface));
+}
+
+/* A use of few minutes still shows: the lowest bar is not an empty one. */
+.fill {
+  --rest: calc((1 - max(var(--level), 0.08)) * 100%);
+  position: absolute;
+  inset: 0;
+  border-radius: var(--radius-xs);
+  background: color-mix(in srgb, var(--a-accent) 48%, var(--a-surface));
+  transform: translateY(var(--rest));
+}
+
+:checked + .bar > .fill {
+  background: var(--a-accent);
+}
+
+.short {
+  width: 100%;
+  color: var(--a-ink2);
+  font-size: var(--fs-label);
+  text-align: center;
+}
+
+:checked ~ .short {
+  color: var(--a-ink);
+  font-weight: 700;
+}
+
+.modules {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.module {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.module .name {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-weight: 650;
+}
+
+.module strong {
+  font-variant-numeric: tabular-nums;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .fill {
+    animation: usage-grow var(--dur-slow) var(--ease-out) backwards;
+  }
+
+  .total {
+    animation: usage-in var(--dur-base) var(--ease-out);
+  }
+}
+
+@keyframes usage-grow {
+  from {
+    transform: translateY(100%);
+  }
+}
+
+@keyframes usage-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}

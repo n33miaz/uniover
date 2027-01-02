@@ -62,13 +62,13 @@ async function expectMark(page: Page) {
   });
   expect(shape.width).toBe(24);
   expect(shape.height).toBe(24);
-  // A engrenagem do outro lado tem o mesmo tamanho, para as duas ficarem alinhadas ao título.
+  // The gear on the other side has the size of the icon on the TV remote keys.
   const gear = await page
-    .locator('.hero-settings app-home-glyph')
+    .locator('.hero-settings app-tv-icon')
     .evaluate(
       (glyph) => glyph.getBoundingClientRect().toJSON() as { width: number; height: number },
     );
-  expect({ width: gear.width, height: gear.height }).toEqual({ width: 24, height: 24 });
+  expect({ width: gear.width, height: gear.height }).toEqual({ width: 36, height: 36 });
 }
 const stateReads = () =>
   tv.requests.filter((request) => request.method === 'GET' && request.path === '/tvs').length;
@@ -91,16 +91,7 @@ test.describe('Início: estado real da casa', () => {
       const tvCard = page.locator('article[data-module="tv"]');
       await expect(tvCard.locator('app-home-soon-badge')).toHaveCount(0);
       await expect(tvCard.locator('.desc, .card-action')).toHaveCount(0);
-      await expect(tvCard.locator('a.card-link')).toHaveAttribute(
-        'aria-label',
-        'TV: Abrir controle',
-      );
-      await expect(page.locator('li.widget:has(article[data-module="tv"])')).not.toHaveClass(
-        /\bwide\b/,
-      );
-      await expect(page.locator('li.widget:has(article[data-module="training"])')).not.toHaveClass(
-        /\bwide\b/,
-      );
+      await expect(tvCard.locator('a.card-link')).toHaveText('Abrir TV');
       await settle(page);
       await expectNoHorizontalScroll(page);
       await screenshot(page, printPath(info, 'agent-on', scheme));

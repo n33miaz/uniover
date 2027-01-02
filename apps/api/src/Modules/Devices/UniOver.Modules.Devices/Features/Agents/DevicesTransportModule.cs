@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
 using UniOver.BuildingBlocks.AgentProtocol;
 using UniOver.BuildingBlocks.Messaging;
@@ -36,6 +37,9 @@ public static class DevicesTransportModule
         services.AddOptions<DevicesTransportOptions>()
             .Bind(configuration.GetSection(DevicesTransportOptions.SectionName))
             .Validate(DevicesTransportOptions.IsValid, "Modules:Devices:Transport tem valor fora do permitido (tempos e limites devem ser positivos).")
+            .Validate<IOptions<HostOptions>>(
+                (transport, host) => transport.StopLimit <= host.Value.ShutdownTimeout,
+                "Modules:Devices:Transport: a soma das esperas do desligamento passa do prazo do host (HostOptions.ShutdownTimeout).")
             .ValidateOnStart();
 
         // O mesmo relógio para o envelope de saída e para os prazos: nos testes o tempo falso vale para os dois.

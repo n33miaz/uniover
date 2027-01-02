@@ -27,6 +27,9 @@ export type PcFailureKind =
 /** `type` (sufixo) do 503 que a API dá quando o agente caiu agora há pouco e ainda está dentro da janela de reconexão. */
 export const RECONNECTING_PROBLEM = 'agent-reconnecting';
 
+/** `type` (suffix) of the 409 of an account with no PC that has the control on. */
+const UNAVAILABLE_PROBLEM = 'pc-unavailable';
+
 /**
  * `type` (sufixo) do 409 que a API dá quando o toque precisa da `pc.key.v2` (tecla nova, repetição, segurar) e o agente
  * deste PC é de antes dela. Nada foi enviado: a pessoa precisa atualizar o agente.
@@ -48,6 +51,8 @@ export interface PcFailure {
   readonly kind: PcFailureKind;
   /** Texto curto, pronto para a tela, em pt-BR. */
   readonly message: string;
+  /** O PC tem uma pergunta de permissão aberta e espera o dono responder nele (ver {@link acceptOnPc}). */
+  readonly acceptOnPc?: true;
 }
 
 /**
@@ -66,6 +71,24 @@ export const DEVICE_UNKNOWN_PROBLEM = 'pc-device-unknown';
  */
 export const SESSION_LOCKED_CODE = 'session_locked';
 export const ELEVATED_WINDOW_CODE = 'elevated_window';
+
+/**
+ * Código do agente para a entrada recusada com uma pergunta de permissão aberta na tela do PC: enquanto o dono não responde
+ * lá, nenhum toque nem tecla do celular passa (senão o próprio celular clicaria em "Permitir").
+ */
+export const ACCEPT_ON_PC_CODE = 'accept_on_pc';
+
+/** O PC espera o dono responder a uma pergunta na tela dele: é do mesmo tipo da tela bloqueada, e nada do pedido passou. */
+export function acceptOnPc(): PcFailure {
+  return {
+    kind: 'locked',
+    message: $localize`:@@pc.error.accept-on-pc:Aceite no PC`,
+    acceptOnPc: true,
+  };
+}
+
+/** The new program of the PC is taking over and refused the command: nothing was done. */
+const AGENT_STARTING_CODE = 'agent_starting';
 
 /** Código do agente para a hibernação desligada neste PC (o Windows não tem o arquivo de hibernação). */
 export const HIBERNATION_UNAVAILABLE_CODE = 'hibernation_unavailable';
@@ -181,9 +204,13 @@ export function pcFailureOf(error: unknown): PcFailure {
     };
   }
   if (problem.status === 409) {
+    // Any refusal of the state of the PC makes the store read it again; only the known kind says that there is no PC.
     return {
       kind: 'unavailable',
-      message: $localize`:@@pc.error.unavailable:Nenhum PC com o controle ligado.`,
+      message:
+        problem.kind === UNAVAILABLE_PROBLEM
+          ? $localize`:@@pc.error.unavailable:Nenhum PC com o controle ligado.`
+          : $localize`:@@pc.error.unknown:Não deu certo. Tente de novo.`,
     };
   }
   if (problem.status === 503 && problem.kind === RECONNECTING_PROBLEM) {
@@ -207,6 +234,12 @@ export function pcFailureOf(error: unknown): PcFailure {
     };
   }
   const code = agentErrorOf(error);
+  if (code === AGENT_STARTING_CODE) {
+    return {
+      kind: 'reconnecting',
+      message: $localize`:@@pc.error.agent-starting:O PC está iniciando. Tente de novo em instantes.`,
+    };
+  }
   if (code === SESSION_LOCKED_CODE) {
     return {
       kind: 'locked',
@@ -225,6 +258,7 @@ export function pcFailureOf(error: unknown): PcFailure {
       message: $localize`:@@pc.error.elevated:Há uma janela de administrador na frente.`,
     };
   }
+  if (code === ACCEPT_ON_PC_CODE) return acceptOnPc();
   if (code === HIBERNATION_UNAVAILABLE_CODE) {
     return {
       kind: 'failed',

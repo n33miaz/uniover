@@ -2,11 +2,13 @@ using System.Net;
 using System.Text.Json;
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using UniOver.BuildingBlocks.Web;
 using UniOver.IntegrationTests.Audit;
 using UniOver.IntegrationTests.Identity.Guests;
 using UniOver.IntegrationTests.Infrastructure;
 using UniOver.Modules.Tv.Domain;
+using UniOver.SharedKernel.Audit;
 using static UniOver.IntegrationTests.Identity.People.PeopleKit;
 
 namespace UniOver.IntegrationTests.Identity.People;
@@ -395,5 +397,18 @@ public sealed class PeopleManagerTests(PostgresFixture postgres)
         export.StatusCode.Should().Be(HttpStatusCode.OK);
         (await export.Content.ReadAsStringAsync(Ct)).Should().Contain("tv.wake").And.NotContain("203.0.113.5");
         (await JsonAsync(app, $"{AuditKit.Route}?person={person.UserId}", owner)).GetRawText().Should().Contain("203.0.113.5");
+    }
+
+    [Fact]
+    public async Task EveryTrailSource_OfThisApp_HasItsTables()
+    {
+        await using var app = await StartAsync(postgres);
+        await using var scope = app.Services.CreateAsyncScope();
+
+        foreach (var source in scope.ServiceProvider.GetServices<IAuditSource>())
+        {
+            await source.Awaiting(s => s.ReadAsync(new AuditQuery(1, null, null, null, [], null, null), Ct))
+                .Should().NotThrowAsync("the database of these tests needs the tables of the module {0}", source.Info.Module);
+        }
     }
 }

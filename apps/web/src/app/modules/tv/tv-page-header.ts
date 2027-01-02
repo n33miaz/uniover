@@ -1,7 +1,8 @@
 import { Signal, computed } from '@angular/core';
 import { TvAccess } from './data/tv-access';
+import { tvLooksOff } from './data/tv-power-expect';
 import { TvPrefs } from './data/tv-prefs';
-import { turnOnText } from './data/tv-status';
+import { powerWaitText, turnOnText } from './data/tv-status';
 import { TvStore } from './data/tv-store';
 import { offersTurnOn, showsSleep } from './ui/power-sheet';
 
@@ -43,9 +44,22 @@ export class TvPageHeader {
   );
   /** The power key leads to turning the TV on, the same rule as the notice and the sheet. */
   readonly turnsOn = computed(() => offersTurnOn(this.sources.store, this.sources.access));
+  /** A power tap the TV did not answer yet: the key takes no other. */
+  readonly expected = computed(() => this.sources.store.expectedPower());
+  /** The TV is off, in standby, changing or not confirmed as on: the remote is gray and the power key stands out. */
+  readonly tvGray = computed(() => {
+    const { store } = this.sources;
+    return (
+      this.expected() !== null ||
+      store.unconfirmed() ||
+      tvLooksOff(store.status(), store.linkState(), store.state()?.power)
+    );
+  });
   /** The sheet has something to send: a command to the TV, or the request to turn it on. */
   readonly powerEnabled = computed(() => this.sources.store.canSend() || this.turnsOn());
   readonly powerLabel = computed(() => {
+    const expected = this.expected();
+    if (expected) return powerWaitText(expected);
     if (this.turnsOn()) {
       return this.scheduled()
         ? $localize`:@@tv.power.label-on-scheduled:Ligar a TV, há desligamento agendado`

@@ -8,7 +8,7 @@ from typing import Any
 
 import pytest
 
-from tests.test_secure_desktop_client import SECRET, FakeDesktop, LoopChannel, _session
+from tests.secure_desktop_test_helpers import SECRET, FakeDesktop, LoopChannel, _session
 from tests.test_secure_desktop_win32 import SID, secrets_folder, windows_only
 from uniover_agent.adapters import secure_desktop_client as bridge
 from uniover_agent.adapters import secure_desktop_windows as win

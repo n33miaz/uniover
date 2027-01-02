@@ -9,7 +9,7 @@ from uuid import uuid7
 
 import pytest
 
-from tests.test_pc_composition import FakeInput, FakeLauncher, FakePower
+from tests.support_pc_composition import FakeInput, FakeLauncher, FakePower
 from tests.test_pc_devices import make as approvals
 from tests.test_unlock_client import Helper, _prove
 from uniover_agent.adapters import secure_desktop_client as bridge

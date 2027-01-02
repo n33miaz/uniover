@@ -20,9 +20,9 @@ from typing import Any
 
 import pytest
 
-from tests.test_install_presence_script import handed_over, junction
-from tests.test_install_unlock_step import OLD as LOCK
-from tests.test_install_unlock_step import PYTHON, _icacls
+from tests.support_presence_script import handed_over, junction
+from tests.support_unlock_step import OLD as LOCK
+from tests.support_unlock_step import PYTHON, _icacls
 from uniover_agent.adapters import presence_elevation
 from uniover_agent.adapters.presence_elevation import powershell_path
 from uniover_agent.adapters.presence_files import seal, unseal
@@ -44,18 +44,22 @@ SCRIPT = AGENT / "tools" / "install-prelogon.ps1"
 ADMINS, SYSTEM, USERS = "S-1-5-32-544", "S-1-5-18", "S-1-5-32-545"
 FIRST, SECOND = "first-" + "a" * 32, "second-" + "b" * 32
 VPN = "100.64.0.0/10"
+RULE = "UniOver-Prelogon-UDP-In"
 
 HARNESS = r"""
 [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false)
 $ErrorActionPreference = 'Stop'
 $root = $env:UNIOVER_TEST_ROOT
 $given = @{ Action = $env:UNIOVER_TEST_ACTION; ServiceWaitSeconds = 5 }
+$DesktopUpdate = $given.Action -eq 'desktop update'
+if ($DesktopUpdate) { $given.Action = 'install' }
 if ($env:UNIOVER_TEST_HANDOFF) {
     $given += @{
         Handoff = $env:UNIOVER_TEST_HANDOFF; ApiUrl = $env:UNIOVER_TEST_API; AgentId = 'sala-pc'
         ExtraRanges = $env:UNIOVER_TEST_RANGES
     }
 }
+if ($env:UNIOVER_TEST_RANGES) { $given.ExtraRanges = $env:UNIOVER_TEST_RANGES }
 . $env:UNIOVER_TEST_SCRIPT @given
 $LockWaitSeconds = [int]$env:UNIOVER_TEST_WAIT
 Assert-PrelogonPaths
@@ -139,7 +143,8 @@ function Get-Service {
     }
     if ($Name -ne 'UniOverPrelogon') { throw "unexpected service: $Name" }
     if ($null -eq $Pc.service) { return }
-    return [pscustomobject]@{ Status = $Pc.service.state } |
+    $start = if ($Pc.service.start -eq 'Auto') { 'Automatic' } else { $Pc.service.start }
+    return [pscustomobject]@{ Status = $Pc.service.state; StartType = $start } |
         Add-Member -MemberType ScriptMethod -Name WaitForStatus -Value { } -PassThru
 }
 function Stop-Service([string]$Name, [switch]$Force) {
@@ -184,7 +189,8 @@ function Get-NetFirewallRule {
         return [pscustomobject]@{ Name = $Name; Enabled = $enabled }
     }
     if ($Pc.aside -and $Pc.aside.name -eq $Name) {
-        return [pscustomobject]@{ Name = $Name; Enabled = 'False' }
+        $enabled = if ($Pc.aside.enabled) { 'True' } else { 'False' }
+        return [pscustomobject]@{ Name = $Name; Enabled = $enabled }
     }
     Write-Error "no rule named $Name" -Category ObjectNotFound
 }
@@ -227,8 +233,9 @@ function Remove-NetFirewallRule {
 function Disable-NetFirewallRule {
     [CmdletBinding()] param([string]$Name)
     Add-Call 'rule disable'
-    if (-not $Pc.rule) { Write-Error "no rule named $Name" -Category ObjectNotFound; return }
-    $Pc.rule.enabled = $false
+    $found = @($Pc.rule, $Pc.aside | Where-Object { $_ -and $_.name -eq $Name })
+    if (-not $found) { Write-Error "no rule named $Name" -Category ObjectNotFound; return }
+    $found[0].enabled = $false
 }
 function New-NetFirewallRule {
     [CmdletBinding()]
@@ -256,10 +263,22 @@ function Set-ProtectedAcl([string]$Path, [object[]]$Rules) {
     $acl = New-ProtectedAcl ($Rules + (New-Rule $me 'FullControl'))
     (Get-Item -LiteralPath $Path).SetAccessControl($acl)
 }
+# The setup of the lock screen service, which fails after the sign-in access was closed.
+function Restore-UnlockPrevious { }
+function Install-Presence { Add-Call 'desktop install'; throw 'the desktop failed' }
+function Invoke-PrelogonScript([string]$Do, [hashtable]$Values = @{}) {
+    Add-Call "script $Do"
+    $PrelogonAction = $Do
+    foreach ($name in $Values.Keys) { Set-Variable -Name $name -Value $Values[$name] }
+    Invoke-PrelogonAction
+}
 try {
     if ($Fail -eq 'data folder') { $DataRoot = Join-Path $DataParent 'presence' }
     Assert-PrelogonPaths
-    Invoke-PrelogonAction
+    if ($DesktopUpdate) {
+        $HelperLog = Join-Path $root 'no-helper.log'
+        Install-Desktop
+    } else { Invoke-PrelogonAction }
     $result = 'ok'
 } catch { $result = 'failed: ' + $_.Exception.Message }
 [IO.File]::WriteAllText($State, (ConvertTo-Json $Pc -Depth 5))
@@ -471,10 +490,9 @@ def test_a_data_folder_that_is_a_link_is_refused(pc: Pc) -> None:
 def test_a_reinstall_turns_the_mode_off(on: Pc, credential: str) -> None:
     assert on.run("install", credential) == "ok"
     assert on.mode == OFF
-    assert on.credential == (credential or None)
-    assert sorted(path.name for path in on.data.iterdir()) == sorted(
-        ["logs", *(["prelogon.json"] if credential else [])]
-    )
+    # Without a new one the stored one stays: the API does not issue another over it.
+    assert on.credential == (credential or FIRST)
+    assert sorted(path.name for path in on.data.iterdir()) == ["logs", "prelogon.json"]
 
 
 @pytest.mark.parametrize(
@@ -508,7 +526,13 @@ def test_a_refused_credential_leaves_no_copy_behind(on: Pc) -> None:
 def test_a_reinstall_does_not_use_a_credential_left_half_way(on: Pc) -> None:
     (on.data / "prelogon.json.new").write_bytes(on.file.read_bytes())
     assert on.run("install") == "ok"
-    assert [path.name for path in on.data.iterdir()] == ["logs"]
+    assert sorted(path.name for path in on.data.iterdir()) == ["logs", "prelogon.json"]
+
+
+def test_new_ranges_reach_the_stored_credential(on: Pc) -> None:
+    assert on.run("install", ranges=VPN) == "ok"
+    assert on.credential == FIRST
+    assert json.loads(on.file.read_bytes())["extra_ranges"] == VPN.split(",")
 
 
 def test_an_install_that_cannot_read_the_state_changes_nothing(on: Pc) -> None:
@@ -542,6 +566,80 @@ def test_a_restore_that_fails_leaves_the_mode_off(on: Pc, action: str, fail: str
     assert "nao voltou por inteiro" in on.log.read_text("utf-8")
 
 
+# --- A failed setup of the lock screen service ---
+
+
+def _set_mode(pc: Pc, start: str, state: str, rule: bool) -> None:
+    found = pc.state
+    pc.change(
+        service=found["service"] | {"start": start, "state": state},
+        rule=found["rule"] | {"enabled": rule},
+    )
+
+
+@pytest.mark.parametrize(
+    "mode",
+    [
+        ("Manual", "Stopped", False),
+        ("Manual", "Stopped", True),
+        ("Manual", "Running", False),
+        ("Auto", "Stopped", False),
+        ("Disabled", "Running", True),
+        ON,
+    ],
+)
+def test_a_failed_desktop_setup_returns_the_state_it_found(
+    on: Pc, mode: tuple[str, str, bool]
+) -> None:
+    _set_mode(on, *mode)
+    before = on.snapshot
+    assert on.run("desktop update") == "failed: the desktop failed"
+    closed = on.calls[: on.calls.index("desktop install")]
+    assert {"rule disable", "sc config UniOverPrelogon start= disabled"} <= set(closed)
+    assert on.mode == mode
+    assert on.snapshot == before
+    if mode == ("Manual", "Stopped", False):
+        assert not {"start", "rule enable"} & set(on.calls)  # not even for a moment
+
+
+def test_a_desktop_setup_that_cannot_close_the_access_returns_its_state(on: Pc) -> None:
+    _set_mode(on, "Manual", "Running", False)
+    before = on.snapshot
+    fail = "sc config UniOverPrelogon start= disabled"
+    assert on.run("desktop update", fail=f"!{fail}").startswith("failed: ")
+    assert "desktop install" not in on.calls
+    assert on.snapshot == before
+
+
+def test_a_state_that_cannot_be_read_stops_the_desktop_setup(on: Pc) -> None:
+    before = on.snapshot
+    assert on.run("desktop update", fail="rule read").startswith("failed: failed on purpose")
+    assert on.snapshot == before
+    assert on.calls == ["script disable"]
+
+
+@pytest.mark.parametrize("spoil", ["lock", "program"])
+def test_a_failed_desktop_setup_does_not_open_what_it_cannot_trust(on: Pc, spoil: str) -> None:
+    if spoil == "lock":
+        on.lock.unlink()
+    else:
+        _open(on.shared / "app", "M")
+    assert on.run("desktop update") == "failed: the desktop failed"
+    assert on.mode == OFF
+
+
+def test_a_failed_return_leaves_the_access_off(on: Pc) -> None:
+    assert on.run("desktop update", fail="!start") == "failed: the desktop failed"
+    assert on.mode == OFF
+    assert "nao voltou por inteiro" in on.log.read_text("utf-8")
+
+
+def test_a_restore_without_a_saved_state_changes_nothing(on: Pc) -> None:
+    before = on.snapshot
+    assert on.run("restore").startswith("failed: ")
+    assert (on.snapshot, on.calls) == (before, [])
+
+
 def test_without_the_lock_screen_service_nothing_is_installed(pc: Pc) -> None:
     pc.change(desktop=False)
     before = pc.snapshot
@@ -573,7 +671,7 @@ def test_another_data_folder_is_refused(pc: Pc) -> None:
     assert pc.snapshot == before
 
 
-@pytest.mark.parametrize("action", ["install", "enable", "disable", "uninstall"])
+@pytest.mark.parametrize("action", ["install", "enable", "disable", "restore", "uninstall"])
 def test_nothing_happens_without_elevation(on: Pc, action: str) -> None:
     before = on.snapshot
     assert "elevacao" in on.run(action, fail="not-elevated")
@@ -965,6 +1063,29 @@ def test_a_failed_disable_closes_the_rest_and_names_what_is_on(
 def test_disable_closes_a_rule_it_cannot_read_and_says_so(on: Pc) -> None:
     assert "nao deu para conferir a regra" in on.run("disable", fail="rule read")
     assert on.mode == OFF
+
+
+def _leave_aside(pc: Pc, enabled: bool = True) -> None:
+    """The earlier rule, as a change that stopped half way leaves it."""
+    pc.change(aside=pc.state["rule"] | {"name": f"{RULE}.previous", "enabled": enabled})
+
+
+def test_disable_closes_the_rule_put_aside_or_names_it(on: Pc) -> None:
+    assert on.run("disable") == "ok"
+    _leave_aside(on)
+    assert f"({RULE}.previous)" in on.run("disable", fail="!rule disable")
+    assert on.run("disable") == "ok"
+    assert on.state["aside"]["enabled"] is False
+    assert on.mode == OFF
+
+
+def test_a_failed_desktop_setup_does_not_open_the_rule_put_aside(on: Pc) -> None:
+    assert on.run("disable") == "ok"
+    _leave_aside(on)
+    assert on.run("desktop update") == "failed: the desktop failed"
+    assert on.state["aside"]["enabled"] is False
+    assert on.mode == OFF
+    assert not {"start", "rule enable"} & set(on.calls)
 
 
 def test_disable_works_on_a_pc_without_the_component(pc: Pc) -> None:

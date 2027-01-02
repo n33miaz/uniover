@@ -96,6 +96,13 @@ public static class AuditEvents
     /// <summary>O computador recebeu a sessão da conta (IP e aparelho do COMPUTADOR). O detalhe é o id do pedido.</summary>
     public const string QrLoginSucceeded = "qr_login_succeeded";
 
+    /// <summary>The account chose to confirm every approval of a QR sign-in, or went back to the exemption of the recent session.</summary>
+    public const string QrApprovalCheckEnabled = "qr_approval_check_enabled";
+    public const string QrApprovalCheckDisabled = "qr_approval_check_disabled";
+
+    /// <summary>Turning that option off was refused: the password was wrong.</summary>
+    public const string QrApprovalCheckChangeFailed = "qr_approval_check_change_failed";
+
     /// <summary>The owner made an account an administrator of people. The detail is the id of the account.</summary>
     public const string PeopleManagerGranted = "people_manager_granted";
 
@@ -150,6 +157,9 @@ public static class AuditEvents
         QrLoginApproved,
         QrLoginDenied,
         QrLoginSucceeded,
+        QrApprovalCheckEnabled,
+        QrApprovalCheckDisabled,
+        QrApprovalCheckChangeFailed,
         AuditExported,
         HouseholdCreated,
         HouseholdRenamed,

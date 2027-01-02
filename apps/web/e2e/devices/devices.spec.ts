@@ -230,7 +230,7 @@ test.describe('dispositivos', () => {
 
     await typeCode(page, 'BCDF-2345');
     await sheet.getByRole('button', { name: 'Aprovar' }).click();
-    await expect(sheet.getByText('Código inválido ou vencido.')).toBeVisible();
+    await expect(sheet.getByText('Código inválido, vencido, já usado ou recusado.')).toBeVisible();
 
     await typeCode(page, RATE_LIMITED_CODE);
     await sheet.getByRole('button', { name: 'Aprovar' }).click();

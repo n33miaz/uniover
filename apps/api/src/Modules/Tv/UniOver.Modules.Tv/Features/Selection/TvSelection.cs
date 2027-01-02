@@ -13,13 +13,18 @@ using UniOver.Modules.Tv.Adapters;
 using UniOver.Modules.Tv.Domain;
 using UniOver.Modules.Tv.Features.Commands;
 using UniOver.Modules.Tv.Features.Config;
+using UniOver.Modules.Tv.Features.Nearby;
+using UniOver.Modules.Tv.Features.PhoneAccess;
 using UniOver.Modules.Tv.Features.Tvs;
 using UniOver.Modules.Tv.Persistence;
+using UniOver.Modules.Tv.Ports;
 
 namespace UniOver.Modules.Tv.Features.Selection;
 
 /// <summary>TV escolhida para a requisição. O id vazio é a "ainda sem TV salva": a rota responde 503 em vez de 404.</summary>
-internal sealed record TvTarget(Guid Id, string AgentSlug, string Name, bool IsDefault, ReceivedTv? Received = null)
+/// <param name="OwnerId">The account that owns the TV, when it is the one asking or the one that shares it by the family; null: not known here.</param>
+internal sealed record TvTarget(
+    Guid Id, string AgentSlug, string Name, bool IsDefault, ReceivedTv? Received = null, bool IsAway = false, Guid? OwnerId = null)
 {
     /// <summary>The account sees the TV only because a family shares it: it uses the TV and changes nothing of the holder.</summary>
     public bool IsOnlyReceived => Received is { IsOnly: true };
@@ -28,6 +33,9 @@ internal sealed record TvTarget(Guid Id, string AgentSlug, string Name, bool IsD
 
     /// <summary>A saved TV without a PC: nothing here reaches it, only the app does, from the network of the TV.</summary>
     public bool IsAppOnly => IsPersisted && string.IsNullOrEmpty(AgentSlug);
+
+    /// <summary>What a command to a TV without a PC gives. With <see cref="IsAway"/> it has one, which is on another TV now.</summary>
+    public TvSendOutcome WithoutPc => TvSendOutcome.Failed(TvSendStatus.AppOnly, IsAway ? TvProblems.AwayCode : null);
 }
 
 /// <summary>What the family of the holder lets the account do with one TV (ADR 0058).</summary>
@@ -78,7 +86,7 @@ internal sealed class TvCurrentSelection : ITvCurrentSelection
 /// </summary>
 internal sealed class TvSelectionService(
     TvDbContext db, IAgentDirectory agents, ImplicitAccessGate gate, IFamilyAccess family, IAccessGrants grants, IOptions<TvModuleOptions> options,
-    TimeProvider time)
+    PhoneAccessWorker phoneAccess, TvPcSwitchWorker pcSwitch, TimeProvider time)
 {
     private static readonly Dictionary<string, string> ScopeOf = new(StringComparer.Ordinal)
     {
@@ -109,7 +117,7 @@ internal sealed class TvSelectionService(
         }
     }
 
-    private sealed record Row(Guid Id, string? AgentSlug, Guid? OwnerId, string Name, bool IsDefault, bool IsMember, List<Guid> Joined);
+    private sealed record Row(Guid Id, string? AgentSlug, Guid? OwnerId, string Name, bool IsDefault, bool IsMember, List<Guid> Joined, bool IsAway);
 
     public async Task<IReadOnlyList<TvTarget>> ListVisibleAsync(Guid userId, CancellationToken cancellationToken)
     {
@@ -158,6 +166,7 @@ internal sealed class TvSelectionService(
                 Joined = db.TvJoins.Where(j => j.IntoId == t.Id).Select(j => j.FromId).ToList(),
             })
             .ToListAsync(cancellationToken);
+        rows.ForEach(r => phoneAccess.Seen(r.Tv.Id, r.Tv.AgentSlug));
         var opensOn = (rows.Find(r => r.Chosen) ?? rows.Find(r => r.ChosenBefore) ?? rows.FirstOrDefault())?.Tv.Id;
         return [.. rows.Select(r => new ListedTv(
             r.Tv,
@@ -261,10 +270,16 @@ internal sealed class TvSelectionService(
     private IQueryable<Row> Rows(IQueryable<ConfiguredTv> tvs, Guid userId) =>
         tvs.Select(t => new Row(
             t.Id, t.AgentSlug, t.OwnerId, t.Name, t.IsDefault, db.TvMembers.Any(m => m.TvId == t.Id && m.UserId == userId),
-            db.TvJoins.Where(j => j.IntoId == t.Id).Select(j => j.FromId).ToList()));
+            db.TvJoins.Where(j => j.IntoId == t.Id).Select(j => j.FromId).ToList(), t.ParkedOn != null));
 
-    private static TvTarget ToTarget(Row tv, Reach reach) =>
-        new(tv.Id, tv.AgentSlug ?? string.Empty, tv.Name, tv.IsDefault, reach.Receives(tv.Id, tv.AgentSlug, tv.OwnerId, tv.IsMember, tv.Joined));
+    private TvTarget ToTarget(Row tv, Reach reach)
+    {
+        phoneAccess.Seen(tv.Id, tv.AgentSlug);
+        pcSwitch.Seen(tv.Id, tv.AgentSlug);
+        var received = reach.Receives(tv.Id, tv.AgentSlug, tv.OwnerId, tv.IsMember, tv.Joined);
+        var owner = reach.Owns(reach.UserId, tv.AgentSlug, tv.OwnerId) ? reach.UserId : received?.HolderId;
+        return new(tv.Id, tv.AgentSlug ?? string.Empty, tv.Name, tv.IsDefault, received, tv.IsAway, owner);
+    }
 }
 
 /// <summary>Marks a route that changes only what the server keeps, and so also serves a TV without a PC.</summary>
@@ -346,11 +361,14 @@ internal static class TvSelectionEndpointFilter
             return refusal;
         }
 
+        // Only for a TV that the request names, never for the one the account opens on. The route takes the PC after its own validation.
+        var mayConnect = requestedId is not null && selected.IsAway && endpoint?.Metadata.GetMetadata<ConnectsChosenTvAttribute>() is not null;
+
         // Decided once, for every route: reading is free, and what changes something goes to the PC unless the route says otherwise.
         if (selected.IsAppOnly && !HttpMethods.IsGet(context.HttpContext.Request.Method)
-            && endpoint?.Metadata.GetMetadata<ServesTvWithoutPcAttribute>() is null)
+            && !mayConnect && endpoint?.Metadata.GetMetadata<ServesTvWithoutPcAttribute>() is null)
         {
-            return TvProblems.AppOnly();
+            return TvProblems.Fail(selected.WithoutPc);
         }
 
         current.Set(selected);

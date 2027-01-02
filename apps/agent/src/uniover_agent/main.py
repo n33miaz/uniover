@@ -57,6 +57,7 @@ LAZY_MODULES: Final = (
     "uniover_agent.composition.prelogon",
     "uniover_agent.composition.presence",
     "uniover_agent.composition.secure_desktop",
+    "uniover_agent.composition.secure_desktop_prelogon",
     "uniover_agent.composition.tv",
 )
 # As bibliotecas que o `run` só carrega no uso (foto da TV Livre, QR do pareamento, procura por
@@ -64,6 +65,8 @@ LAZY_MODULES: Final = (
 LAZY_LIBRARIES: Final = ("PIL.Image", "segno", "zeroconf.asyncio")
 # O serviço do acesso antes do logon (ADR 0046): só o Windows o inicia.
 PRELOGON_COMMAND: Final = "prelogon-service"
+# The `run` and what the supervisor opens beside it.
+RUN_COMPANIONS: Final = frozenset({"run", "tray", "self-update"})
 _KEYRING_STORE: Final = "uniover_agent.adapters.secret_store_keyring"
 # Nível de registro da bandeja quando a configuração foi recusada: o mesmo padrão de `log_level`,
 # porque o arquivo que daria o nível é justamente o que não passou na validação.
@@ -140,6 +143,7 @@ def _hurry_start() -> None:
         from uniover_agent.adapters import windows_scheduling  # noqa: PLC0415
 
         if os.environ.pop(windows_scheduling.START_BOOST_VARIABLE, "") == "1":
+            start_steps.note_sign_in()
             windows_scheduling.set_start_priority(high=True)
 
 
@@ -167,7 +171,10 @@ def main(  # noqa: PLR0911, PLR0912, PLR0915 - um retorno e uma importação por
         from uniover_agent.composition import prelogon  # noqa: PLC0415
 
         return prelogon.main(words[1:])
-    args = _parser().parse_args(words)
+    parser = _parser()
+    args = parser.parse_args(words)
+    if getattr(args, "extra_range", None) and args.action != "prelogon-on":
+        parser.error("--extra-range só vale com prelogon-on")
     command = args.command or "run"
     if command == "run":
         _hurry_start()
@@ -192,6 +199,11 @@ def main(  # noqa: PLR0911, PLR0912, PLR0915 - um retorno e uma importação por
             return asyncio.run(secure_desktop.uninstall())
         if args.action in {"lock-on", "lock-off"}:
             return asyncio.run(secure_desktop.lock("on" if args.action == "lock-on" else "off"))
+        if args.action in {"prelogon-on", "prelogon-off"}:
+            from uniover_agent.composition import secure_desktop_prelogon  # noqa: PLC0415
+
+            switch = secure_desktop_prelogon.switch
+            return asyncio.run(switch(args.action == "prelogon-on", args.extra_range))
         return secure_desktop.status()
     if command == "presence" and args.action == "status":
         # Só pergunta ao Gerenciador de Serviços: não depende da pasta do usuário nem da
@@ -212,7 +224,9 @@ def main(  # noqa: PLR0911, PLR0912, PLR0915 - um retorno e uma importação por
         if command == "run" and not legacy and not handover and _other_instance_owns():
             return EXIT_ALREADY_RUNNING
         # Também roda quando um wrapper antigo inicia o código novo pela primeira vez.
-        migrate_layout()
+        # The task and the power settings wait for the connection of the `run` (`connection`); the
+        # commands that live beside it leave them to it, so two never register the task at once.
+        migrate_layout(windows_setup=command not in RUN_COMPANIONS)
         if legacy and not os.environ.get("UNIOVER_LEGACY_TAKEOVER") and _other_instance_owns():
             return EXIT_ALREADY_RUNNING
         settings: Settings | None = None

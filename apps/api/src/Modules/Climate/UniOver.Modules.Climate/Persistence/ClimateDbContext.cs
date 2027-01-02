@@ -4,7 +4,7 @@ using UniOver.Modules.Climate.Domain;
 
 namespace UniOver.Modules.Climate.Persistence;
 
-/// <summary>O schema <c>climate</c>: a conexão de cada conta, os ids opacos dos aparelhos dela e o consumo por dia. Nenhum estado de aparelho é gravado.</summary>
+/// <summary>O schema <c>climate</c>: a conexão de cada conta, os ids opacos dos aparelhos dela, o consumo por dia e a chave cifrada dos tokens. Nenhum estado de aparelho é gravado.</summary>
 public sealed class ClimateDbContext(DbContextOptions<ClimateDbContext> options) : ModuleDbContext(options)
 {
     public const string SchemaName = "climate";
@@ -14,6 +14,7 @@ public sealed class ClimateDbContext(DbContextOptions<ClimateDbContext> options)
     internal DbSet<ClimateConnection> Connections => Set<ClimateConnection>();
     internal DbSet<ClimateUnitId> Units => Set<ClimateUnitId>();
     internal DbSet<ClimateEnergyDay> EnergyDays => Set<ClimateEnergyDay>();
+    internal DbSet<ClimateTokenKey> TokenKeys => Set<ClimateTokenKey>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -48,6 +49,14 @@ public sealed class ClimateDbContext(DbContextOptions<ClimateDbContext> options)
             e.HasKey(x => new { x.UnitId, x.Day });
             e.Property(x => x.Wh).HasPrecision(12, 3);
             e.HasOne<ClimateUnitId>().WithMany().HasForeignKey(x => x.UnitId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<ClimateTokenKey>(e =>
+        {
+            e.ToTable("token_key", t => t.HasCheckConstraint("ck_token_key_single", "id = 1"));
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).ValueGeneratedNever();
+            e.Property(x => x.WrappingKeyId).HasMaxLength(64);
         });
     }
 }

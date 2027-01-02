@@ -13,7 +13,6 @@ import {
   isDeviceTv,
   phoneTvId,
   phoneTvsStorageKey,
-  sameContent,
 } from './phone-tvs';
 import { TV_SAME_QUESTION } from './tv-link-question';
 
@@ -197,47 +196,35 @@ export class PhoneTvAccount {
     const account = this.session.accountId();
     const from = phoneTvId(nativeId);
     this.injector.get(TvPrefs).move(from, tv.id, fresh);
-    if (tv.appOnly) this.carryLivre(from, tv.id);
-    this.phones.move(nativeId, tv.id);
+    // The settings of TV Livre of a TV without a PC live on this device. Without room they wait for `followJoined`.
+    if (tv.appOnly) this.injector.get(LivrePhoneStore).join(from, tv.id);
+    // Proven: the server knew this device by its hash, or the person said it is the same TV.
+    this.phones.move(nativeId, tv.id, true);
     this.selection.replace(from, this.phones.dress([tv])[0]);
     if (account) this.keepAnswer(account, nativeId, null);
   }
 
   /**
    * The list of the server says which records without a PC became another TV: what this device keeps by their ids goes on by the id
-   * of that TV, and what it already has of that one wins. Whatever a closed page left undone is done by the next one.
+   * of that TV, and what it already has of that one wins. Whatever a closed page left undone is done by the next one, and what
+   * had no room is tried again with each list.
    */
   followJoined(account: readonly TvSummary[]): void {
     const accountId = this.session.accountId();
+    const livre = this.injector.get(LivrePhoneStore);
+    for (const [nativeId, tvId] of Object.entries(this.phones.linked())) {
+      const known = account.find((tv) => tv.id === tvId);
+      if (known?.appOnly) livre.join(phoneTvId(nativeId), known.id);
+    }
     for (const tv of account) {
       for (const from of tv.joinedFrom ?? []) {
         // The server repeats the answer in every list.
         const key = `${accountId}.${from}`;
         if (this.carried.has(key)) continue;
-        this.carried.add(key);
         this.injector.get(TvPrefs).move(from, tv.id, false, tv.isDefault);
-        this.injector.get(LivrePhoneStore).join(from, tv.id);
+        if (livre.join(from, tv.id)) this.carried.add(key);
         this.selection.replace(from, this.phones.dress([tv])[0]);
       }
-    }
-  }
-
-  /** The settings of TV Livre of a TV without a PC live on this device. */
-  private carryLivre(from: string, to: string): void {
-    const store = this.injector.get(LivrePhoneStore);
-    const kept = (tvId: string) => ({
-      config: store.config(tvId),
-      photo: store.photo(tvId) ?? undefined,
-      changed: store.changed(tvId) || undefined,
-    });
-    const own = kept(from);
-    if (sameContent(own, kept(''))) return;
-    try {
-      // First, because a photo may not fit twice.
-      store.keep(from, { config: undefined, photo: undefined, changed: undefined });
-      store.keep(to, own);
-    } catch {
-      // No room: TV Livre on the TV stays as it is, and this device starts from the usual settings.
     }
   }
 

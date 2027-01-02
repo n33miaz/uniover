@@ -119,6 +119,15 @@ export interface UniOverTvLivreState {
   readonly notice?: string | null;
 }
 
+/** One delivery of the permission of a TV to a PC: `id` is the one of `list`, the rest goes exactly as the PC offered it. */
+export interface UniOverTvPermission {
+  readonly id: string;
+  readonly agentId: string;
+  readonly tvId: string;
+  readonly transferId: string;
+  readonly publicKey: string;
+}
+
 /** The app controls TVs of the current network. Every method rejects with a closed `code`. */
 export interface UniOverTvPlugin {
   info(): Promise<{
@@ -135,7 +144,14 @@ export interface UniOverTvPlugin {
    */
   accountHash?(options: { id: string; account: string }): Promise<{ readonly hash: string }>;
   discover(options: { family?: string }): Promise<{ readonly tvs: readonly UniOverTvRef[] }>;
-  pairStart(options: { id: string }): Promise<{ readonly method: 'code' | 'allow' | 'none' }>;
+  /**
+   * `of`: the paired TV whose pairing is renewed. Rejects with `another_tv`, before any question on the screen, when the TV
+   * found says it is another one. An older app ignores it.
+   */
+  pairStart(options: {
+    id: string;
+    of?: string;
+  }): Promise<{ readonly method: 'code' | 'allow' | 'none' }>;
   pairFinish(options: { id: string; code: string }): Promise<{ readonly tv: UniOverTvRef }>;
   pairCancel(options: { id: string }): Promise<unknown>;
   /** `power`: the person asked to turn the TV on, and not only to open the remote. */
@@ -172,6 +188,11 @@ export interface UniOverTvPlugin {
   cleanupLight?(options: { id: string; belowMb: number; front: string }): Promise<UniOverTvCleanup>;
   livre?(options: { id: string } & UniOverTvLivreRequest): Promise<UniOverTvLivreState>;
   powerOff(options: { id: string }): Promise<{ readonly outcome: string }>;
+  /**
+   * Seals for one PC the "Allow" that a Samsung TV gave to this phone, after the person types the code of the PC in a window
+   * of the app. The page gets neither the permission nor the code. From version 3 on.
+   */
+  givePermission?(options: UniOverTvPermission): Promise<{ readonly sealed: string }>;
   forget(options: { id: string }): Promise<unknown>;
   addListener(
     eventName: 'tvState',
@@ -346,6 +367,11 @@ export function readUniOverVolume(win: Window): UniOverVolumePlugin | null {
 export function readUniOverTv(win: Window): UniOverTvPlugin | null {
   const plugin = plugins(win)?.UniOverTv;
   return typeof plugin?.info === 'function' ? plugin : null;
+}
+
+/** Whether this version of the app gives to a PC the permission of a Samsung TV. */
+export function givesTvPermission(tv: UniOverTvPlugin, version: number): boolean {
+  return version >= 3 && typeof tv.givePermission === 'function';
 }
 
 /** `null` in a browser and in an app version that does not turn PCs on. */

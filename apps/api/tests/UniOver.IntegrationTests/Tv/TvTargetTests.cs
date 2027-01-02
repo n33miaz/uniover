@@ -96,11 +96,13 @@ public sealed class TvTargetTests(PostgresFixture postgres)
     {
         await using var app = await TvApp.StartAsync(postgres);
         await using var agent = await TvSharedPc.ConnectAsync(app, app.Agent, _knowsTarget);
+        var tv = await TvSharedPc.TvOnAsync(app, app.Agent.Slug);
         (await SelectAsync(app, agent, app.Agent.Slug, Chosen)).Should().Be("ok");
+        await ShouldNameAsync(app, agent, $"{PermissionUrl}?tvId={tv}", Chosen);
         // The PC now drives another TV and a search says so: what the person chose is still what the request is for.
         await SearchAsync(app, agent, app.Agent.Slug, controlled: Other);
 
-        var (body, status, reason) = await AskAsync(app, agent, url, result: TvApp.Failed("tv_not_selected"));
+        var (body, status, reason) = await AskAsync(app, agent, $"{url}?tvId={tv}", result: TvApp.Failed("tv_not_selected"));
 
         body.GetRawText().Should().Be($$"""{"tvId":"{{Chosen}}"}""");
         status.Should().Be(HttpStatusCode.BadGateway);
@@ -114,10 +116,11 @@ public sealed class TvTargetTests(PostgresFixture postgres)
     {
         await using var app = await TvApp.StartAsync(postgres);
         await using var agent = await TvSharedPc.ConnectAsync(app, app.Agent, _knowsTarget);
+        var tv = await TvSharedPc.TvOnAsync(app, app.Agent.Slug);
         (await SelectAsync(app, agent, app.Agent.Slug, Chosen)).Should().Be("ok");
         (await SelectAsync(app, agent, app.Agent.Slug, Other)).Should().Be("ok");
 
-        await ShouldNameAsync(app, agent, url, Other);
+        await ShouldNameAsync(app, agent, $"{url}?tvId={tv}", Other);
     }
 
     [Theory]
@@ -174,15 +177,24 @@ public sealed class TvTargetTests(PostgresFixture postgres)
     {
         await using var app = await TvApp.StartAsync(postgres);
         await using var agent = await TvSharedPc.ConnectAsync(app, app.Agent, _knowsTarget);
+        var tv = await TvSharedPc.TvOnAsync(app, app.Agent.Slug);
         (await SelectAsync(app, agent, app.Agent.Slug, Chosen)).Should().Be("ok");
 
         await SelectAsync(app, agent, app.Agent.Slug, Other, TvApp.Failed(code));
 
-        await ShouldNameAsync(app, agent, PermissionUrl, expected);
+        if (expected is not null)
+        {
+            await ShouldNameAsync(app, agent, $"{PermissionUrl}?tvId={tv}", expected);
+            return;
+        }
+
+        // In doubt the saved TV has no PC, and the request goes nowhere.
+        using var refused = await Within(app.PostAsync($"{PermissionUrl}?tvId={tv}", new { }));
+        refused.StatusCode.Should().Be(HttpStatusCode.UnprocessableEntity);
     }
 
     [Fact]
-    public async Task ASwitchWhoseAnswerIsLost_ForgetsTheId()
+    public async Task ASwitchWhoseAnswerIsLost_LeavesThePcWithoutATv()
     {
         await using var app = await TvApp.StartAsync(postgres);
         await using var agent = await TvSharedPc.ConnectAsync(app, app.Agent, _knowsTarget);
@@ -190,12 +202,18 @@ public sealed class TvTargetTests(PostgresFixture postgres)
 
         var request = app.PostAsync(TvSharedPc.SelectUrl, new { agentSlug = app.Agent.Slug, tvId = Other });
         (await TvSharedPc.Within(TvApp.NextCommandAsync(agent))).GetProperty("type").GetString().Should().Be("tv.select.v1");
-        // Forgotten before the answer, so a request that is dropped or an API that stops here leaves no doubtful id behind.
-        (await StoredAsync(app, app.Agent.Slug)).Should().BeNull();
+        // Before the answer, so a request that is dropped or an API that stops here leaves no TV on a PC that may be on another.
+        (await IsOnATvAsync()).Should().BeFalse();
         using var response = await app.AdvanceWhilePendingAsync(request);
 
         (await TvApp.JsonAsync(response)).GetProperty("status").GetString().Should().Be("failed");
-        (await StoredAsync(app, app.Agent.Slug)).Should().BeNull();
+        (await IsOnATvAsync()).Should().BeFalse();
+
+        async Task<bool> IsOnATvAsync()
+        {
+            await using var db = app.Db();
+            return await db.Tvs.AnyAsync(t => t.AgentSlug == app.Agent.Slug, Ct);
+        }
     }
 
     [Theory]

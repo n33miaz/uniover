@@ -163,6 +163,8 @@ public class DomainTests
         state.UpdatedAt.Should().BeNull();
     }
 
+    private static readonly AppGoneRule AtOnce = new(1, TimeSpan.Zero);
+
     [Fact]
     public void Merge_OnAnEmptyCatalog_CreatesShortcutsByPositionInTheOrderTheTvGave()
     {
@@ -197,7 +199,7 @@ public class DomainTests
     {
         var (first, _) = ShortcutCatalog.Merge([], [new IncomingApp("a.um", "Um"), new IncomingApp("b.dois", "Dois")], Now);
 
-        ShortcutCatalog.Merge(first, [new IncomingApp("a.um", "Um")], Now);
+        ShortcutCatalog.Merge(first, [new IncomingApp("a.um", "Um")], Now, gone: AtOnce);
         first.Single(s => s.Package == "b.dois").IsActive.Should().BeFalse();
         first.Should().HaveCount(2, "nada é apagado");
 
@@ -243,7 +245,7 @@ public class DomainTests
 
         // O app saiu da TV: nem instalado nem no controle, mesmo que o dono o tenha fixado antes.
         shortcut.SetEnabled(true, Now);
-        ShortcutCatalog.Merge(list, [new IncomingApp("b.dois", "Dois")], Now);
+        ShortcutCatalog.Merge(list, [new IncomingApp("b.dois", "Dois")], Now, gone: AtOnce);
         TvShortcut.From(shortcut).Should().Match<TvShortcut>(s => !s.Enabled && !s.Installed);
     }
 
@@ -346,7 +348,7 @@ public class DomainTests
     {
         var list = Catalog("a.um", "b.dois", "c.tres");
         list[1].SetEnabled(false, Now);
-        ShortcutCatalog.Merge(list, [new IncomingApp("a.um", "a.um"), new IncomingApp("b.dois", "b.dois")], Now);
+        ShortcutCatalog.Merge(list, [new IncomingApp("a.um", "a.um"), new IncomingApp("b.dois", "b.dois")], Now, gone: AtOnce);
         list[2].IsActive.Should().BeFalse("o c saiu da TV");
 
         ShortcutCatalog.TryReorder(list, IdsOf(list, "c.tres", "b.dois", "a.um"), Now.AddMinutes(1), out _).Should().BeTrue();

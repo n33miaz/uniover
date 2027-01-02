@@ -12,7 +12,7 @@ import { TvAccess } from '../data/tv-access';
 import { noticeButton } from '../data/tv-notice-texts';
 import { TvPowerSchedules } from '../data/tv-power-schedule';
 import { TvRetry } from '../data/tv-retry';
-import { turnOnText, wantsTurnOn } from '../data/tv-status';
+import { turnOnText } from '../data/tv-status';
 import { TvStore } from '../data/tv-store';
 import { TvLivreApi } from '../livre/data/livre-api';
 import { describeLivreFailure } from '../livre/data/livre-errors';
@@ -294,8 +294,11 @@ export class PowerSheet {
         return $localize`:@@tv.power.schedule.result-permission:Cancelado: acesso retirado`;
       case 'agent_revoked':
         return $localize`:@@tv.power.schedule.result-agent-revoked:Cancelado: computador removido`;
-      default:
+      case 'cancelled':
         return $localize`:@@tv.power.schedule.result-cancelled:Agendamento cancelado`;
+      // A newer server may end it in a way this version does not know: only that it ended is certain.
+      default:
+        return $localize`:@@tv.power.schedule.result-ended:Agendamento encerrado`;
     }
   }
 
@@ -330,11 +333,7 @@ export class PowerSheet {
  * sheet all ask here, so they never disagree.
  */
 export function offersTurnOn(store: TvStore, access: TvAccess): boolean {
-  return (
-    wantsTurnOn(store.status(), store.linkState(), store.state()?.power) &&
-    store.canTurnOn() &&
-    access.control()
-  );
+  return store.turnsOn() && access.control();
 }
 
 /** O Modo Dormir vale para toda TV que roda o TV Livre (não a Samsung nem o Roku). */

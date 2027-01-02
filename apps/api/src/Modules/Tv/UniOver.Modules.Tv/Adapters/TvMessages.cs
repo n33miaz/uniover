@@ -27,6 +27,16 @@ internal static class TvMessages
     public static FrozenDictionary<string, TvKeyV2BodyDirection> Directions { get; } = Enum.GetValues<TvKeyV2BodyDirection>()
         .ToFrozenDictionary(WireName, direction => direction, StringComparer.Ordinal);
 
+    /// <summary>What a touch changes on the TV: these messages take the id of the touch, and the agent does the same one once.</summary>
+    private static readonly FrozenSet<string> OneTouch = new[]
+    {
+        AgentMessageTypes.TvKeyV1, AgentMessageTypes.TvKeyV2, AgentMessageTypes.TvKeyV3, AgentMessageTypes.TvTextV1,
+        AgentMessageTypes.TvAppLaunchV1, AgentMessageTypes.TvSettingsOpenV1, AgentMessageTypes.TvInputSelectV1,
+        AgentMessageTypes.TvPowerOffV1, AgentMessageTypes.TvPowerOnV1,
+    }.ToFrozenSet(StringComparer.Ordinal);
+
+    public static bool IsOneTouch(string type) => OneTouch.Contains(type);
+
     /// <summary>
     /// A tecla vai no <c>tv.key.v2</c> quando ele a conhece (o agente de antes segue servido) e no <c>v3</c> só quando ela
     /// é nova (guia, ferramentas, cores, mídia...).
@@ -97,6 +107,21 @@ internal static class TvMessages
                     Target = new TvAppLaunchV1BodyTarget { Kind = TvAppLaunchV1BodyTargetKind.Package, Value = package },
                 },
             }.ToJson()));
+
+    /// <summary>Begins to give the PC the permission of a phone (ADR 0062). Only to an agent with <c>tv.access.v2</c>.</summary>
+    public static TvMessage AccessBegin(Guid transferId, string tvId, string name) =>
+        new(AgentMessageTypes.TvAccessBeginV1, BodyOf(
+            new TvAccessBeginV1Message { Body = new TvAccessBeginV1Body { TransferId = transferId, TvId = tvId, Name = name } }.ToJson()));
+
+    /// <summary>The permission itself, sealed for the PC by the app.</summary>
+    public static TvMessage AccessPut(Guid transferId, string tvId, string sealedText) =>
+        new(AgentMessageTypes.TvAccessPutV1, BodyOf(
+            new TvAccessPutV1Message { Body = new TvAccessPutV1Body { TransferId = transferId, TvId = tvId, Sealed = sealedText } }.ToJson()));
+
+    /// <summary>Ends this delivery, and erases the permission of a phone only if this delivery installed it.</summary>
+    public static TvMessage AccessDrop(Guid transferId, string tvId) =>
+        new(AgentMessageTypes.TvAccessDropV2, BodyOf(
+            new TvAccessDropV2Message { Body = new TvAccessDropV2Body { TransferId = transferId, TvId = tvId } }.ToJson()));
 
     /// <summary>
     /// Pede à TV Samsung o aviso "Permitir" do UniOver. É o único caminho que faz o agente falar com a TV quando a

@@ -60,13 +60,36 @@ internal sealed record UsedDevice(string Module, string Name, DateTimeOffset Las
 internal sealed record PersonTime(
     string TimeZone, DateTimeOffset? LastActivityAt, IReadOnlyList<ModuleUsage> Modules, IReadOnlyList<UsedDevice> Devices);
 
-/// <summary>Reads the limits and the use of one person, for the gate and for the panel.</summary>
+/// <summary>The use of one module, only of the things of the head of a family.</summary>
+/// <param name="Measured">Whether the module reports the time of use.</param>
+internal sealed record FamilyModuleUsage(
+    string Module, bool Measured, int MinutesUsedToday, int MinutesLast7Days, int MinutesLast30Days, IReadOnlyList<UsageDay> Days);
+
+/// <summary>
+/// What the head of a family sees of a member (ADR 0064). The limits of the account, what is left of them and what they closed are not here:
+/// they are about the whole account, and would tell of use somewhere else.
+/// </summary>
+/// <param name="TimeZone">The time zone of the days (IANA): the one of the member. Null with no shared device: there are no days to read.</param>
+internal sealed record FamilyTime(
+    string? TimeZone, DateTimeOffset? LastActivityAt, IReadOnlyList<FamilyModuleUsage> Modules, IReadOnlyList<UsedDevice> Devices);
+
+/// <summary>Reads the limits and the use of one person, for the gate and for the panels.</summary>
 internal sealed class UsageTimeReader(IdentityDbContext db, IEnumerable<IUsageTimeSource> sources, IOptions<IdentityModuleOptions> options)
 {
     public const int PanelDays = 30;
     private const int WeekDays = 7;
 
     private UsageTimeOptions Settings => options.Value.Usage;
+
+    /// <summary>The days of a panel, in the time zone of the account.</summary>
+    private sealed record Period(string ZoneName, TimeZoneInfo Zone, DateOnly Today, DateOnly FirstDay, DateOnly WeekDay)
+    {
+        public DateTimeOffset Since => UsageClock.At(FirstDay, 0, Zone);
+    }
+
+    /// <summary>What the stretches of one module are worth, the same for every panel.</summary>
+    private sealed record Measure(
+        TimeSpan UsedToday, int Last7Days, int Last30Days, IReadOnlyList<UsageDay> Days, IReadOnlyList<UsedDevice> Devices, DateTimeOffset? LastAt);
 
     /// <summary>What the limits say now; null when the person has none in the module.</summary>
     public async Task<UsageVerdict?> VerdictAsync(Guid userId, string module, DateTimeOffset now, CancellationToken cancellationToken)
@@ -93,18 +116,17 @@ internal sealed class UsageTimeReader(IdentityDbContext db, IEnumerable<IUsageTi
 
         var extra = await db.UsageExtras.Where(e => e.UserId == userId && e.Module == module && e.Day == today)
             .SumAsync(e => e.Minutes, cancellationToken);
-        var used = UsageClock.ByDay(await ReadAsync(userId, module, UsageClock.At(today, 0, zone), now, cancellationToken), Settings.ActivityWindow, now, zone);
+        var since = UsageClock.At(today, 0, zone) - Settings.ActivityWindow;
+        var used = UsageClock.ByDay(
+            await ReadAsync(userId, module, since, now, things: null, cancellationToken), Settings.ActivityWindow, now, zone);
         return UsageClock.Evaluate(rules, zone, now, used.GetValueOrDefault(today), extra) with { Day = today, DayEndsAt = dayEnds };
     }
 
     public async Task<PersonTime> DescribeAsync(Guid userId, DateTimeOffset now, CancellationToken cancellationToken)
     {
-        var accountZone = await db.Users.Where(u => u.Id == userId).Select(u => u.TimeZone).SingleOrDefaultAsync(cancellationToken);
-        var zone = Settings.ZoneOf(accountZone);
-        var today = UsageClock.DayOf(now, zone);
-        var firstDay = today.AddDays(1 - PanelDays);
-        var weekDay = today.AddDays(1 - WeekDays);
-        var since = UsageClock.At(firstDay, 0, zone);
+        var period = await PeriodAsync(userId, now, cancellationToken);
+        var (_, zone, today, firstDay, weekDay) = period;
+        var since = period.Since;
         var weekSince = UsageClock.At(weekDay, 0, zone);
 
         var limits = await db.UsageLimits.AsNoTracking().Where(l => l.UserId == userId)
@@ -120,57 +142,106 @@ internal sealed class UsageTimeReader(IdentityDbContext db, IEnumerable<IUsageTi
         DateTimeOffset? lastActivity = null;
         foreach (var module in UsageRules.Modules)
         {
-            var stretches = await ReadAsync(userId, module, since, now, cancellationToken);
-            var days = UsageClock.ByDay(stretches, Settings.ActivityWindow, now, zone).Where(d => d.Key >= firstDay)
-                .OrderBy(d => d.Key).ToDictionary(d => d.Key, d => d.Value);
-            if (stretches.Count > 0 && stretches.Max(s => s.To) is var last && (lastActivity is null || last > lastActivity))
-            {
-                lastActivity = last;
-            }
-
-            devices.AddRange(stretches.Where(s => s.DeviceName is not null)
-                .GroupBy(s => s.DeviceName!, StringComparer.Ordinal)
-                .Select(g => new UsedDevice(module, g.Key, g.Max(s => s.To))));
+            // One action just before the period may still be worth some minutes inside it.
+            var use = MeasureOf(
+                module, await ReadAsync(userId, module, since - Settings.ActivityWindow, now, things: null, cancellationToken), period, now);
+            lastActivity = Latest(lastActivity, use.LastAt);
+            devices.AddRange(use.Devices);
 
             var rules = limits.GetValueOrDefault(module) ?? [];
             var given = extras.Where(e => e.Module == module).ToList();
             var extraToday = given.Where(e => e.Day == today).Sum(e => e.Minutes);
-            var used = days.GetValueOrDefault(today);
-            var verdict = UsageClock.Evaluate(rules, zone, now, used, extraToday);
+            var verdict = UsageClock.Evaluate(rules, zone, now, use.UsedToday, extraToday);
             var times = closed.Where(c => c.Detail!.StartsWith(module + "|", StringComparison.Ordinal)).ToList();
             modules.Add(new ModuleUsage(
                 module,
-                sources.Any(s => s.ModulePermission == module),
+                IsMeasured(module),
                 verdict.IsOpen,
                 verdict.Reason,
                 verdict.OpensAt,
                 verdict.ClosesAt,
                 verdict.ClosesAt - now <= TimeSpan.FromMinutes(Settings.WarnMinutes),
-                Whole(used),
+                Whole(use.UsedToday),
                 verdict.Left is { } left ? (int)Math.Ceiling(left.TotalMinutes) : null,
                 extraToday,
-                Whole(Sum(days.Where(d => d.Key >= weekDay).Select(d => d.Value))),
-                Whole(Sum(days.Values)),
-                [.. days.Select(d => new UsageDay(d.Key, Whole(d.Value)))],
+                use.Last7Days,
+                use.Last30Days,
+                use.Days,
                 [.. rules.Select(ToView)],
                 new UsageTotals(times.Count(c => c.OccurredAt >= weekSince), times.Count),
                 new UsageTotals(given.Where(e => e.Day >= weekDay).Sum(e => e.Minutes), given.Sum(e => e.Minutes))));
         }
 
-        return new PersonTime(
-            UsageTimeOptions.IsKnownZone(accountZone) ? accountZone! : Settings.TimeZone,
-            lastActivity, modules, [.. devices.OrderByDescending(d => d.LastUsedAt)]);
+        return new PersonTime(period.ZoneName, lastActivity, modules, [.. devices.OrderByDescending(d => d.LastUsedAt)]);
     }
 
+    /// <summary>The use of these things alone, counted as in <see cref="DescribeAsync"/>.</summary>
+    /// <param name="from">Nothing before it counts; of what was going on then, only the rest.</param>
+    /// <param name="things">By the permission of the module; of one that is not here nothing is read.</param>
+    public async Task<FamilyTime> DescribeThingsAsync(
+        Guid userId, DateTimeOffset from, IReadOnlyDictionary<string, IReadOnlyCollection<Guid>> things, DateTimeOffset now,
+        CancellationToken cancellationToken)
+    {
+        var period = await PeriodAsync(userId, now, cancellationToken);
+        var since = period.Since - Settings.ActivityWindow;
+        since = from > since ? from : since;
+
+        var modules = new List<FamilyModuleUsage>();
+        var devices = new List<UsedDevice>();
+        DateTimeOffset? lastActivity = null;
+        foreach (var module in UsageRules.Modules)
+        {
+            var stretches = things.TryGetValue(module, out var ids)
+                ? await ReadAsync(userId, module, since, now, ids, cancellationToken)
+                : [];
+            var use = MeasureOf(module, [.. stretches.Select(s => s.From < from ? s with { From = from } : s)], period, now);
+            lastActivity = Latest(lastActivity, use.LastAt);
+            devices.AddRange(use.Devices);
+            modules.Add(new FamilyModuleUsage(
+                module, IsMeasured(module), Whole(use.UsedToday), use.Last7Days, use.Last30Days, use.Days));
+        }
+
+        return new FamilyTime(
+            things.Count > 0 ? period.ZoneName : null, lastActivity, modules, [.. devices.OrderByDescending(d => d.LastUsedAt)]);
+    }
+
+    private async Task<Period> PeriodAsync(Guid userId, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        var accountZone = await db.Users.Where(u => u.Id == userId).Select(u => u.TimeZone).SingleOrDefaultAsync(cancellationToken);
+        var zone = Settings.ZoneOf(accountZone);
+        var today = UsageClock.DayOf(now, zone);
+        return new Period(
+            UsageTimeOptions.IsKnownZone(accountZone) ? accountZone! : Settings.TimeZone,
+            zone, today, today.AddDays(1 - PanelDays), today.AddDays(1 - WeekDays));
+    }
+
+    private Measure MeasureOf(string module, IReadOnlyList<UsageStretch> stretches, Period period, DateTimeOffset now)
+    {
+        var days = UsageClock.ByDay(stretches, Settings.ActivityWindow, now, period.Zone).Where(d => d.Key >= period.FirstDay)
+            .OrderBy(d => d.Key).ToDictionary(d => d.Key, d => d.Value);
+        return new Measure(
+            days.GetValueOrDefault(period.Today),
+            Whole(Sum(days.Where(d => d.Key >= period.WeekDay).Select(d => d.Value))),
+            Whole(Sum(days.Values)),
+            [.. days.Select(d => new UsageDay(d.Key, Whole(d.Value)))],
+            [.. stretches.Where(s => s.DeviceName is not null)
+                .GroupBy(s => s.DeviceName!, StringComparer.Ordinal)
+                .Select(g => new UsedDevice(module, g.Key, g.Max(s => s.To)))],
+            stretches.Count > 0 ? stretches.Max(s => s.To) : null);
+    }
+
+    private bool IsMeasured(string module) => sources.Any(s => s.ModulePermission == module);
+
+    private static DateTimeOffset? Latest(DateTimeOffset? one, DateTimeOffset? other) => one is null || other > one ? other ?? one : one;
+
     private async Task<IReadOnlyList<UsageStretch>> ReadAsync(
-        Guid userId, string module, DateTimeOffset since, DateTimeOffset now, CancellationToken cancellationToken)
+        Guid userId, string module, DateTimeOffset since, DateTimeOffset now, IReadOnlyCollection<Guid>? things,
+        CancellationToken cancellationToken)
     {
         var stretches = new List<UsageStretch>();
-
-        // One action just before the period may still be worth some minutes inside it.
         foreach (var source in sources.Where(s => s.ModulePermission == module))
         {
-            stretches.AddRange(await source.ReadAsync(userId, since - Settings.ActivityWindow, now.AddTicks(1), cancellationToken));
+            stretches.AddRange(await source.ReadAsync(userId, since, now.AddTicks(1), things, cancellationToken));
         }
 
         return stretches;

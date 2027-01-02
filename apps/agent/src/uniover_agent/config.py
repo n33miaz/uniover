@@ -105,6 +105,21 @@ class Settings(BaseSettings):
     # tecla pode religar a TV). Valores iniciais, a ajustar depois de medir na TV real.
     tv_power_off_read_timeout_seconds: float = Field(default=2.0, gt=0, le=30)
     tv_power_off_confirmation_timeout_seconds: float = Field(default=5.0, gt=0, le=30)
+    # Ligar: quanto a sessão de uma TV que se diz desligada tem para abrir antes do Wake-on-LAN, e
+    # de quanto em quanto tempo se lê a energia depois do pacote e depois da tecla.
+    tv_power_open_before_packet_seconds: float = Field(default=1.0, gt=0, le=10)
+    tv_power_on_settle_poll_seconds: float = Field(default=0.5, ge=0.1, le=5)
+    tv_power_confirm_poll_seconds: float = Field(default=0.5, ge=0.1, le=5)
+    # Vigia da energia (só na Samsung, só leitura): o ritmo com o controle aberto no app, por quanto
+    # tempo valem o aviso do app e um comando de energia, o ritmo sem ninguém olhando e depois de
+    # quantas leituras sem resposta ele cai para uma por minuto.
+    tv_power_watch_seconds: float = Field(default=3.0, ge=1, le=60)
+    tv_power_watch_ttl_seconds: float = Field(default=150.0, ge=0, le=3600)
+    tv_power_watch_after_tap_seconds: float = Field(default=60.0, ge=0, le=3600)
+    tv_power_idle_seconds: float = Field(default=20.0, ge=3, le=3600)
+    tv_power_watch_silent_limit: int = Field(default=20, ge=1, le=1000)
+    # Leituras seguidas sem resposta até a TV contar como fora da rede.
+    tv_power_silent_reads: int = Field(default=2, ge=1, le=10)
     # Digitação: o acréscimo feito só de letras minúsculas, dígitos, espaço e `. , - /` vai por
     # teclas do controle remoto (um pacote por caractere, sem o processo `adb` de cada trecho).
     # A opção `tv_text_key_pause_ms` põe
@@ -289,13 +304,17 @@ class Settings(BaseSettings):
     # #1044) e o aparelho é aprovado na hora; ligue com `pc_device_prompt = true` ou
     # `UNIOVER_PC_DEVICE_PROMPT=1` para voltar à pergunta.
     pc_device_prompt: bool = False
-    # Arquivos entre o celular e este PC (`pc.files.v1`): ligados por padrão, mas cada aparelho só
-    # passa depois de o dono permitir numa janela deste PC, qualquer que seja o `pc_device_prompt`.
-    # Só valem com o canal direto; desligue com `uniover-agent pc-files off`.
+    # Arquivos entre o celular e este PC (`pc.files.v1`): ligados por padrão. Só valem com o canal
+    # direto; desligue com `uniover-agent pc-files off`, na bandeja ou no app.
     pc_files: bool = True
+    # A permissão aceita na instalação vale para os aparelhos novos da conta que pareou este PC (ADR
+    # 0063), sem janela. Desligado, ou com `pc_device_prompt`, cada aparelho novo passa por uma
+    # janela deste PC antes de usar os arquivos.
+    pc_files_owner_grant: bool = True
     # O gerenciador: as pastas da pessoa (Documentos, Imagens...) além da pasta de entrada, e as
-    # mudanças (criar, renomear, copiar, mover e a Lixeira). Só vale com `pc_files`, e cada aparelho
-    # passa por uma segunda pergunta, só dele. Desligue com `uniover-agent pc-files manager off`.
+    # mudanças (criar, renomear, copiar, mover e a Lixeira). Só vale com `pc_files`, e o aparelho
+    # que é perguntado passa por uma segunda pergunta, só dele. Desligue com
+    # `uniover-agent pc-files manager off`.
     pc_files_manager: bool = True
     # O maior arquivo, nos dois sentidos, e quanto do disco fica sempre livre.
     pc_files_max_bytes: int = Field(default=2 * 1024**3, ge=1, le=2**53 - 1)
@@ -308,6 +327,9 @@ class Settings(BaseSettings):
     pc_files_part_hours: float = Field(default=24.0, gt=0, le=720)
     # Quantas partes de envios cortados cada pasta guarda; um envio novo tira antes a mais antiga.
     pc_files_max_parts: int = Field(default=32, ge=1, le=1000)
+    # A cópia que o agente pôs na pasta de entrada para o celular é apagada tanto tempo depois de o
+    # celular confirmar que a tem inteira. Um arquivo da pessoa nunca é.
+    pc_files_sent_hours: float = Field(default=24.0, gt=0, le=720)
     # Quanto o processo dos arquivos fica de pé sem nada chegar do celular, e quanto uma troca já
     # aceita guarda a vez à espera do canal.
     pc_files_idle_seconds: float = Field(default=40.0, ge=5, le=300)

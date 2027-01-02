@@ -581,6 +581,32 @@ internal sealed class TvApp : IAsyncDisposable
 
     // ---- esperas ----
 
+    private int _volume;
+
+    /// <summary>Sends a state and waits for it. The messages of an agent are handled in order, so what it sent before was handled too.</summary>
+    public async Task StateAsync(FakeAgent agent, string power = "on", string connection = "hot", string? mode = null)
+    {
+        ArgumentNullException.ThrowIfNull(agent);
+        var volume = (++_volume % 90) + 1;
+        var body = StateBody(power, volume, connection: connection);
+        if (mode is not null) body["mode"] = mode;
+        await agent.SendTextAsync(agent.Envelope("tv.state.v1", body));
+        var states = Services.GetRequiredService<Modules.Tv.Ports.ITvStateStore>();
+        await WaitUntilAsync(() => states.Last(Agent.Slug)?.Volume == volume, $"state {power} {connection} {mode}");
+    }
+
+    /// <summary>The TV, on, sends this list as many times and as far apart as it takes for the apps it lacks to be gone.</summary>
+    public async Task SendUntilGoneAsync(FakeAgent agent, params (string Package, string? Label)[] apps)
+    {
+        ArgumentNullException.ThrowIfNull(agent);
+        await StateAsync(agent);
+        await agent.SendTextAsync(agent.Envelope("tv.apps.v1", AppsBody(apps)));
+        await StateAsync(agent);
+        Time.Advance(TimeSpan.FromMinutes(10));
+        await agent.SendTextAsync(agent.Envelope("tv.apps.v1", AppsBody(apps)));
+        await StateAsync(agent);
+    }
+
     public static async Task WaitUntilAsync(Func<bool> condition, string what)
     {
         var deadline = DateTime.UtcNow + FakeAgent.Patience;

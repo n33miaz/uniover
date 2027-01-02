@@ -26,6 +26,9 @@ internal sealed partial class AgentGateway(
     AgentHealth? agentHealth = null,
     AgentParity? agentParity = null) : IAgentGateway
 {
+    /// <summary>The most a command with an id waits for the <c>hello</c> of a session that has just opened, which is its first message.</summary>
+    internal static readonly TimeSpan HelloWait = TimeSpan.FromSeconds(1);
+
     // Sem a saúde registrada (montagens de teste do gateway sozinho) nada é medido, e o gateway segue como antes.
     private readonly AgentHealth? health = agentHealth;
 
@@ -197,6 +200,32 @@ internal sealed partial class AgentGateway(
         return created.IsSuccess ? created.Value.Json : envelope.Json;
     }
 
+    /// <summary>
+    /// What goes to this session: with the id of the touch only if its agent declares that it takes it. A session that has just opened (the
+    /// server was replaced) says so in its first message, and the command waits for it: without the id, a request that the browser sent
+    /// again would be done twice. Any other command leaves at once.
+    /// </summary>
+    /// <param name="stamped">The <c>ts</c> of the envelope is the one of now.</param>
+    private async Task<byte[]> ForSessionAsync(
+        string agentId, OutboundMessage message, OutboundEnvelope envelope, IAgentSession session, bool stamped, CancellationToken cancellationToken)
+    {
+        if (message is { OperationId: not null, OperationCapability: { } capability })
+        {
+            if (connections.IsAwaitingHello(session))
+            {
+                await connections.WaitForHelloAsync(session, HelloWait, cancellationToken);
+                stamped = false;
+            }
+
+            if (!connections.Supports(session, capability))
+            {
+                return Restamp(agentId, message with { OperationId = null }, envelope);
+            }
+        }
+
+        return stamped ? envelope.Json : Restamp(agentId, message, envelope);
+    }
+
     /// <param name="pending">A espera do comando (pedido/resposta); nula no envio sem resposta. Só se envia se ela ainda não falhou.</param>
     /// <param name="cancellationToken">Cancela a espera por sessão: o do chamador e o da falha da espera.</param>
     /// <param name="callerToken">O do chamador: quando é ele que cancela, o cancelamento sobe como sempre.</param>
@@ -216,8 +245,18 @@ internal sealed partial class AgentGateway(
             if (message.RequiredSessionId is { } expected && !connections.IsCurrent(connected, expected))
                 return false;
 
+            byte[] json;
+            try
+            {
+                json = await ForSessionAsync(agentId, message, envelope, connected, stamped: true, cancellationToken);
+            }
+            catch (OperationCanceledException) when (!callerToken.IsCancellationRequested)
+            {
+                return false;
+            }
+
             if ((pending is null || pending.TryBeginSend(connected))
-                && await connected.SendAsync(envelope.Json, droppable, cancellationToken))
+                && await connected.SendAsync(json, droppable, cancellationToken))
                 return true;
         }
 
@@ -231,7 +270,9 @@ internal sealed partial class AgentGateway(
             // Na partida do servidor o agente pode ainda estar vindo da instância anterior: aí a espera é a da chegada.
             var inGrace = connections.IsInGrace(agentId);
             wait = inGrace ? options.Value.ImmediateReconnectWait : connections.StartWaitFor(agentId);
-            if (!inGrace && wait <= TimeSpan.Zero)
+            // The link that refused the command was replaced meanwhile: the new one is already here, with nothing to wait for.
+            var replaced = connections.TryGet(agentId, out var current) && !ReferenceEquals(current, connected);
+            if (!inGrace && wait <= TimeSpan.Zero && !replaced)
             {
                 return false;
             }
@@ -240,9 +281,17 @@ internal sealed partial class AgentGateway(
         // Deploys e quedas breves do socket levam o agente a reconectar em cerca de dois segundos. Esperar esta
         // janela evita responder `agent_offline` para o comando que coincidiu com a troca, sem reter filas longas.
         IAgentSession? session;
+        byte[] late;
         try
         {
             session = await connections.WaitForSessionAsync(agentId, wait, time, cancellationToken);
+            if (session is null)
+            {
+                return false;
+            }
+
+            // Depois da espera, o carimbo é refeito: a idade da tecla conta da saída para o agente, não do pedido.
+            late = await ForSessionAsync(agentId, message, envelope, session, stamped: false, cancellationToken);
         }
         catch (OperationCanceledException) when (!callerToken.IsCancellationRequested)
         {
@@ -250,11 +299,9 @@ internal sealed partial class AgentGateway(
             return false;
         }
 
-        // Depois da espera, o carimbo é refeito: a idade da tecla conta da saída para o agente, não do pedido.
-        return session is not null
-            && (message.RequiredSessionId is not { } expectedSession || connections.IsCurrent(session, expectedSession))
+        return (message.RequiredSessionId is not { } expectedSession || connections.IsCurrent(session, expectedSession))
             && (pending is null || pending.TryBeginSend(session))
-            && await session.SendAsync(Restamp(agentId, message, envelope), droppable, cancellationToken);
+            && await session.SendAsync(late, droppable, cancellationToken);
     }
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Comando {Type} ao agente {AgentId} ({CommandId}) sem resposta no prazo; resposta tardia será descartada.")]

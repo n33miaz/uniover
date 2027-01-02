@@ -38,10 +38,81 @@ describe('ThemeSegment', () => {
   it('offers Claro, Escuro and Automático, in that order, with automatic selected by default', async () => {
     const { el } = await render();
     expect(
-      Array.from(el.querySelectorAll('.option-label')).map((l) => l.textContent?.trim()),
+      Array.from(el.querySelectorAll('.theme-label')).map((l) => l.textContent?.trim()),
     ).toEqual(['Claro', 'Escuro', 'Automático']);
     expect(options(el).map((o) => o.value)).toEqual(['light', 'dark', 'auto']);
     expect(options(el).map((o) => o.checked)).toEqual([false, false, true]);
+  });
+
+  it('shows a small picture of each theme, hidden from readers', async () => {
+    const { el } = await render();
+    const pictures = Array.from(el.querySelectorAll('label.theme > .preview'));
+    expect(
+      pictures.map((picture) =>
+        ['light', 'dark', 'auto'].find((t) => picture.classList.contains(t)),
+      ),
+    ).toEqual(['light', 'dark', 'auto']);
+    expect(pictures.every((picture) => picture.getAttribute('aria-hidden') === 'true')).toBe(true);
+  });
+
+  const lightOf = (el: HTMLElement) => el.querySelector<HTMLElement>('.edge > .ui-sweep')!;
+  const frame = async () => {
+    await new Promise((done) => requestAnimationFrame(done));
+    TestBed.tick();
+  };
+  const endLap = async (el: HTMLElement) => {
+    const end = Object.assign(new Event('animationend'), { animationName: 'ring-sweep-out' });
+    lightOf(el).dispatchEvent(end);
+    await frame();
+  };
+
+  it('laps the light once around the card at the first choice, and never on opening', async () => {
+    const { fixture, el } = await render();
+    const light = lightOf(el);
+    await frame();
+    expect(light.classList).not.toContain('sweep');
+
+    options(el)[1].click();
+    await frame();
+    expect(light.classList).toContain('sweep');
+
+    const end = new Event('animationend', { bubbles: true });
+    Object.assign(end, { animationName: 'ring-sweep-in' });
+    light.dispatchEvent(end);
+    await fixture.whenStable();
+    expect(light.classList).toContain('sweep');
+
+    const last = new Event('animationend', { bubbles: true });
+    Object.assign(last, { animationName: 'ring-sweep-out' });
+    light.dispatchEvent(last);
+    await fixture.whenStable();
+    expect(light.classList).not.toContain('sweep');
+  });
+
+  it('does not lap the light again at the second choice', async () => {
+    const { el } = await render();
+    options(el)[1].click();
+    await frame();
+    await endLap(el);
+
+    options(el)[0].click();
+    await frame();
+    expect(options(el)[0].checked).toBe(true);
+    expect(lightOf(el).classList).not.toContain('sweep');
+  });
+
+  it('does not lap the light in the other page after the first choice', async () => {
+    const list = await render();
+    options(list.el)[1].click();
+    await frame();
+    expect(lightOf(list.el).classList).toContain('sweep');
+    list.fixture.destroy();
+
+    const { el } = await render();
+    options(el)[0].click();
+    await frame();
+    expect(options(el)[0].checked).toBe(true);
+    expect(lightOf(el).classList).not.toContain('sweep');
   });
 
   it('is one named group of radio buttons, so a reader announces it as a choice', async () => {

@@ -14,7 +14,7 @@ from typing import NamedTuple
 
 import pytest
 
-from . import test_install_folder as installer
+from . import support_install_script as installer
 from .launcher_isolation import isolated_launcher
 from .support import powershell_write_atomic, read_text_retrying
 

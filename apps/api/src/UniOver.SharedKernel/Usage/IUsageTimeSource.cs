@@ -23,6 +23,8 @@ public interface IUsageTimeSource
     /// What <paramref name="userId"/> did between <paramref name="since"/> (inclusive) and <paramref name="until"/> (exclusive), in any
     /// order. Close actions may come joined in one stretch. What ran without the person (a schedule) stays out.
     /// </summary>
+    /// <param name="things">Only the use of these things of the module (the TVs, the PCs), by id; null = all. An empty list gives nothing
+    /// and makes no query. What does not say which thing it was is left out of a list.</param>
     Task<IReadOnlyList<UsageStretch>> ReadAsync(
-        Guid userId, DateTimeOffset since, DateTimeOffset until, CancellationToken cancellationToken);
+        Guid userId, DateTimeOffset since, DateTimeOffset until, IReadOnlyCollection<Guid>? things, CancellationToken cancellationToken);
 }

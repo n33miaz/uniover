@@ -1,49 +1,13 @@
 <app-system-tv-section class="ui-rise" />
 <app-system-health-section />
 <app-system-agent-errors-section />
+<app-system-session-ends-section />
 <app-system-capacity-section />
 <section class="config section ui-rise" aria-labelledby="system-config-title">
   <h2 id="system-config-title" class="ui-section-label" i18n="@@settings.system.config.title">
     Configuração
   </h2>
   @if (settings()) {
-    <details class="config-group ui-group">
-      <summary>
-        <h3 id="system-contact-title" i18n="@@settings.system.config.contact-group">Alimentos</h3>
-      </summary>
-      <p id="contact-hint" class="hint" i18n="@@settings.system.config.contact-hint">
-        O e-mail vai junto quando o Treino procura um alimento na base pública de alimentos.
-      </p>
-      <!-- Salvos, os valores ficam nos campos: quem diz se ainda há o que salvar é a tela, não o campo (data-live-work="off"). -->
-      <form
-        class="config-row"
-        [attr.data-live-work]="'off'"
-        (submit)="$event.preventDefault(); save('training.off-contact', contact())"
-      >
-        <label for="off-contact" i18n="@@settings.system.config.contact"
-          >Contato de Alimentos</label
-        >
-        <span class="source">{{ source('training.off-contact') }}</span>
-        <input
-          id="off-contact"
-          class="ui-input"
-          type="email"
-          aria-describedby="contact-hint"
-          [value]="contact()"
-          (input)="contact.set($any($event.target).value)"
-          required
-          maxlength="200"
-        />
-        <button
-          type="submit"
-          class="ui-btn secondary"
-          [disabled]="busy() !== null"
-          i18n="@@settings.system.config.save-contact"
-        >
-          Salvar Contato
-        </button>
-      </form>
-    </details>
     <details class="config-group ui-group">
       <summary>
         <h3 id="system-devices-title" i18n="@@settings.system.config.devices-group">
@@ -62,7 +26,6 @@
           <span class="source">{{ source('devices.max-per-guest') }}</span>
           <input
             id="guest-limit"
-            aria-describedby="guest-limit-hint"
             class="ui-input"
             type="number"
             min="1"
@@ -71,9 +34,6 @@
             (input)="limit.set(+$any($event.target).value)"
             required
           />
-          <p id="guest-limit-hint" class="hint" i18n="@@settings.system.config.limit-hint">
-            Quantos PCs cada pessoa convidada pode conectar.
-          </p>
         </div>
         <div class="config-row">
           <label for="agent-offline-minutes" i18n="@@settings.system.config.agent-offline-minutes"
@@ -218,6 +178,43 @@
         Voltar ao Padrão da Limpeza
       </button>
     </details>
+    <details class="config-group ui-group">
+      <summary>
+        <h3 id="system-contact-title" i18n="@@settings.system.config.contact-group">Alimentos</h3>
+      </summary>
+      <!-- Salvos, os valores ficam nos campos: quem diz se ainda há o que salvar é a tela, não o campo (data-live-work="off"). -->
+      <form
+        class="config-row"
+        [attr.data-live-work]="'off'"
+        (submit)="$event.preventDefault(); save('training.off-contact', contact())"
+      >
+        <label for="off-contact" i18n="@@settings.system.config.contact"
+          >Contato de Alimentos</label
+        >
+        <span class="source">{{ source('training.off-contact') }}</span>
+        <input
+          id="off-contact"
+          class="ui-input"
+          type="email"
+          aria-describedby="contact-hint"
+          [value]="contact()"
+          (input)="contact.set($any($event.target).value)"
+          required
+          maxlength="200"
+        />
+        <p id="contact-hint" class="hint" i18n="@@settings.system.config.contact-hint">
+          O e-mail vai junto quando o Treino procura um alimento na base pública de alimentos.
+        </p>
+        <button
+          type="submit"
+          class="ui-btn secondary"
+          [disabled]="busy() !== null"
+          i18n="@@settings.system.config.save-contact"
+        >
+          Salvar Contato
+        </button>
+      </form>
+    </details>
   } @else if (configLoading()) {
     <app-loading-skeleton
       [kind]="'groups'"
@@ -240,10 +237,14 @@
   }
   <div class="messages result" [attr.aria-live]="'polite'">
     @if (saved()) {
-      <p class="ui-notice ok ui-rise" role="status">
-        <app-settings-glyph name="checkCircle" />
-        <span i18n="@@settings.system.config.saved">Configuração salva.</span>
-      </p>
+      <div class="ui-collapse" [animate.leave]="'leaving'">
+        <div class="ui-collapse-inner">
+          <p class="ui-notice ok" role="status">
+            <app-settings-glyph name="checkCircle" />
+            <span i18n="@@settings.system.config.saved">Configuração salva.</span>
+          </p>
+        </div>
+      </div>
     }
     @if (error(); as message) {
       <p class="ui-notice bad ui-rise" role="alert">

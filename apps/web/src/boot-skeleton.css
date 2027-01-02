@@ -390,15 +390,15 @@ html[data-boot='pc-page'] .bs-route-art,
 .bs-theme-choices {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: var(--space-2);
+  gap: var(--space-4);
   padding: var(--space-3);
   border: 1px solid var(--a-line);
-  border-radius: var(--radius);
+  border-radius: var(--radius-frame);
   background: var(--a-surface);
 }
 .bs-theme-choice {
-  height: 92px;
-  border-radius: var(--radius-sm);
+  height: calc(60px + var(--space-2) + 1.4 * var(--fs-small));
+  border-radius: calc(var(--radius-frame) - 1px - var(--space-3));
 }
 .bs-input {
   width: 100%;
@@ -621,8 +621,6 @@ html[data-boot='settings-appearance'] .bs-detail-cards,
     .bs-root[data-boot-variant='training-assessment-import'],
     html[data-boot='training-assessment-editor'] .bs-boot,
     .bs-root[data-boot-variant='training-assessment-editor'],
-    html[data-boot='settings-security'] .bs-boot,
-    .bs-root[data-boot-variant='settings-security'],
     html[data-boot='auth-login'] .bs-boot,
     .bs-root[data-boot-variant='auth-login'],
     html[data-boot='auth-invite'] .bs-boot,
@@ -800,15 +798,11 @@ html[data-boot='training-assessment-detail'] .bs-route-content,
 }
 html[data-boot='settings-security'] .bs-route-content,
 .bs-root[data-boot-variant='settings-security'] .bs-route-content {
-  --route-art-height: 112px;
-  --route-row-height: 56px;
-  --route-input-height: 54px;
+  --route-row-height: 62px;
 }
 html[data-boot='settings-siri'] .bs-route-content,
 .bs-root[data-boot-variant='settings-siri'] .bs-route-content {
-  --route-art-height: 164px;
-  --route-row-height: 78px;
-  --route-input-height: 54px;
+  --route-row-height: 200px;
 }
 html[data-boot='settings-tv-people'] .bs-route-content,
 .bs-root[data-boot-variant='settings-tv-people'] .bs-route-content {
@@ -901,28 +895,48 @@ html[data-boot='settings-credits'] .bs-route-content,
   display: none;
 }
 
-/* Segurança é explicação, campos e confirmação; Siri começa num cartão e uma ação. */
+/* Segurança começa pelos aparelhos com acesso, um cartão de uma linha cada; Siri, pelo botão e pelas chaves. */
 :is(html[data-boot='settings-security'] .bs-boot, .bs-root[data-boot-variant='settings-security'])
   .bs-route-hero,
-:is(html[data-boot='settings-siri'] .bs-boot, .bs-root[data-boot-variant='settings-siri'])
-  .bs-route-hero {
-  display: flex;
-}
 :is(html[data-boot='settings-security'] .bs-boot, .bs-root[data-boot-variant='settings-security'])
-  .bs-route-art,
+  .bs-route-panel,
+:is(html[data-boot='settings-security'] .bs-boot, .bs-root[data-boot-variant='settings-security'])
+  .bs-route-row
+  .bs-w40,
+:is(html[data-boot='settings-security'] .bs-boot, .bs-root[data-boot-variant='settings-security'])
+  .bs-route-head
+  .bs-chip,
 :is(html[data-boot='settings-siri'] .bs-boot, .bs-root[data-boot-variant='settings-siri'])
-  .bs-route-art {
+  .bs-route-hero,
+:is(html[data-boot='settings-siri'] .bs-boot, .bs-root[data-boot-variant='settings-siri'])
+  .bs-route-head,
+:is(html[data-boot='settings-siri'] .bs-boot, .bs-root[data-boot-variant='settings-siri'])
+  .bs-route-row:nth-child(n + 3) {
   display: none;
 }
 :is(html[data-boot='settings-security'] .bs-boot, .bs-root[data-boot-variant='settings-security'])
-  .bs-route-list,
+  .bs-route-head {
+  min-height: 14px;
+}
+:is(html[data-boot='settings-security'] .bs-boot, .bs-root[data-boot-variant='settings-security'])
+  .bs-route-head
+  .bs-line {
+  width: 11rem;
+  height: 14px;
+}
+:is(html[data-boot='settings-security'] .bs-boot, .bs-root[data-boot-variant='settings-security'])
+  .bs-route-row,
 :is(html[data-boot='settings-siri'] .bs-boot, .bs-root[data-boot-variant='settings-siri'])
-  .bs-route-list {
-  display: none;
+  .bs-route-row {
+  box-sizing: border-box;
+  border-radius: var(--radius-lg);
 }
 :is(html[data-boot='settings-siri'] .bs-boot, .bs-root[data-boot-variant='settings-siri'])
   .bs-route-panel {
   display: flex;
+  padding: 0;
+  border: 0;
+  background: none;
 }
 :is(html[data-boot='settings-siri'] .bs-boot, .bs-root[data-boot-variant='settings-siri'])
   .bs-route-panel
@@ -1203,7 +1217,7 @@ html[data-boot='settings-audit'] .bs-settings-data-content .bs-icon,
 }
 html[data-boot='settings-devices'] .bs-settings-data-content .bs-row,
 .bs-root[data-boot-variant='settings-devices'] .bs-settings-data-content .bs-row {
-  min-height: 110px;
+  min-height: 236px;
 }
 html[data-boot='settings-devices'] .bs-settings-data-content .bs-chip,
 .bs-root[data-boot-variant='settings-devices'] .bs-settings-data-content .bs-chip {
@@ -1429,92 +1443,196 @@ html[data-boot='settings-devices'] .bs-settings-data-content .bs-chip,
 }
 
 /* ---- Início ---- */
+/* As medidas são as de home-page.css, home-hero.css, home-deck.css e home-module-bar.css: na troca nada muda de lugar. */
 .bs-page.bs-home {
-  max-width: calc(46rem + 2 * var(--gutter));
+  flex: 1 0 auto;
+  justify-content: center;
+  gap: 0;
+  height: 100%;
+  min-height: calc(31rem + var(--module-top) + var(--gutter) + var(--safe-bottom));
+  max-width: calc(26rem + 2 * var(--gutter));
+  /* A seta de tela larga fica fora da coluna. */
+  overflow: visible;
   padding-top: var(--module-top);
   padding-bottom: calc(var(--gutter) + var(--safe-bottom));
 }
-.bs-home-hero {
-  position: relative;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  align-items: end;
-  gap: var(--space-3);
-  min-height: clamp(136px, 21vw, 172px);
-  padding: clamp(var(--space-5), 3vw, var(--space-6));
-}
-.bs-home-hero-text {
+.bs-home-top {
   display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-}
-/* Uma linha de 44 px como a do cabeçalho de verdade; sem `flex-shrink: 0` o contêiner, cheio, a esmagava a zero. */
-.bs-brand {
-  flex-shrink: 0;
-  align-self: center;
-  width: 4.75rem;
-  height: 17px;
-  margin: 13.5px var(--space-1);
-}
-.bs-hero-actions {
-  position: absolute;
-  top: var(--space-3);
-  left: var(--space-3);
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-}
-.bs-gear {
-  width: 22px;
-  height: 22px;
-  border-radius: var(--radius-pill);
-}
-.bs-dot {
-  width: 16px;
-  height: 16px;
-  border-radius: var(--radius-pill);
-}
-.bs-section-head {
-  display: flex;
+  flex: none;
   align-items: center;
   justify-content: space-between;
-  gap: var(--space-3);
   min-height: var(--tap);
-  margin-top: var(--space-1);
+  padding-inline: 2px;
+}
+.bs-brand {
+  width: 8rem;
+  height: 24px;
+}
+.bs-gear,
+.bs-dot {
+  width: 24px;
+  height: 24px;
+  border-radius: var(--radius-pill);
+}
+/* The size of the real gear; the margin gives back the 7 px it is wider than the dot, so the name stays centred. */
+.bs-gear {
+  width: 31px;
+  height: 31px;
+  margin-inline-end: -7px;
+}
+.bs-home-hero {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  justify-content: center;
+  gap: var(--space-2);
+  min-height: 52px;
+  margin-top: var(--space-2);
   padding-inline: var(--space-1);
 }
-.bs-section-head .bs-big {
-  width: 7rem;
-  height: 22px;
+.bs-home-deck {
+  position: relative;
+  flex: 1 1 0;
+  min-height: 0;
+  max-height: 36rem;
+  margin-top: var(--space-3);
 }
-.bs-section-head .bs-w20 {
-  width: 3.5rem;
-}
-.bs-modules {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--space-3);
-}
-.bs-module {
+/* A janela dos cartões e a seta são as de home-deck.css: o próximo cartão esmaece nos mesmos lugares. */
+.bs-home-window {
+  position: absolute;
+  inset: calc(var(--space-8) * -1) calc(var(--gutter) * -1);
   display: flex;
+  gap: var(--space-3);
+  padding: var(--space-8) var(--gutter);
+  clip-path: inset(0);
+}
+.bs-home-arrow {
+  position: absolute;
+  top: 50%;
+  left: calc(100% + var(--space-4));
+  display: none;
+  box-sizing: border-box;
+  width: var(--tap);
+  height: var(--tap);
+  margin-top: calc(var(--tap) / -2);
+  border: 1px solid var(--a-line);
+  border-radius: 50%;
+  background: var(--a-surface);
+}
+@media (min-width: 600px) and (min-height: 481px), (min-width: 800px) {
+  .bs-home-arrow {
+    display: block;
+  }
+  .bs-home-window {
+    mask-image: linear-gradient(
+      to right,
+      transparent,
+      #000 var(--gutter),
+      #000 calc(100% - var(--space-8)),
+      transparent
+    );
+  }
+}
+.bs-home-card {
+  display: flex;
+  flex: 0 0 calc(100% - 52px);
   flex-direction: column;
   align-items: center;
-  justify-content: center;
-  gap: var(--space-3);
-  min-height: clamp(160px, 42vw, 176px);
-  padding: var(--space-4) var(--space-3);
+  box-sizing: border-box;
+  padding: var(--space-5) var(--space-4) var(--space-4);
+  border: 2px solid transparent;
+  border-radius: 32px;
+  background:
+    var(--a-hero) padding-box,
+    var(--a-rim) border-box;
+}
+.bs-home-card .bs-app {
+  flex: 0 1 138px;
+  min-height: 48px;
+  margin-top: auto;
+  aspect-ratio: 1;
+  border-radius: var(--radius-xl);
+}
+/* A folga de baixo guarda o lugar da linha de estado, que todo cartão tem. */
+.bs-home-card .bs-line {
+  flex: none;
+  width: 40%;
+  margin: var(--space-4) 0 48px;
+}
+.bs-home-open {
+  flex: none;
+  width: 100%;
+  height: var(--key);
+  margin-top: auto;
+  border-radius: 18px;
+}
+.bs-home-hint {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  min-height: var(--tap);
+  margin-top: var(--space-2);
+  padding-inline: var(--space-1);
+}
+/* A última margem guarda o lugar da linha da versão. */
+.bs-home-bar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-evenly;
+  box-sizing: border-box;
+  height: 72px;
+  margin: 2px calc(var(--space-2) * -1) 23px;
   border: 1px solid var(--a-line);
-  border-radius: var(--radius);
+  border-radius: 24px;
   background: var(--a-surface);
-  box-shadow: var(--shadow-1);
 }
-.bs-module .bs-line {
-  width: 60%;
+.bs-home-icon {
+  width: 32px;
+  height: 32px;
+  border-radius: var(--radius-xs);
 }
-.bs-app {
-  width: clamp(72px, 19vw, 80px);
-  height: clamp(72px, 19vw, 80px);
-  border-radius: var(--radius-sm);
+@media (max-height: 480px) and (orientation: landscape) {
+  .bs-page.bs-home {
+    min-height: calc(21rem + var(--module-top) + var(--gutter) + var(--safe-bottom));
+    max-width: calc(40rem + 2 * var(--gutter));
+  }
+  .bs-home-hero {
+    flex-direction: row-reverse;
+    justify-content: flex-end;
+    align-items: center;
+    min-height: 1.5rem;
+    margin-top: 0;
+  }
+  .bs-home-deck {
+    margin-top: var(--space-1);
+  }
+  .bs-home-card {
+    flex-direction: row;
+    gap: var(--space-4);
+    padding: var(--space-3) var(--space-5);
+  }
+  .bs-home-card .bs-app {
+    flex: none;
+    width: clamp(64px, 24vh, 96px);
+    margin-top: 0;
+    border-radius: var(--radius-lg);
+  }
+  .bs-home-card .bs-line {
+    width: 20%;
+    margin-block: 0;
+  }
+  .bs-home-open {
+    width: 10rem;
+    margin: 0 0 0 auto;
+  }
+  .bs-home-hint {
+    margin-top: 0;
+  }
+  .bs-home-bar {
+    margin-bottom: 19px;
+  }
 }
 
 /* ---- Controle da TV ---- */
@@ -2023,6 +2141,42 @@ html[data-pc-switch='off'] .bs-pc-switch {
 }
 
 /* ---- Configurações (lista) e telas de dentro ---- */
+/* Aparência: o nome do tema e o cartão dele, nos lugares da tela (appearance.page.html). */
+.bs-variant .bs-settings-appearance-content {
+  gap: var(--space-2);
+  padding-top: var(--space-1);
+}
+.bs-settings-appearance-content > .bs-line {
+  min-height: 0;
+  height: calc(1.2 * var(--fs-label));
+}
+.bs-settings-appearance-content > .bs-row {
+  margin-top: var(--space-4);
+}
+/* A lista: o tema, a busca e os grupos de toda conta, com as distâncias da tela (settings.page.css). */
+.bs-settings .bs-body {
+  gap: var(--space-6);
+  padding-top: var(--space-4);
+}
+.bs-settings .bs-input {
+  height: 48px;
+}
+.bs-settings .bs-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.bs-settings .bs-section-label {
+  height: calc(1.2 * var(--fs-label));
+  margin: 0 var(--space-1);
+}
+.bs-settings .bs-group {
+  border-radius: var(--radius-lg);
+}
+.bs-settings .bs-setting {
+  gap: var(--space-3);
+  box-sizing: border-box;
+}
 .bs-section-label {
   width: 5rem;
   height: 12px;
@@ -2090,11 +2244,6 @@ html[data-pc-switch='off'] .bs-pc-switch {
   box-sizing: border-box;
 }
 
-@media (min-width: 600px) {
-  .bs-modules {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-}
 @media (min-width: 640px) {
   .bs-grid {
     grid-template-columns: repeat(4, minmax(0, 1fr));

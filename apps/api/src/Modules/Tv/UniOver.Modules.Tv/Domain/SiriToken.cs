@@ -61,6 +61,13 @@ public sealed class SiriToken
         };
 
     public void Revoke(DateTimeOffset now) => RevokedAt ??= now;
+
+    /// <summary>Follows the TV of a record that was joined, with the codes its apps have there.</summary>
+    public void MoveTo(Guid tvId, IEnumerable<string> actions)
+    {
+        TvId = tvId;
+        Actions = [.. actions];
+    }
 }
 
 /// <summary>

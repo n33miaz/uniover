@@ -8,6 +8,7 @@
  */
 export type FailureHelpKind =
   | 'network'
+  | 'server-returning'
   | 'session'
   | 'forbidden'
   | 'pc-off'
@@ -18,6 +19,9 @@ export type FailureHelpKind =
   | 'busy'
   | 'unavailable'
   | 'unknown';
+
+/** What ends a failure by itself: its sheet leaves when that happens (`FailureHelpService.ended`). */
+export type FailureHelpEnd = 'pc-back';
 
 export interface FailureHelp {
   /** Título em Title Case, em uma linha (ver DESIGN.md, seção 2). */
@@ -34,6 +38,11 @@ export const FAILURE_HELP: Readonly<Record<FailureHelpKind, FailureHelp>> = {
     title: $localize`:@@help.network.title:Sem Internet`,
     message: $localize`:@@help.network.message:O celular não está conseguindo falar com o servidor.`,
     fix: $localize`:@@help.network.fix:Confira a internet do celular.`,
+  },
+  'server-returning': {
+    title: $localize`:@@help.timeout.title:Sem Resposta`,
+    message: $localize`:@@tv.reason.app-starting:O UniOver está iniciando. Tente de novo em instantes.`,
+    fix: $localize`:@@help.timeout.fix:Espere alguns segundos.`,
   },
   session: {
     title: $localize`:@@help.session.title:Sessão Expirada`,

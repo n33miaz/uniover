@@ -1,6 +1,7 @@
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
+import { ClimateAvailability } from '../../core/modules/climate-availability';
 import { PcAvailability } from '../../core/modules/pc-availability';
 import { AccountRole, SessionState } from '../../core/session/session-state';
 import { DEFAULT_TOUR_CONFIG, TOUR_CONFIG } from '../../shared/ui/tour/tour-step';
@@ -11,6 +12,7 @@ describe('ToursPage', () => {
   const role = signal<AccountRole | null>('owner');
   const permissions = signal<readonly string[] | null>([]);
   const pc = signal(true);
+  const climate = signal(false);
   const refresh = vi.fn(() => Promise.resolve(true));
   const requestIn = vi.fn();
 
@@ -18,6 +20,7 @@ describe('ToursPage', () => {
     role.set('owner');
     permissions.set([]);
     pc.set(true);
+    climate.set(false);
     refresh.mockClear();
     requestIn.mockClear();
   });
@@ -28,6 +31,7 @@ describe('ToursPage', () => {
         provideRouter([{ path: '**', children: [] }]),
         { provide: SessionState, useValue: { role, knownPermissions: permissions } },
         { provide: PcAvailability, useValue: { available: pc, refresh } },
+        { provide: ClimateAvailability, useValue: { available: climate } },
         { provide: TourService, useValue: { requestIn } },
         { provide: TOUR_CONFIG, useValue: { ...DEFAULT_TOUR_CONFIG, enabled } },
       ],
@@ -63,6 +67,14 @@ describe('ToursPage', () => {
       .find((a) => a.textContent?.trim() === title)!
       .click();
     expect(requestIn.mock.calls).toEqual([[area]]);
+  });
+
+  it('asks for the tour of the air, once the account has it', async () => {
+    climate.set(true);
+    const { el } = await render();
+    expect(rows(el).at(-1)).toEqual(['Controle do Ar', '/ar']);
+    Array.from(el.querySelectorAll('a')).at(-1)!.click();
+    expect(requestIn.mock.calls).toEqual([['ar']]);
   });
 
   it('shows a guest only the areas they may open, and does not ask about the PC of the others', async () => {

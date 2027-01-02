@@ -40,6 +40,11 @@ export function appOnlyText(): string {
   return $localize`:@@tv.reason.app-only:Esta TV funciona só pelo app Android, num celular na mesma rede que ela.`;
 }
 
+/** The TV has a PC, which is on another TV now. */
+export function awayText(): string {
+  return $localize`:@@tv.reason.away:O PC desta TV está em outra TV agora.`;
+}
+
 /** What a TV that is off means, for the panel of the status, the help sheet and a screen reader. */
 export function tvOffText(): string {
   return $localize`:@@tv.reason.tv-off:A TV está desligada ou fora da rede.`;
@@ -248,7 +253,9 @@ export class TvStoreStatus {
         ? $localize`:@@tv.reason.offline-seen:Sem rede: o controle precisa de internet. Estado visto às ${seen}:time:.`
         : $localize`:@@tv.reason.offline:Sem rede: o controle precisa de internet.`;
     }
-    if (status === 'app-only') return appOnlyText();
+    if (status === 'app-only') {
+      return this.selection.selected()?.away ? awayText() : appOnlyText();
+    }
     if (status === 'app-unpaired') {
       return $localize`:@@tv.reason.app-unpaired:Este celular ainda não foi pareado com esta TV.`;
     }

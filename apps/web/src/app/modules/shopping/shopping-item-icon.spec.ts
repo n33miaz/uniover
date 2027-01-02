@@ -73,6 +73,22 @@ describe('ShoppingItemIcon', () => {
     expect(icon.category()).toBe('outros');
   });
 
+  it('follows a change of section while the name stays the same', () => {
+    const icon = render('Desengordurante');
+    const choose = (section: string) => {
+      icon.fixture.componentRef.setInput('product', { name: 'Desengordurante', section });
+      icon.fixture.detectChanges();
+    };
+
+    choose('bebidas');
+    expect(icon.drawing()).toBe(categoryDrawing('bebidas'));
+    expect(icon.category()).toBe('bebidas');
+
+    choose('');
+    expect(icon.drawing()).toBe(categoryDrawing('limpeza'));
+    expect(icon.category()).toBe('limpeza');
+  });
+
   it('is hidden from assistive technology', () => {
     expect(render('Leite').host.getAttribute('aria-hidden')).toBe('true');
   });

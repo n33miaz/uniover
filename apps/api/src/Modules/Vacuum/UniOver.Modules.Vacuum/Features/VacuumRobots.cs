@@ -1,5 +1,4 @@
 using Microsoft.EntityFrameworkCore;
-using Npgsql;
 using UniOver.Modules.Identity.Contracts;
 using UniOver.Modules.Vacuum.Audit;
 using UniOver.Modules.Vacuum.Domain;
@@ -15,27 +14,30 @@ internal sealed class VacuumRobots(VacuumDbContext db, TimeProvider time)
         db.Robots.AsNoTracking().Where(r => r.OwnerId == ownerId).OrderBy(r => r.CreatedAt).ThenBy(r => r.Id).ToListAsync(cancellationToken);
 
     /// <summary>The robot with this hash: the one the account already has, as it is, or a new one.</summary>
-    public async Task<VacuumRobot> AddAsync(Guid ownerId, string name, string hash, CancellationToken cancellationToken)
+    /// <returns>Null when the robot is new and the account has <see cref="VacuumRobot.MaxPerAccount"/> already.</returns>
+    public async Task<VacuumRobot?> AddAsync(Guid ownerId, string name, string hash, CancellationToken cancellationToken)
     {
-        var known = db.Robots.AsNoTracking().Where(r => r.OwnerId == ownerId && r.Hash == hash);
-        if (await known.SingleOrDefaultAsync(cancellationToken) is { } robot)
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        // One add of the account at a time: requests that arrive together cannot pass the limit.
+        var key = $"vacuum.robots:{ownerId}";
+        await db.Database.ExecuteSqlInterpolatedAsync($"select pg_advisory_xact_lock(hashtextextended({key}, 0))", cancellationToken);
+        var own = db.Robots.AsNoTracking().Where(r => r.OwnerId == ownerId);
+        if (await own.SingleOrDefaultAsync(r => r.Hash == hash, cancellationToken) is { } known)
         {
-            return robot;
+            return known;
         }
 
-        robot = new VacuumRobot { Id = IdGenerator.NewId(), OwnerId = ownerId, Name = name, Hash = hash, CreatedAt = time.GetUtcNow() };
+        if (await own.CountAsync(cancellationToken) >= VacuumRobot.MaxPerAccount)
+        {
+            return null;
+        }
+
+        var robot = new VacuumRobot { Id = IdGenerator.NewId(), OwnerId = ownerId, Name = name, Hash = hash, CreatedAt = time.GetUtcNow() };
         db.Robots.Add(robot);
         Record(VacuumAuditActions.RobotAdd, robot);
-        try
-        {
-            await db.SaveChangesAsync(cancellationToken);
-            return robot;
-        }
-        catch (DbUpdateException ex) when (ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation })
-        {
-            // Another request of the account added it between the read and the write.
-            return await known.SingleAsync(cancellationToken);
-        }
+        await db.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        return robot;
     }
 
     /// <returns>False when the account has no such robot.</returns>

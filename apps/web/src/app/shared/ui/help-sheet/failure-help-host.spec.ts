@@ -108,6 +108,81 @@ describe('FailureHelpHost', () => {
     expect(el.querySelector('dialog')).toBeNull();
   });
 
+  describe('a sheet whose cause ends', () => {
+    const waiting = { kind: 'timeout', until: 'pc-back' } as const;
+
+    it('leaves by itself, repeats nothing and returns the focus', async () => {
+      const trigger = document.createElement('button');
+      document.body.appendChild(trigger);
+      trigger.focus();
+      const { el, settle, help } = await render();
+      const retry = vi.fn();
+      help.open({ ...waiting, retry });
+      await settle();
+      expect(document.activeElement).not.toBe(trigger);
+      help.ended('pc-back');
+      await settle();
+      await settle();
+      expect(el.querySelector('dialog')).toBeNull();
+      expect(help.view()).toBeNull();
+      expect(retry).not.toHaveBeenCalled();
+      expect(document.activeElement).toBe(trigger);
+      trigger.remove();
+    });
+
+    it('goes down with the movement of "Fechar"', async () => {
+      let finish!: () => void;
+      const finished = new Promise<void>((resolve) => (finish = resolve));
+      const original = HTMLDialogElement.prototype.getAnimations;
+      HTMLDialogElement.prototype.getAnimations = () =>
+        [{ finished, effect: { getComputedTiming: () => ({ iterations: 1 }) } }] as never;
+      try {
+        const { el, settle, help } = await render();
+        help.open(waiting);
+        await settle();
+        help.ended('pc-back');
+        await settle();
+        expect(el.querySelector('dialog')?.classList.contains('closing')).toBe(true);
+        finish();
+        await finished;
+        await settle();
+        await settle();
+        expect(el.querySelector('dialog')).toBeNull();
+      } finally {
+        HTMLDialogElement.prototype.getAnimations = original;
+      }
+    });
+
+    it('leaves even when the cause ends before it is drawn', async () => {
+      const { el, settle, help } = await render();
+      help.open(waiting);
+      help.ended('pc-back');
+      await settle();
+      await settle();
+      expect(el.querySelector('dialog')).toBeNull();
+      expect(help.view()).toBeNull();
+    });
+
+    it('a sheet of another cause stays', async () => {
+      const { el, settle, help } = await render();
+      help.open({ kind: 'timeout' });
+      help.ended('pc-back');
+      await settle();
+      expect(el.querySelector('dialog')?.hasAttribute('open')).toBe(true);
+    });
+
+    it('a failure opened after the end is not closed by it', async () => {
+      const { el, settle, help } = await render();
+      help.open(waiting);
+      await settle();
+      help.ended('pc-back');
+      help.open(waiting);
+      await settle();
+      await settle();
+      expect(el.querySelector('dialog')?.hasAttribute('open')).toBe(true);
+    });
+  });
+
   describe('a new failure while the sheet is still going down', () => {
     let finish!: () => void;
     let finished!: Promise<void>;

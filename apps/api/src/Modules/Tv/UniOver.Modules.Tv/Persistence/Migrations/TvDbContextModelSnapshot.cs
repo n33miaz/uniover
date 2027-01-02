@@ -385,6 +385,11 @@ namespace UniOver.Modules.Tv.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("owner_id");
 
+                    b.Property<string>("ParkedOn")
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("parked_on");
+
                     b.Property<DateTimeOffset?>("PermissionChangedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("permission_changed_at");
@@ -557,6 +562,10 @@ namespace UniOver.Modules.Tv.Persistence.Migrations
                         .HasColumnType("boolean")
                         .HasColumnName("installed");
 
+                    b.PrimitiveCollection<DateTimeOffset[]>("MissedAt")
+                        .HasColumnType("timestamp with time zone[]")
+                        .HasColumnName("missed_at");
+
                     b.Property<string>("Package")
                         .IsRequired()
                         .HasMaxLength(255)
@@ -698,6 +707,112 @@ namespace UniOver.Modules.Tv.Persistence.Migrations
                         .HasDatabaseName("ix_tv_joins_into_id");
 
                     b.ToTable("tv_joins", "tv");
+                });
+
+            modelBuilder.Entity("UniOver.Modules.Tv.Domain.TvPhoneAccess", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("AgentSlug")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("agent_slug");
+
+                    b.Property<DateTimeOffset>("BegunAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("begun_at");
+
+                    b.Property<Guid>("DeliveryId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("delivery_id")
+                        .HasDefaultValueSql("gen_random_uuid()");
+
+                    b.Property<DateTimeOffset?>("DropAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("drop_at");
+
+                    b.Property<bool>("MayHold")
+                        .HasColumnType("boolean")
+                        .HasColumnName("may_hold");
+
+                    b.Property<string>("NearbyId")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("nearby_id");
+
+                    b.Property<Guid>("OwnerId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("owner_id");
+
+                    b.Property<DateTimeOffset?>("ProvenAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("proven_at");
+
+                    b.Property<Guid>("SessionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("session_id");
+
+                    b.Property<Guid?>("TransferId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("transfer_id");
+
+                    b.Property<Guid>("TvId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tv_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_tv_phone_access");
+
+                    b.HasIndex("AgentSlug")
+                        .HasDatabaseName("ix_tv_phone_access_agent_slug");
+
+                    b.HasIndex("TransferId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_tv_phone_access_transfer_id");
+
+                    b.ToTable("tv_phone_access", "tv");
+                });
+
+            modelBuilder.Entity("UniOver.Modules.Tv.Domain.TvAppIcon", b =>
+                {
+                    b.Property<Guid>("OwnerId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("owner_id");
+
+                    b.Property<string>("Package")
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)")
+                        .HasColumnName("package");
+
+                    b.Property<byte[]>("IconData")
+                        .IsRequired()
+                        .HasColumnType("bytea")
+                        .HasColumnName("icon_data");
+
+                    b.Property<string>("IconMime")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("icon_mime");
+
+                    b.Property<string>("IconSha256")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("icon_sha256");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("OwnerId", "Package")
+                        .HasName("pk_app_icons");
+
+                    b.ToTable("app_icons", "tv");
                 });
 
             modelBuilder.Entity("UniOver.Modules.Tv.Domain.TvImplicitAccessEnd", b =>

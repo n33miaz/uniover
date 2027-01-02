@@ -18,7 +18,11 @@
         <ng-content />
         <ul class="list ui-plain ui-stagger">
           @for (pc of list; track pc.id) {
-            <li class="item ui-card ui-rise">
+            <li
+              class="item ui-card"
+              [animate.enter]="settled() ? 'row-entering' : 'ui-rise'"
+              [animate.leave]="'row-leaving'"
+            >
               <div class="info">
                 <strong class="name">{{ pc.name }}</strong>
                 <div class="chips">

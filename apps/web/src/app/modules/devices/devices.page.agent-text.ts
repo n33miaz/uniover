@@ -88,6 +88,43 @@ export function version(agent: DeviceAgent): string | null {
   return $localize`:@@devices.version:Versão ${version}:version:`;
 }
 
+/** O que a atualização do programa pede que se veja com a dobra fechada; o motivo e as datas ficam nos detalhes. */
+export interface UpdateWarning {
+  readonly text: string;
+  readonly tone: 'bad' | 'warn';
+}
+
+export function updateWarning(agent: DeviceAgent): UpdateWarning | null {
+  if (agent.revoked) return null;
+  if (!agent.update) {
+    // Quem nunca falou não tem versão a cobrar; quem falou e não conta a atualização é de uma versão antiga.
+    return agent.agentVersion
+      ? {
+          text: $localize`:@@devices.update.unknown:Versão desconhecida: atualize o programa`,
+          tone: 'warn',
+        }
+      : null;
+  }
+  switch (agent.update.state) {
+    case 'failed':
+      return { text: $localize`:@@devices.alert.update-failed:Falha de Atualização`, tone: 'bad' };
+    case 'blocked':
+      return {
+        text: $localize`:@@devices.update.blocked:Versão nova bloqueada: ela caiu repetidamente`,
+        tone: 'bad',
+      };
+    case 'pending':
+      return { text: $localize`:@@devices.update.pending:Atualização pendente`, tone: 'warn' };
+    case 'rolled_back':
+      return {
+        text: $localize`:@@devices.update.rolled-back:Voltou para a versão anterior`,
+        tone: 'warn',
+      };
+    default:
+      return null;
+  }
+}
+
 export function tv(agent: DeviceAgent): string | null {
   if (!agent.tvKind && !agent.tvHost) return null;
   const kind =

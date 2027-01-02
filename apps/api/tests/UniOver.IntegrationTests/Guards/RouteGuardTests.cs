@@ -28,6 +28,7 @@ public sealed class RouteGuardTests(PostgresFixture postgres)
     [
         ("POST", "/api/v1/identity/auth/login", RateLimitPolicies.Login),
         ("POST", "/api/v1/identity/auth/password/recovery", RateLimitPolicies.Login),
+        ("POST", "/api/v1/identity/auth/password/recovery/availability", RateLimitPolicies.Login),
         ("POST", "/api/v1/identity/auth/password/reset", RateLimitPolicies.Login),
         ("POST", "/api/v1/identity/me/password/recover-with-code", RateLimitPolicies.Login),
         ("POST", "/api/v1/identity/auth/refresh", RateLimitPolicies.Refresh),
@@ -38,6 +39,7 @@ public sealed class RouteGuardTests(PostgresFixture postgres)
         ("POST", "/api/v1/identity/step-up/complete", RateLimitPolicies.Login),
         ("POST", "/api/v1/identity/step-up/password", RateLimitPolicies.Login),
         ("POST", "/api/v1/identity/guest-invites", RateLimitPolicies.Login),
+        ("POST", "/api/v1/identity/guest-invites/preview", RateLimitPolicies.GuestInvite),
         ("POST", "/api/v1/identity/guest-invites/accept", RateLimitPolicies.GuestInvite),
         ("POST", "/api/v1/identity/household/invites/preview", RateLimitPolicies.HouseholdInvite),
         ("POST", "/api/v1/identity/household/invites/accept", RateLimitPolicies.HouseholdInvite),
@@ -49,6 +51,8 @@ public sealed class RouteGuardTests(PostgresFixture postgres)
         ("POST", "/api/v1/identity/household/invites", RateLimitPolicies.Commands),
         ("POST", "/api/v1/identity/household/invites/{id:guid}/revoke", RateLimitPolicies.Commands),
         ("POST", "/api/v1/identity/household/members/{userId:guid}/remove", RateLimitPolicies.Commands),
+        ("GET", "/api/v1/identity/household/members/{userId:guid}/usage", RateLimitPolicies.Commands),
+        ("GET", "/api/v1/identity/household/members/{userId:guid}/activity", RateLimitPolicies.Commands),
         ("POST", "/api/v1/identity/household/leave", RateLimitPolicies.Commands),
         ("POST", "/api/v1/identity/household/owner", RateLimitPolicies.Commands),
         ("PUT", "/api/v1/identity/guests/{id:guid}/permissions", RateLimitPolicies.Login),
@@ -180,6 +184,10 @@ public sealed class RouteGuardTests(PostgresFixture postgres)
         ("PATCH", "/api/v1/tv/tvs/{id:guid}", RateLimitPolicies.Commands),
         ("DELETE", "/api/v1/tv/tvs/{id:guid}", RateLimitPolicies.Commands),
         ("PUT", "/api/v1/tv/tvs/{id:guid}/default", RateLimitPolicies.Commands),
+        ("POST", "/api/v1/tv/tvs/{id:guid}/open", RateLimitPolicies.Commands),
+        ("POST", "/api/v1/tv/tvs/{id:guid}/phone-access", RateLimitPolicies.Commands),
+        ("POST", "/api/v1/tv/tvs/{id:guid}/phone-access/put", RateLimitPolicies.Commands),
+        ("DELETE", "/api/v1/tv/tvs/{id:guid}/phone-access/{agentSlug}", RateLimitPolicies.Commands),
         ("PUT", "/api/v1/tv/tvs/{id:guid}/members", RateLimitPolicies.Commands),
 
         // Trocar o computador que controla a TV: ação rara de administrador, com o mesmo limite baixo das outras que pedem passkey.

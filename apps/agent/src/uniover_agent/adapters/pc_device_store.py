@@ -3,15 +3,19 @@
 import json
 import logging
 import math
+import time
 from pathlib import Path
 from typing import Final
 
 from uniover_agent.adapters.current_pointer import replace_text
-from uniover_agent.ports.pc_devices import DeviceRecord
+from uniover_agent.ports.pc_devices import ORIGIN_ASKED, ORIGIN_GRANT, DeviceRecord
 
 _log = logging.getLogger(__name__)
 
 VERSION: Final = 1
+_STATES: Final = frozenset({"approved", "denied", "retired"})
+# An antivirus may hold the file for an instant: a short wait before calling it unreadable.
+_READ_DELAYS: Final = (0.02, 0.05, 0.1)
 
 
 def _as_time(value: object) -> float | None:
@@ -31,6 +35,7 @@ class JsonDeviceStore:
     def __init__(self, path: Path) -> None:
         self._path = path
         self._seen = self._read_seen()
+        self._intact = True
 
     def _read_seen(self) -> bool:
         try:
@@ -51,27 +56,46 @@ class JsonDeviceStore:
         self._write(self.load(), seen=True)
         self._seen = True
 
+    def intact(self) -> bool:
+        return self._intact
+
+    def _read(self) -> str:
+        for delay in _READ_DELAYS:
+            try:
+                return self._path.read_text(encoding="utf-8")
+            except PermissionError:
+                time.sleep(delay)
+        return self._path.read_text(encoding="utf-8")
+
     def load(self) -> dict[str, DeviceRecord]:
+        self._intact = True
         try:
-            data = json.loads(self._path.read_text(encoding="utf-8"))
+            data = json.loads(self._read())
         except FileNotFoundError:
             return {}
         except OSError, ValueError, RecursionError:
             _log.warning("arquivo dos aparelhos aprovados ilegível; recomeçando sem ele")
+            self._intact = False
             return {}
         devices = data.get("devices") if isinstance(data, dict) else None
         records: dict[str, DeviceRecord] = {}
+        # A decision that cannot be read may have been a refusal.
+        self._intact = isinstance(devices, dict)
         for key, item in devices.items() if isinstance(devices, dict) else ():
             if (
                 isinstance(key, str)
                 and isinstance(item, dict)
-                and item.get("state") in {"approved", "denied"}
+                and item.get("state") in _STATES
                 and isinstance(item.get("name"), str)
                 and (at := _as_time(item.get("at"))) is not None
                 # Uma recusa com instante infinito nunca venceria.
-                and (item["state"] == "approved" or math.isfinite(at))
+                and (item["state"] != "denied" or math.isfinite(at))
             ):
-                records[key] = DeviceRecord(item["state"], item["name"], at)
+                # Only what says so came from the grant: a record of an earlier agent was asked.
+                origin = ORIGIN_GRANT if item.get("origin") == ORIGIN_GRANT else ORIGIN_ASKED
+                records[key] = DeviceRecord(item["state"], item["name"], at, origin)
+            else:
+                self._intact = False
         return records
 
     def save(self, records: dict[str, DeviceRecord]) -> None:
@@ -82,7 +106,9 @@ class JsonDeviceStore:
             "version": VERSION,
             "apiSeen": self._seen if seen is None else seen,
             "devices": {
-                key: {"state": r.state, "name": r.name, "at": r.at} for key, r in records.items()
+                key: {"state": r.state, "name": r.name, "at": r.at}
+                | ({} if r.origin == ORIGIN_ASKED else {"origin": r.origin})
+                for key, r in records.items()
             },
         }
         replace_text(self._path, json.dumps(body, ensure_ascii=False, indent=1))

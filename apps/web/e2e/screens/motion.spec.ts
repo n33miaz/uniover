@@ -87,7 +87,7 @@ test.describe('troca de tela', () => {
     await expect(page.locator('app-home-page h1')).toContainText(OWNER.displayName.split(' ')[0]);
     await expect(page.locator('article.card')).toHaveCount(11);
     await settle(page);
-    await page.getByRole('button', { name: 'Editar' }).click();
+    await page.getByRole('button', { name: 'Ordenar' }).click();
     await expect(page.getByRole('dialog', { name: 'Personalizar' })).toBeVisible();
   });
 
@@ -126,7 +126,7 @@ test.describe('troca de tela', () => {
 test.describe('folhas e avisos', () => {
   test('a folha sobe ao abrir e desce antes de sair do DOM', async ({ page }) => {
     await openHome(page);
-    await page.getByRole('button', { name: 'Editar' }).click();
+    await page.getByRole('button', { name: 'Ordenar' }).click();
     const sheet = page.getByRole('dialog', { name: 'Personalizar' });
     await expect(sheet).toBeVisible();
     // Entrada: a folha parte de um estado transparente e deslocado e vai ao estado final por transição.
@@ -189,7 +189,7 @@ test.describe('movimento reduzido', () => {
     // Espera de dados (esqueleto que pulsa) some quando eles chegam: espera por isso, em vez de medir no primeiro quadro.
     await expect.poll(() => longAnimations(page)).toEqual([]);
 
-    await page.getByRole('button', { name: 'Editar' }).click();
+    await page.getByRole('button', { name: 'Ordenar' }).click();
     const sheet = page.getByRole('dialog', { name: 'Personalizar' });
     await expect(sheet).toBeVisible();
     await expect.poll(() => longAnimations(page)).toEqual([]);

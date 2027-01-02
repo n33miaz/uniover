@@ -47,6 +47,7 @@ import { DirectPointerStream } from './direct-pointer';
 import { DirectScreenSign } from './direct-screen-sign';
 import { DirectSignaling, PC_RTC_FACTORY, gatherDirectIce } from './direct-signaling';
 import { DirectUsage } from './direct-usage';
+import { PcArrival } from './pc-arrival';
 import { PcChoice } from './pc-choice';
 import { PcReturn } from './pc-return';
 
@@ -108,6 +109,7 @@ const DROP_REASONS: ReadonlySet<string> = new Set(['closed', 'stalled', 'failed'
  *
  * - **Quando tenta:** com a tela do PC aberta e visível, o PC conectado e declarando `pc.rtc.v1`, e o navegador tendo
  *   WebRTC. Falhou, tenta de novo com recuo (5, 15, 60 s). Escondeu a página, fecha depois de uma folga curta ({@link DirectPageWatch}).
+ *   While it waits, the return of the PC ({@link PcArrival}) brings the next try forward, once for each return.
  * - **Quando usa:** só com o canal aberto E nenhum pedido da nuvem ainda em voo (ver {@link trackCloud}): o que já saiu
  *   pela nuvem termina antes de o seguinte sair pelo canal, então nada passa na frente de nada na troca. Na volta (o
  *   canal caiu) a nuvem assume na hora; o que estava no canal sem resposta fica como resultado incerto, nunca reenviado.
@@ -128,6 +130,7 @@ export class DirectChannel {
   private readonly choice = inject(PcChoice);
   private readonly signaling = inject(DirectSignaling);
   private readonly comeback = inject(PcReturn);
+  private readonly arrival = inject(PcArrival);
   private readonly factory = inject(PC_RTC_FACTORY);
   private readonly iceServers = inject(PC_DIRECT_ICE_SERVERS);
   private readonly usage = inject(DirectUsage);
@@ -173,6 +176,10 @@ export class DirectChannel {
   /** The last offer got no answer from the server: the first state read after it opens the channel without the wait. */
   private serverAway = false;
   private lastRead = 0;
+  /** Stops hearing about the return of the PC; `null` while there is no wait to cut short. */
+  private unhearArrival: (() => void) | null = null;
+  /** The PC came back with a try on its way, which may have left too early: if it fails, the next one does not wait. */
+  private arrivedMeanwhile = false;
   private readonly backoff = new DirectBackoff(() => this.evaluate());
   private readonly clock = new DirectClock();
   /** The end of the channel in use while its replacement opened, in case the replacement does not come. */
@@ -193,7 +200,10 @@ export class DirectChannel {
     graceMs: () => (this.owners.has('pc') ? DIRECT_HIDDEN_GRACE_MS : DIRECT_TV_HIDDEN_GRACE_MS),
     // The agent may have ended a TV channel past its time while the page was frozen: another one opens on return.
     frozenLimitMs: () => (this.owners.has('pc') ? null : DIRECT_TV_HIDDEN_GRACE_MS),
-    left: () => this.teardown('hidden', { keepalive: true }),
+    left: () => {
+      this.stopHearing();
+      this.teardown('hidden', { keepalive: true });
+    },
     returned: (withinGrace) => {
       if (withinGrace && !this.owners.has('pc')) this.checkReturn();
       // A pessoa voltou: tenta já, sem esperar o recuo de uma tentativa de antes de esconder.
@@ -221,6 +231,11 @@ export class DirectChannel {
   private readonly swapping = signal(false);
   /** The channel is being replaced by its renewal: the session id is about to change, and nothing dropped. */
   readonly renewing = this.swapping.asReadonly();
+  /** The channels whose PC said (`wait`) that it waits for its owner. */
+  private readonly asking = new WeakSet<Link>();
+  private readonly waiting = signal(false);
+  /** The PC has a permission prompt open and refuses the remote input until its owner answers there. */
+  readonly waitsForAccept = this.waiting.asReadonly();
   /** O último tempo de ida e volta medido no canal (ms), ou `null`. */
   readonly rtt = signal<number | null>(null);
   /** Sessão de entrada autenticada que pode acompanhar a medição. */
@@ -284,6 +299,7 @@ export class DirectChannel {
 
   /** The channel and everything learned from its failures belong to the previous account or PC. */
   private startOver(reason: 'account' | 'rescope'): void {
+    this.stopHearing();
     this.suspended = false;
     this.revoked = false;
     this.takePendingRetry(this.account, this.link);
@@ -432,6 +448,7 @@ export class DirectChannel {
   stop(owner: DirectOwner = 'pc'): void {
     this.owners.delete(owner);
     if (!this.owners.has('pc')) {
+      this.stopHearing();
       this.takePendingRetry(this.account, this.link);
       this.refused = false;
       this.offerRefusal.set(null);
@@ -444,6 +461,7 @@ export class DirectChannel {
 
   /** Ninguém mais quer o canal: solta os ouvintes da página e o recuo, e fecha o que estiver aberto. */
   private release(): void {
+    this.stopHearing();
     this.page.stop();
     this.backoff.clear();
     this.backoff.restart();
@@ -619,6 +637,7 @@ export class DirectChannel {
     renewal = false,
   ): Promise<void> {
     this.connecting = true;
+    this.arrivedMeanwhile = false;
     const account = this.account;
     let link: Link | null = null;
     const mine = () => link !== null && (this.link === link || this.standby === link);
@@ -753,6 +772,7 @@ export class DirectChannel {
       // o `finally` reavalia na hora só o escopo que ainda resta.
       if (barred) {
         this.refused = true;
+        this.stopHearing();
       } else if (!pcForbidden) {
         this.scheduleRetry();
       }
@@ -813,6 +833,7 @@ export class DirectChannel {
     this.standby = null;
     this.endRenewal();
     this.link = next;
+    this.syncWaiting();
     this.backoff.restart();
     this.stopServing();
     if (old === null) return;
@@ -871,6 +892,7 @@ export class DirectChannel {
     // O recuo NÃO volta ao início só porque o canal abriu (dois aparelhos se trocando abriam e perdiam o canal em laço): ele
     // recomeça quando um canal dura `STABLE_MS` (ver `teardown`).
     this.openedAt = Date.now();
+    this.stopHearing();
     this.adopted = false;
     this.renewPending = false;
     this.pointer.reset();
@@ -914,7 +936,16 @@ export class DirectChannel {
       else this.onBye(reason);
     } else if (message?.['k'] === 'ack' && typeof message['i'] === 'string') {
       this.acks.answer(message['i'], message);
+    } else if (message?.['k'] === 'wait' && typeof message['on'] === 'boolean') {
+      if (message['on']) this.asking.add(link);
+      else this.asking.delete(link);
+      this.syncWaiting();
     }
+  }
+
+  /** Only the channel in use counts: one that closed, or was replaced, no longer says anything about the PC. */
+  private syncWaiting(): void {
+    this.waiting.set(this.link !== null && this.asking.has(this.link));
   }
 
   /**
@@ -927,6 +958,7 @@ export class DirectChannel {
     if (reason === 'replaced') {
       // Taken while the TV page was hidden: coming back to it is the person asking for the channel again.
       this.suspended = !this.page.awayForAMoment || this.owners.has('pc');
+      if (this.suspended) this.stopHearing();
       this.teardown(reason, { unexpected: true, peer: true });
     } else if (reason === 'revoked') {
       this.markRevoked();
@@ -1031,6 +1063,7 @@ export class DirectChannel {
     const link = this.link;
     if (link === null) return;
     this.link = null;
+    this.syncWaiting();
     link.drop();
     const wasOpen = this.open();
     const dropping = options.unexpected === true && wasOpen;
@@ -1133,6 +1166,7 @@ export class DirectChannel {
   }
 
   private markRevoked(): void {
+    this.stopHearing();
     this.takePendingRetry(this.account, this.link);
     // The access is gone: the state the pages show does not wait for this PC.
     this.comeback.giveUp();
@@ -1143,5 +1177,34 @@ export class DirectChannel {
   private scheduleRetry(reason?: string, imageStays = false): void {
     if (!this.wanted || this.suspended || this.revoked) return;
     this.backoff.schedule(reason, imageStays);
+    if (this.owners.has('pc')) this.hearArrival();
+    if (this.arrivedMeanwhile) this.backoff.hurry();
+    this.arrivedMeanwhile = false;
+  }
+
+  // ---- the PC comes back -----------------------------------------------------------------------
+
+  /** From the first wait until the channel opens, the live connection tells when the PC is back. */
+  private hearArrival(): void {
+    this.unhearArrival ??= this.arrival.watch(
+      () => this.choice.id() ?? this.availability.status()?.agentId ?? null,
+      () => this.onArrival(),
+    );
+  }
+
+  private stopHearing(): void {
+    this.unhearArrival?.();
+    this.unhearArrival = null;
+    this.arrivedMeanwhile = false;
+  }
+
+  private onArrival(): void {
+    if (this.connecting) {
+      this.arrivedMeanwhile = true;
+      return;
+    }
+    // Away for long, the state says that the PC is off: the read that says otherwise opens the channel.
+    if (!this.desiredScopes().has('pc')) void this.availability.refresh();
+    this.backoff.hurry();
   }
 }

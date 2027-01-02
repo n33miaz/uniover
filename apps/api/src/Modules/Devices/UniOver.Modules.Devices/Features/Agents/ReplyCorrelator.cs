@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Runtime.CompilerServices;
 using Microsoft.Extensions.Options;
 using UniOver.Modules.Devices.Contracts.Agents;
 
@@ -67,6 +68,12 @@ internal interface IReplyCorrelator
     /// foi enviado depois por outra sessão do mesmo agente não conta. Devolve se esvaziou.
     /// </summary>
     Task<bool> WaitForRepliesOnAsync(string agentId, object session, TimeSpan timeout, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// The <paramref name="session"/> is about to close: from here on <see cref="IPendingReply.TryBeginSend"/> refuses it. A command that
+    /// was marked before is seen by <see cref="WaitForRepliesOnAsync"/>, so none is sent between the last reply and the close.
+    /// </summary>
+    void StopSending(object session);
 }
 
 internal sealed class ReplyCorrelator(TimeProvider? time = null, IOptions<DevicesTransportOptions>? options = null) : IReplyCorrelator
@@ -76,6 +83,9 @@ internal sealed class ReplyCorrelator(TimeProvider? time = null, IOptions<Device
     private readonly TimeProvider _time = time ?? TimeProvider.System;
     private readonly TimeSpan _hold = options?.Value.ReplyHold ?? TimeSpan.Zero;
     private readonly ConcurrentDictionary<Guid, Pending> _pending = new();
+
+    // Weak: a link that left by handover is not kept in memory for the life of the server.
+    private readonly ConditionalWeakTable<object, object> _closing = [];
     private readonly object _gate = new();
     private readonly Dictionary<string, ITimer> _holds = new(StringComparer.Ordinal);
 
@@ -176,6 +186,8 @@ internal sealed class ReplyCorrelator(TimeProvider? time = null, IOptions<Device
             cancellationToken);
     }
 
+    public void StopSending(object session) => _closing.TryAdd(session, _gate);
+
     private async Task<bool> WaitUntilAsync(Func<bool> done, TimeSpan timeout, CancellationToken cancellationToken)
     {
         var deadline = _time.GetUtcNow() + timeout;
@@ -247,7 +259,8 @@ internal sealed class ReplyCorrelator(TimeProvider? time = null, IOptions<Device
         {
             lock (_gate)
             {
-                if (_failed || Completion.Task.IsCompleted)
+                // Checked under the same lock that IsAwaitingOn takes: either the close sees this command, or the command sees the close.
+                if (_failed || Completion.Task.IsCompleted || owner._closing.TryGetValue(session, out _))
                 {
                     return false;
                 }

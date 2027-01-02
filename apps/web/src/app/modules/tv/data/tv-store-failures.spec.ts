@@ -139,10 +139,31 @@ describe('TvStoreFailures', () => {
       expect(retry).toHaveBeenCalledTimes(1);
     });
 
-    it.each([400, 401, 403, 404, 409, 429, 503])('offers no retry for status %i', (status) => {
+    it.each([400, 401, 403, 404, 409, 429])('offers no retry for status %i', (status) => {
       failures.fail(failed(status), 0, undefined, vi.fn());
 
       expect(request().retry).toBeUndefined();
+    });
+
+    it('offers no retry for a PC that is off', () => {
+      failures.fail(failed(503, { type: 'problems/agent-offline' }), 0, undefined, vi.fn());
+
+      expect(request().retry).toBeUndefined();
+    });
+
+    it('a server that is coming back is not the internet of the phone, and nothing is sent again', () => {
+      const retry = vi.fn();
+      failures.fail(
+        new HttpErrorResponse({ status: 502, error: '<html></html>' }),
+        0,
+        'cleanup',
+        retry,
+      );
+
+      expect(request().kind).toBe('server-returning');
+      expect(retry).not.toHaveBeenCalled();
+      request().retry!();
+      expect(retry).toHaveBeenCalledTimes(1);
     });
 
     it('offers no retry when nothing can be sent', () => {

@@ -83,7 +83,7 @@ const THINGS = [
 ];
 
 describe('the links of today, in the page of the family', () => {
-  const api = { refresh: vi.fn(), me: vi.fn(), acceptInvite: vi.fn() };
+  const api = { refresh: vi.fn(), me: vi.fn(), acceptInvite: vi.fn(), previewInvite: vi.fn() };
   let harness: RouterTestingHarness;
   let requests: HttpRequest<unknown>[];
   let answer: unknown;
@@ -122,6 +122,7 @@ describe('the links of today, in the page of the family', () => {
     api.refresh.mockResolvedValue(TOKENS);
     api.me.mockResolvedValue(account());
     api.acceptInvite.mockResolvedValue(TOKENS);
+    api.previewInvite.mockResolvedValue({ expiresAt: '2030-01-01T00:00:00Z' });
     TestBed.configureTestingModule({ providers: providers() });
   });
   afterEach(() => {

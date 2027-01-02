@@ -18,6 +18,8 @@ public sealed class TvDbContext(DbContextOptions<TvDbContext> options) : ModuleD
 
     public DbSet<Shortcut> Shortcuts => Set<Shortcut>();
 
+    public DbSet<TvAppIcon> AppIcons => Set<TvAppIcon>();
+
     public DbSet<TvStateRecord> States => Set<TvStateRecord>();
 
     public DbSet<ConfiguredTv> Tvs => Set<ConfiguredTv>();
@@ -35,6 +37,8 @@ public sealed class TvDbContext(DbContextOptions<TvDbContext> options) : ModuleD
     public DbSet<TvAccountDefault> TvAccountDefaults => Set<TvAccountDefault>();
 
     public DbSet<TvJoin> TvJoins => Set<TvJoin>();
+
+    public DbSet<TvPhoneAccess> TvPhoneAccess => Set<TvPhoneAccess>();
 
     public DbSet<TvImplicitAccessEnd> TvImplicitAccessEnds => Set<TvImplicitAccessEnd>();
 
@@ -108,6 +112,16 @@ public sealed class TvDbContext(DbContextOptions<TvDbContext> options) : ModuleD
             e.Property(x => x.IconSha256).HasMaxLength(Shortcut.IconSha256Length);
         });
 
+        modelBuilder.Entity<TvAppIcon>(e =>
+        {
+            e.ToTable("app_icons");
+            e.HasKey(x => new { x.OwnerId, x.Package });
+            e.Property(x => x.Package).HasMaxLength(Shortcut.PackageMax);
+            e.Property(x => x.IconMime).HasMaxLength(Shortcut.IconMimeMax).IsRequired();
+            e.Property(x => x.IconData).HasColumnType("bytea").IsRequired();
+            e.Property(x => x.IconSha256).HasMaxLength(Shortcut.IconSha256Length).IsRequired();
+        });
+
         modelBuilder.Entity<TvStateRecord>(e =>
         {
             e.ToTable("tv_state");
@@ -135,6 +149,7 @@ public sealed class TvDbContext(DbContextOptions<TvDbContext> options) : ModuleD
             e.Property(x => x.Family).HasMaxLength(ConfiguredTv.FamilyMax);
             e.Property(x => x.DeviceHash).HasMaxLength(ConfiguredTv.DeviceHashLength);
             e.Property(x => x.NearbyId).HasMaxLength(ConfiguredTv.NearbyIdMax);
+            e.Property(x => x.ParkedOn).HasMaxLength(ConfiguredTv.AgentSlugMax);
             e.Property(x => x.AllowBackgroundAppClosing).HasDefaultValue(false);
             e.Property(x => x.FocusModeEnabled).HasDefaultValue(false);
             e.Property(x => x.ShortAnimationsEnabled).HasDefaultValue(false);
@@ -213,6 +228,19 @@ public sealed class TvDbContext(DbContextOptions<TvDbContext> options) : ModuleD
             e.Property(x => x.Name).HasMaxLength(ConfiguredTv.NameMax).IsRequired();
             // Also when the previous version deletes the TV.
             e.HasOne<ConfiguredTv>().WithMany().HasForeignKey(x => x.IntoId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<TvPhoneAccess>(e =>
+        {
+            e.ToTable("tv_phone_access");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).ValueGeneratedNever();
+            e.Property(x => x.AgentSlug).HasMaxLength(ConfiguredTv.AgentSlugMax).IsRequired();
+            e.Property(x => x.NearbyId).HasMaxLength(ConfiguredTv.NearbyIdMax).IsRequired();
+            // For the previous version, which does not write it.
+            e.Property(x => x.DeliveryId).HasDefaultValueSql("gen_random_uuid()").ValueGeneratedNever();
+            e.HasIndex(x => x.AgentSlug);
+            e.HasIndex(x => x.TransferId).IsUnique();
         });
 
         modelBuilder.Entity<TvImplicitAccessEnd>(e =>

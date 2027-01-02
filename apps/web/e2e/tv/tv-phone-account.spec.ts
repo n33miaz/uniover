@@ -10,6 +10,7 @@ import {
   mockTvApi,
   waitForTvStream,
 } from './tv-mock';
+import { HASH, installApp } from './tv-phone-app';
 import { TV_LIST_URL } from '../tv-list-url';
 
 // The API is played by routes of Playwright, which do not see what goes through the service worker.
@@ -36,86 +37,8 @@ const SALA = {
   isOwner: true,
   appOnly: true,
 };
-const HASH = 'ab'.repeat(32);
 interface PluginBag {
   UniOverTv: { discover: () => Promise<{ tvs: object[] }> };
-}
-
-/** The plugin of the app: it finds one TV, pairs by code and keeps every key in `window.tvKeys`. */
-async function installApp(
-  context: BrowserContext,
-  links: Record<string, string | null>,
-  method: 'code' | 'allow' = 'code',
-) {
-  await context.addInitScript(
-    ({ account, stored, hash, method }) => {
-      const key = `uniover.tv.phone.${account}`;
-      if (!localStorage.getItem(key)) localStorage.setItem(key, JSON.stringify(stored));
-      const status = {
-        reachable: true,
-        needsPairing: false,
-        needsPermission: false,
-        power: 'on',
-        app: null,
-        volume: 22,
-      };
-      const native = { id: 'n1', family: method === 'allow' ? 'samsung' : 'android', name: 'Sala' };
-      const paired = new Set(Object.keys(JSON.parse(localStorage.getItem(key)!)));
-      const keys: string[] = [];
-      const UniOverTv = {
-        info: async () => ({
-          version: 2,
-          needsPermission: false,
-          families: [
-            { id: native.family, features: ['key', 'text', 'launch', 'powerOff', 'wake'] },
-          ],
-        }),
-        list: async () => ({
-          tvs: [...paired].map((id) => ({ ...status, reachable: false, ...native, id })),
-        }),
-        accountHash: async () => ({ hash }),
-        discover: async () => {
-          if (method === 'allow') {
-            await new Promise<void>((resolve) => {
-              Object.assign(window, { finishTvSearch: resolve });
-            });
-            return {
-              tvs: [
-                { ...native, id: 'f1' },
-                { ...native, id: 'f2', name: 'Quarto' },
-              ],
-            };
-          }
-          return { tvs: [{ ...native, id: 'f1' }] };
-        },
-        pairStart: async () => ({ method }),
-        pairFinish: async () => {
-          paired.add('n1');
-          return { tv: native };
-        },
-        pairCancel: async () => ({}),
-        wake: async () => status,
-        key: async ({ key: name }: { key: string }) => {
-          keys.push(name);
-          return {};
-        },
-        forget: async () => ({}),
-        addListener: (name: string, callback: (event: object) => void) => {
-          if (name === 'tvPairing') {
-            Object.assign(window, {
-              expireTvPairing: () => callback({ id: 'f1', phase: 'expired' }),
-            });
-          }
-          return { remove: () => undefined };
-        },
-      };
-      Object.assign(window, {
-        tvKeys: keys,
-        Capacitor: { Plugins: { UniOverTv } },
-      });
-    },
-    { account: OWNER_ID, stored: links, hash: HASH, method },
-  );
 }
 
 let identity: IdentityMock;
@@ -229,6 +152,46 @@ test('another phone of the account pairs with the TV, with no second record', as
   expect(tv.keysSent()).toHaveLength(0);
 });
 
+test('pairing again never takes another TV by itself, and keeps the old pairing', async ({
+  context,
+  page,
+}) => {
+  listed.push(SALA);
+  await installApp(context, { n1: SALA.id });
+  await choose(context, { id: SALA.id, isDefault: false, appOnly: true });
+  await context.addInitScript(() => {
+    const { UniOverTv } = (
+      window as unknown as { Capacitor: { Plugins: { UniOverTv: Record<string, unknown> } } }
+    ).Capacitor.Plugins;
+    const started: object[] = [];
+    const forgotten: object[] = [];
+    Object.assign(window, { tvStarted: started, tvForgotten: forgotten });
+    const reject = (code: string) => Promise.reject(Object.assign(new Error(code), { code }));
+    UniOverTv['wake'] = () => reject('not_paired');
+    UniOverTv['discover'] = async () => ({
+      tvs: [{ id: 'f1', family: 'android', name: 'Quarto' }],
+    });
+    UniOverTv['pairStart'] = (options: object) => {
+      started.push(options);
+      return reject('another_tv');
+    };
+    UniOverTv['forget'] = async (options: object) => forgotten.push(options);
+  });
+  const kept = (name: 'tvStarted' | 'tvForgotten') =>
+    page.evaluate((key) => (window as unknown as Record<string, object[]>)[key], name);
+  await page.goto('/tv');
+  await page.getByRole('button', { name: 'Parear', exact: true }).click();
+  const sheet = page.getByRole('dialog', { name: 'Parear a TV' });
+  await expect(sheet.getByRole('heading', { name: 'Qual É a TV?' })).toBeVisible();
+  expect(await kept('tvStarted')).toEqual([]);
+  await sheet.getByRole('button', { name: 'Quarto' }).click();
+  await expect(sheet.getByRole('heading', { name: 'É Outra TV da Sua Conta' })).toBeVisible();
+  await expectNoHorizontalScroll(page);
+  expect(await kept('tvStarted')).toEqual([{ id: 'f1', of: 'n1' }]);
+  expect(await kept('tvForgotten')).toEqual([]);
+  expect(await linkOf(page)).toEqual({ n1: SALA.id });
+});
+
 test('in a browser the TV says where it works and nothing is sent to it', async ({
   context,
   page,
@@ -246,7 +209,10 @@ test('in a browser the TV says where it works and nothing is sent to it', async 
   );
   await expect(okButton(page)).toHaveCount(0);
   await expectNoHorizontalScroll(page);
-  expect(tv.requests.filter((request) => request.method !== 'GET')).toEqual([]);
+  // The page only asks the API, once, for the PC of the TV.
+  await expect
+    .poll(() => tv.requests.filter((request) => request.method !== 'GET'))
+    .toEqual([{ method: 'POST', path: `/tvs/${SALA.id}/open`, body: {}, tvId: null }]);
 });
 
 test('the owner of a TV without a computer has the way to share it', async ({ context, page }) => {

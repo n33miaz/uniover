@@ -78,4 +78,13 @@
       }
     }
   }
+  @if (!leaving()) {
+    <a
+      class="ui-btn block"
+      routerLink="/ajustes/perfil"
+      [fragment]="'usage-title'"
+      i18n="@@auth.invite.ready.my-use"
+      >Ver Meu Uso em Perfil</a
+    >
+  }
 </app-auth-state>

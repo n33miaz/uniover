@@ -152,12 +152,16 @@ export class TvAddApi {
     }
   }
 
+  /** The PCs of the person and the ones shared with them, for any account: no TV of another person is told. */
+  reachablePcs(): Promise<AddPc[]> {
+    return this.agents(true);
+  }
+
   /**
    * The administrator reads the PCs from the TV settings; the other accounts, only their own, with the TV of each one, and
    * those shared with them.
    */
-  private async agents(): Promise<AddPc[]> {
-    const own = this.session.isGuest();
+  private async agents(own = this.session.isGuest()): Promise<AddPc[]> {
     const dto = await firstValueFrom(
       this.http.get<{ agents?: unknown }>(`${BASE}/config${own ? '/agent' : ''}`),
     );

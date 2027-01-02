@@ -27,11 +27,14 @@ import { SessionState } from '../../core/session/session-state';
 import { TvApi } from './data/tv-api';
 import { TvAccess } from './data/tv-access';
 import { TvAutoCleanup } from './data/tv-auto-cleanup';
+import { TV_CONFIG } from './data/tv-config';
 import { TvHelpGuides } from './data/tv-help-guides';
+import { TvPcOffer } from './data/tv-pc-offer';
 import { TvOwnPcs } from './data/tv-own-pcs';
 import { TvPrefs } from './data/tv-prefs';
 import { TvRoundKeys } from './data/tv-round-keys';
-import { TvStore, appOnlyText } from './data/tv-store';
+import { TvPcOpen } from './data/tv-pc-open';
+import { TvStore, appOnlyText, awayText } from './data/tv-store';
 import { AdbPermissionNotice } from './ui/adb-permission';
 import { WakeNotice } from './ui/wake-notice';
 import { KeyboardPanel } from './panels/keyboard-panel';
@@ -48,9 +51,11 @@ import { TvPcSearch } from './ui/tv-pc-search';
 import { TvSwitcher } from './ui/tv-switcher';
 import { PowerSheet } from './ui/power-sheet';
 import { PairSheet } from './ui/pair-sheet';
+import { PcAccessSheet } from './ui/pc-access-sheet';
 import { TvPickRequest, TvSuggestionRequest } from './ui/shortcut-row';
 import { AppsModal } from './ui/apps-modal';
-import { TvShortcut, shortcutLabel } from './data/tv-types';
+import type { AddPc } from './data/tv-add-api';
+import { TvShortcut, TvSummary, shortcutLabel } from './data/tv-types';
 import { PcOffPress } from './input/pc-off-press';
 import { stripText } from './data/tv-status';
 import { HardwareVolumeChoice } from '../../shared/input/hardware-volume';
@@ -104,6 +109,7 @@ const HANDOVER_CONTROLS =
     PressFx,
     PowerSheet,
     PairSheet,
+    PcAccessSheet,
     CustomizeSheet,
     CleanupSheet,
     InputSheet,
@@ -138,6 +144,11 @@ export class TvPage {
   protected readonly powerOpen = signal(false);
   /** A folha de pareamento: só abre pelo toque em "Parear de novo", nunca sozinha. */
   protected readonly pairOpen = signal(false);
+  /** The TV whose permission goes to a PC, and the PCs: kept while the sheet is open, whatever the list says meanwhile. */
+  protected readonly pcAccess = signal<{
+    readonly tv: TvSummary;
+    readonly pcs: readonly AddPc[];
+  } | null>(null);
   protected readonly customizeOpen = signal(false);
   /** A folha "Limpar a TV?" (a limpeza é um item do menu, e a confirmação mora aqui, como a de desligar). */
   protected readonly cleanupOpen = signal(false);
@@ -195,6 +206,8 @@ export class TvPage {
   /** A conta dona (a que administra) é a única que troca o computador da TV. */
   protected readonly isOwner = computed(() => !this.isGuest());
   private readonly ownPcs = inject(TvOwnPcs);
+  private readonly pcOffer = inject(TvPcOffer);
+  protected readonly pcOpen = inject(TvPcOpen);
   /** Who uses the screen: another account, or the same one with another role, starts over. */
   private readonly who = computed(() => `${this.session.accountId()}:${this.session.role()}`);
   /** The account may connect a TV. Where the entry leads may change with the flow open, so that does not close it. */
@@ -226,10 +239,13 @@ export class TvPage {
   /** Uma TV sem PC que nada nesta tela alcança: `pair` se este celular pode parear com ela. */
   protected readonly withoutPc = computed<'pair' | 'elsewhere' | null>(() => {
     const status = this.store.status();
+    // Its PC took it and is starting again: until then the page stays as it was.
+    if (this.pcOpen.returning()) return 'elsewhere';
     if (status === 'app-unpaired' && this.access.control()) return 'pair';
     return status === 'app-only' || status === 'app-unpaired' ? 'elsewhere' : null;
   });
   protected readonly appOnly = appOnlyText();
+  protected readonly away = awayText();
   /** A TV não tem pareamento válido (recusa confirmada ou nunca pareada); quem recomeça o pareamento: `canPair`. */
   protected readonly notPaired = computed(() => this.store.status() === 'not-paired');
   /**
@@ -240,6 +256,7 @@ export class TvPage {
     () =>
       (this.panel() === null || this.typing()) &&
       !this.powerOpen() &&
+      this.pcAccess() === null &&
       !this.customizeOpen() &&
       !this.cleanupOpen() &&
       !this.inputsOpen() &&
@@ -288,6 +305,9 @@ export class TvPage {
   protected readonly scheduled = this.header.scheduled;
   protected readonly sleepOnly = this.header.sleepOnly;
   protected readonly turnsOn = this.header.turnsOn;
+  protected readonly expectedPower = this.header.expected;
+  protected readonly tvGray = this.header.tvGray;
+  protected readonly tvOffDim = inject(TV_CONFIG).tvOffDim;
   protected readonly powerEnabled = this.header.powerEnabled;
   protected readonly powerLabel = this.header.powerLabel;
   protected readonly sideCount = this.header.sideCount;
@@ -323,9 +343,14 @@ export class TvPage {
       canPair: this.canPair,
       showToast: this.showToast,
       openPairing: () => this.pairOpen.set(true),
+      offersPc: computed(
+        () => this.remoteShows() && this.pcAccess() === null && this.pcOffer.line(),
+      ),
+      openPcAccess: () => this.openPcAccess(),
     }).claim();
     // O store só abre o fluxo e começa a "aquecer" quando a tela nasce e para quando ela é destruída.
     this.store.start();
+    this.pcOpen.start();
     inject(TvAutoCleanup).start(inject(DestroyRef));
     inject(DestroyRef).onDestroy(() => {
       this.store.stop();
@@ -384,6 +409,7 @@ export class TvPage {
       this.addOpen.set(false);
       this.addFor.set(undefined);
       this.pairOpen.set(false);
+      this.pcAccess.set(null);
       this.addWanted = false;
       this.pendingChoice = null;
     });
@@ -479,7 +505,7 @@ export class TvPage {
 
   /** Escolheu uma TV: troca e fecha a folha (a tela de trás já mostra "conectando" até a nova responder). */
   protected pickTv(id: string, sheet: TvPanel): void {
-    this.store.selectTv(id);
+    this.pcOpen.choose(id);
     sheet.close();
   }
 
@@ -521,6 +547,13 @@ export class TvPage {
     this.pendingChoice = null;
     this.menuOpener.set(opener);
     this.menuOpen.set(true);
+    // A PC may have been turned on since the page opened.
+    void this.pcOffer.refresh();
+  }
+
+  private openPcAccess(): void {
+    const tv = this.pcOffer.tv();
+    if (tv && this.pcOffer.ready()) this.pcAccess.set({ tv, pcs: this.pcOffer.pcs() });
   }
 
   /** Uma linha do menu: guarda a escolha e fecha o menu; o painel dela abre quando a saída terminar (`menuClosed`). */
@@ -553,6 +586,7 @@ export class TvPage {
           this.addOpen.set(true);
         } else if (choice === 'cleanup') this.cleanupOpen.set(true);
         else if (choice === 'help') this.helpOpen.set(true);
+        else if (choice === 'pc-access') this.openPcAccess();
         else this.open(choice, opener);
       },
       { injector: this.injector },
@@ -574,6 +608,8 @@ export class TvPage {
         return this.hasMenu() && (this.helpGuides.list().length > 0 || this.helpGuides.hasTour());
       case 'network':
         return this.access.settings();
+      case 'pc-access':
+        return this.access.control() && this.pcOffer.ready();
       case 'add':
         return this.canAdd() && (this.isGuest() || !this.unconfigured());
     }

@@ -5,6 +5,7 @@ import { passkeyPassword } from '../auth/passkey-form';
 import { mockPcApi } from '../pc/pc-mock';
 import { installFakeEventSource, mockTvApi } from '../tv/tv-mock';
 import { expectNoA11yViolations, settle, smallTargets } from './screen-helpers';
+import { openModule } from '../home/open-module';
 
 // A API é simulada pelas rotas do Playwright, que não enxergam o que passa pelo service worker.
 test.use({ serviceWorkers: 'block' });
@@ -137,7 +138,7 @@ test.describe('Início', () => {
       expect(await smallTargets(page)).toEqual([]);
       await expectNoA11yViolations(page);
 
-      await page.getByRole('button', { name: 'Editar' }).click();
+      await page.getByRole('button', { name: 'Ordenar' }).click();
       const sheet = page.getByRole('dialog', { name: 'Personalizar' });
       await expect(sheet).toBeVisible();
       await expect(sheet.locator('.footer .done')).toHaveText('Concluir');
@@ -171,7 +172,7 @@ test.describe('Início', () => {
         await screenshot(page, printPath(info, `home-${name}`, scheme), { fullPage: true });
         expect(await smallTargets(page)).toEqual([]);
       }
-      await page.getByRole('button', { name: 'Editar' }).click();
+      await page.getByRole('button', { name: 'Ordenar' }).click();
       await expect(page.getByRole('dialog', { name: 'Personalizar' })).toBeVisible();
       await settle(page);
       await screenshot(page, printPath(info, 'home-sheet-landscape', scheme));
@@ -224,7 +225,7 @@ test.describe('Início', () => {
       'd',
       'M200 236V164A56 56 0 0 1 312 164V236',
     );
-    await card.locator('a.card-link').click();
+    await openModule(page, 'shopping');
     await expect(page).toHaveURL(/\/compras$/);
   });
 
@@ -268,13 +269,13 @@ test.describe('Início', () => {
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await openHome(page, 'light');
     const animations = await page.evaluate(() =>
-      Array.from(document.querySelectorAll('.widget, .hero')).map(
+      Array.from(document.querySelectorAll('.home *')).map(
         (el) => getComputedStyle(el).animationName,
       ),
     );
     expect(animations.every((name) => name === 'none')).toBe(true);
 
-    const edit = page.getByRole('button', { name: 'Editar' });
+    const edit = page.getByRole('button', { name: 'Ordenar' });
     await edit.focus();
     await page.keyboard.press('Shift+Tab');
     await page.keyboard.press('Tab');
@@ -470,11 +471,11 @@ test.describe('Configurações', () => {
     }
   });
 
-  test('o seletor de tema da lista troca na hora, vale também na Aparência e cada linha diz o que há dentro', async ({
+  test('o seletor de tema da lista troca na hora, vale também na Aparência e cada linha diz só o nome', async ({
     page,
   }) => {
     await openSettings(page, 'light');
-    await expect(page.locator('a.ui-row:not(:has(.ui-row-sub))')).toHaveCount(0);
+    await expect(page.locator('a.ui-row .ui-row-sub')).toHaveCount(0);
     const group = page.getByRole('group', { name: 'Tema' });
     await expect(group.getByRole('radio')).toHaveCount(3);
     await group.getByRole('radio', { name: 'Escuro' }).check();

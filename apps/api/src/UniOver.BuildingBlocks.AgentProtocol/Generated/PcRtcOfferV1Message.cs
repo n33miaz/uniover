@@ -86,6 +86,15 @@ namespace UniOver.BuildingBlocks.AgentProtocol.Generated
         [JsonPropertyName("maxLifetimeSeconds")]
         public long MaxLifetimeSeconds { get; set; }
 
+        /// <summary>
+        /// Só vai como `true`, com o escopo `pc`, e só a quem declara `pc.owner.v1`: o canal é da
+        /// conta que pareou este PC, e o que chega por ele também. Sem o campo, o agente o trata
+        /// como de outra conta (quem recebeu o PC, mesmo o administrador).
+        /// </summary>
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        [JsonPropertyName("owner")]
+        public bool? Owner { get; set; }
+
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         [JsonPropertyName("parentSessionId")]
         public Guid? ParentSessionId { get; set; }

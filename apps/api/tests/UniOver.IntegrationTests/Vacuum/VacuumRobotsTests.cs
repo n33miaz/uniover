@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Net;
 using System.Text.Json;
 using AwesomeAssertions;
@@ -45,7 +46,10 @@ public sealed class VacuumRobotsTests(PostgresFixture postgres)
     [Fact]
     public async Task With_the_module_off_every_route_answers_404_and_the_trail_does_not_name_it()
     {
-        await using var app = await TrainingApp.StartAsync(postgres);
+        await using var app = await TrainingApp.StartAsync(postgres, new TrainingAppOptions
+        {
+            Extra = new Dictionary<string, string?> { ["Modules:Vacuum:Enabled"] = "false" },
+        });
         var owner = (await app.LoginAsync()).AccessToken;
 
         foreach (var (method, path) in Routes)
@@ -101,6 +105,29 @@ public sealed class VacuumRobotsTests(PostgresFixture postgres)
         answers.Select(Id).Distinct().Should().ContainSingle();
         (await CountAsync(app, "vacuum.robots")).Should().Be(1);
         (await CountAsync(app, "vacuum.robot_audit")).Should().Be(1);
+    }
+
+    [Fact]
+    public async Task An_account_has_at_most_twenty_robots_even_when_they_arrive_together()
+    {
+        await using var app = await StartAsync();
+        var owner = (await app.LoginAsync()).AccessToken;
+        var guest = (await app.NewGuestAsync("Bia", [Module], 16)).Login.AccessToken;
+        static string Hash(int n) => n.ToString("x64", CultureInfo.InvariantCulture);
+        for (var n = 0; n < 18; n++)
+        {
+            await AddAsync(app, owner, "Sala", Hash(n));
+        }
+
+        var together = await Task.WhenAll(Enumerable.Range(18, 8)
+            .Select(n => StatusAsync(app, HttpMethod.Post, Robots, new { name = "Sala", hash = Hash(n) }, owner)));
+
+        together.Count(s => s == HttpStatusCode.OK).Should().Be(2);
+        together.Count(s => s == HttpStatusCode.Conflict).Should().Be(6);
+        (await ListAsync(app, owner)).Should().HaveCount(20);
+        (await CountAsync(app, "vacuum.robot_audit")).Should().Be(20);
+        await AddAsync(app, owner, "Sala", Hash(0));
+        await AddAsync(app, guest, "Sala", Hash(99));
     }
 
     [Fact]

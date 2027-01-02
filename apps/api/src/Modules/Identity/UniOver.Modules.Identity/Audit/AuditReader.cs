@@ -7,13 +7,15 @@ namespace UniOver.Modules.Identity.Audit;
 /// <summary>Os filtros de uma consulta à trilha, já conferidos. Tudo opcional; combinam com E.</summary>
 /// <param name="Modules">Só estas fontes; vazio = todas.</param>
 /// <param name="Actions">Só estes códigos de ação; vazio = todos.</param>
+/// <param name="Things">Only what the person did to these things, by the name of the source; a source that is not here is not read. Null = all.</param>
 internal sealed record AuditFilter(
     DateTimeOffset? From,
     DateTimeOffset? To,
     Guid? PersonId,
     IReadOnlyList<string> Modules,
     IReadOnlyList<string> Actions,
-    AuditOutcome? Outcome);
+    AuditOutcome? Outcome,
+    IReadOnlyDictionary<string, IReadOnlyCollection<Guid>>? Things = null);
 
 /// <summary>Conta citada numa linha. <c>DisplayName</c> nulo = conta apagada ou desconhecida (o id continua útil).</summary>
 internal sealed record AuditAccount(Guid Id, string? DisplayName);
@@ -88,7 +90,7 @@ internal sealed class AuditReader(IEnumerable<IAuditSource> sources, IdentityDbC
         var merged = new List<AuditRecord>();
         foreach (var source in Selected(filter))
         {
-            merged.AddRange(await source.ReadAsync(query, cancellationToken));
+            merged.AddRange(await source.ReadAsync(query with { Things = filter.Things?[source.Info.Module] }, cancellationToken));
         }
 
         merged.Sort(AuditOrder.Newest);
@@ -103,6 +105,7 @@ internal sealed class AuditReader(IEnumerable<IAuditSource> sources, IdentityDbC
     private IEnumerable<IAuditSource> Selected(AuditFilter filter) =>
         sources.Where(s =>
             (filter.Modules.Count == 0 || filter.Modules.Contains(s.Info.Module, StringComparer.Ordinal))
+            && filter.Things?.ContainsKey(s.Info.Module) != false
 
             // Pedir só ações que esta fonte nem sabe registrar não vale uma consulta.
             && (filter.Actions.Count == 0 || filter.Actions.Any(a => s.Info.Actions.Contains(a, StringComparer.Ordinal))));

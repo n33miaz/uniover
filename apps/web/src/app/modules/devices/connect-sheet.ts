@@ -14,8 +14,10 @@ import {
   onDialogBackdropClick,
   restoreDialogFocus,
 } from '../../shared/ui/dialog-motion';
+import { DownloadHelp } from './download-help';
 import { InstallerOffers } from './installer-offer';
-import { isWindowsPc } from './windows-pc';
+import { PcOwner } from './pc-owner';
+import { browserName, isWindowsPc } from './windows-pc';
 
 /**
  * Folha "Conectar este PC": o mesmo caminho único do instalador (um link no PC, um QR no celular, o resto sozinho).
@@ -26,23 +28,26 @@ import { isWindowsPc } from './windows-pc';
  */
 @Component({
   selector: 'app-connect-sheet',
-  imports: [RouterLink],
+  imports: [DownloadHelp, PcOwner, RouterLink],
   templateUrl: './connect-sheet.html',
   styleUrl: './connect-sheet.css',
 })
 export class ConnectSheet {
   private readonly dialog = viewChild.required<ElementRef<HTMLDialogElement>>('dialog');
+  private readonly closeButton = viewChild.required<ElementRef<HTMLButtonElement>>('closeButton');
   private readonly document = inject(DOCUMENT);
 
   readonly closed = output<void>();
+  readonly switchAccount = output<void>();
 
   /** O arquivo que o release oferece (o instalador guiado ou, até ele sair, o conector), como na página `/conectar`. */
   protected readonly offer = inject(InstallerOffers).windows;
   protected readonly windowsPc = isWindowsPc(navigator);
+  protected readonly browser = browserName(navigator);
   /** A página pública que o PC abre: baixa o conector e mostra os avisos do navegador. */
   protected readonly pageUrl = `${this.document.location.origin}/conectar`;
   protected readonly copied = signal(false);
-  private readonly leaving = signal(false);
+  protected readonly leaving = signal(false);
   private returnFocusTo: Element | null = null;
 
   constructor() {
@@ -52,6 +57,8 @@ export class ConnectSheet {
       const dialog = this.dialog().nativeElement;
       this.returnFocusTo = this.document.activeElement;
       dialog.showModal();
+      // O primeiro foco não pode ser a troca de conta.
+      this.closeButton().nativeElement.focus({ preventScroll: true });
       onDialogBackdropClick(dialog, () => this.close());
     });
   }

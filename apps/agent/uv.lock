@@ -1499,7 +1499,7 @@ wheels = [
 
 [[package]]
 name = "uniover-agent"
-version = "0.91.0"
+version = "0.93.1"
 source = { editable = "." }
 dependencies = [
     { name = "aioice" },

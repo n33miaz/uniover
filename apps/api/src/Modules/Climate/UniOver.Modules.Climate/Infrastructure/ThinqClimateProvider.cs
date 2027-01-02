@@ -19,6 +19,14 @@ internal sealed partial class ThinqClimateProvider(
     /// <summary>O nome do cliente no <c>HttpClientFactory</c> (os testes trocam só o manipulador dele).</summary>
     public const string Name = "climate-maker";
 
+    /// <summary>
+    /// The <c>x-api-key</c> that the public SDK of the maker ships to everybody, in
+    /// https://github.com/thinq-connect/pythinqconnect/blob/bfeb37f75ae001c231dbcde771e4152b30f82346/thinqconnect/const.py (<c>API_KEY</c>).
+    /// Every client of the SDK sends the same one: it is not a secret of UniOver nor of a person, and a secret scanner that points to it
+    /// found a public value. What identifies a person is the token.
+    /// </summary>
+    private const string PublicApiKey = "v6GFvkweNo7DK7yD3ylIZ9w52aKBU0eJ7wLXkSR3";
+
     private const string List = "devices";
     private const int MaxResponseBytes = 1024 * 1024;
 
@@ -34,7 +42,7 @@ internal sealed partial class ThinqClimateProvider(
         client.MaxResponseContentBufferSize = MaxResponseBytes;
     }
 
-    public bool CanServe(string country) => options.Value.ApiKey.Length > 0 && ThinqRegions.Of(country) is not null;
+    public bool CanServe(string country) => ThinqRegions.Of(country) is not null;
 
     public async Task<ClimateFetch<IReadOnlyList<ListedUnit>>> ListAsync(ClimateAccount account, CancellationToken cancellationToken)
     {
@@ -77,7 +85,7 @@ internal sealed partial class ThinqClimateProvider(
         request.Headers.Add("x-country", account.Country);
         request.Headers.Add("x-message-id", Base64Url.EncodeToString(Guid.NewGuid().ToByteArray()));
         request.Headers.Add("x-client-id", account.ClientId);
-        request.Headers.Add("x-api-key", options.Value.ApiKey);
+        request.Headers.Add("x-api-key", options.Value.ApiKey is { Length: > 0 } configured ? configured : PublicApiKey);
         request.Headers.Add("x-service-phase", "OP");
         if (body is not null)
         {

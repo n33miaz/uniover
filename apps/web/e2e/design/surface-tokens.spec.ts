@@ -110,11 +110,7 @@ const OWN_GRADIENTS = [
 /** Gradients that are data or drawing, not decoration: file, rule (or function) that holds them, and why they stay. */
 const NOT_DECORATION: [file: string, rule: string, why: string][] = [
   ['app/modules/tv/livre/data/livre-config.ts', '', 'the wallpaper colours the person chooses'],
-  [
-    'app/modules/settings/appearance.page.css',
-    '.preview.auto',
-    'theme sample, half light half dark',
-  ],
+  ['app/modules/settings/theme-segment.css', '.preview.auto', 'theme sample, half light half dark'],
   ['app/modules/tv/ui/directional-ring.css', '.disk::before', 'hairlines between the four keys'],
   // Drawn pictures: Chromium loses the hue of a hard edge that comes after `transparent` in oklch.
   ['app/modules/landing/pc-scene.css', '.photos i', 'drawn photo, hard edges'],

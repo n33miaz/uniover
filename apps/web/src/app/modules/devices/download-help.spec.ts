@@ -40,16 +40,9 @@ describe('DownloadHelp', () => {
     expect(el.querySelectorAll('img')).toHaveLength(0);
   });
 
-  const images = (el: HTMLElement) =>
-    Array.from(el.querySelectorAll<HTMLImageElement>('ol img')).map((i) => [
-      i.getAttribute('src'),
-      i.getAttribute('width'),
-      i.getAttribute('height'),
-    ]);
-
   it('draws the Edge warning with the name of the file the page offers', () => {
     const exe = render('edge', 'exe');
-    expect(images(exe)).toEqual([]);
+    expect(exe.querySelectorAll('img')).toHaveLength(0);
     expect(texts(exe, 'ol .drawing .name')).toEqual(['uniover.exe', 'uniover.exe']);
     expect(texts(exe, 'ol .drawing .pick')).toEqual(['Manter', 'Manter mesmo assim']);
     expect(
@@ -61,17 +54,19 @@ describe('DownloadHelp', () => {
     ]);
   });
 
-  it('shows the real Edge screen for the script file', () => {
+  it('draws the Edge warning of the script with the name it is saved with', () => {
     const cmd = render('edge', 'cmd');
-    expect(images(cmd)).toEqual([['/conectar/ajuda/edge-cmd-1.webp', '360', '146']]);
-    expect(cmd.querySelectorAll('.drawing')).toHaveLength(0);
+    expect(cmd.querySelectorAll('img')).toHaveLength(0);
+    expect(texts(cmd, 'ol .drawing .name')).toEqual(['uniover.cmd']);
+    expect(texts(cmd, 'ol .drawing .menu span')).toEqual(['Manter', 'Excluir']);
+    expect(texts(cmd, 'ol .drawing .pick')).toEqual(['Manter']);
     expect(texts(cmd, 'ol .text')).toEqual([
       'Na lista de downloads, clique em Manter, abaixo do nome do arquivo.',
     ]);
   });
 
-  it('shows no picture where there is no real capture', () => {
-    expect(render('chrome').querySelectorAll('img')).toHaveLength(0);
+  it('draws nothing where the text is enough', () => {
+    expect(render('chrome').querySelectorAll('.drawing')).toHaveLength(0);
   });
 
   it('keeps a plain text step, without pictures, for another browser', () => {

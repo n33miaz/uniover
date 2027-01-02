@@ -101,7 +101,8 @@ public static class DevicesModule
         var handoverEnabled = configuration.GetValue("Agent:Handover:Enabled", true);
         services.AddSingleton(sp => new GetModuleInfoHandler(
             version, handoverEnabled, sp.GetRequiredService<UnlockSigningKeys>().Available,
-            sp.GetRequiredService<IOptions<DevicesModuleOptions>>().Value.PcFiles));
+            sp.GetRequiredService<IOptions<DevicesModuleOptions>>().Value.PcFiles,
+            sp.GetRequiredService<IOptions<DevicesModuleOptions>>().Value.TvPhoneAccess));
         services.AddSingleton<PairingSignals>();
         services.AddScoped<ConnectSessionStore>();
         services.AddScoped<StartPairingHandler>();

@@ -11,6 +11,10 @@ internal enum ClimateOutcome
     Done,
     NotFound,
     TokenRefused,
+
+    /// <summary>The server has no key to protect a token with: nothing was sent to the maker nor stored.</summary>
+    KeyUnavailable,
+
     Offline,
     NotSupported,
     Busy,
@@ -38,7 +42,7 @@ internal sealed class ClimateService(
     IClimateProvider provider,
     ClimateAccounts accounts,
     ClimateFamily family,
-    ClimateTokenProtector protector,
+    ClimateTokenKeys keys,
     IOptions<ClimateModuleOptions> options,
     TimeProvider time)
 {
@@ -88,16 +92,28 @@ internal sealed class ClimateService(
     /// <summary>Confere o token com o fabricante antes de o guardar: um token que não vale nunca é gravado.</summary>
     public async Task<ClimateResult> ConnectAsync(Guid userId, string token, string country, CancellationToken cancellationToken)
     {
-        if (!protector.Available || !provider.CanServe(country))
+        if (!provider.CanServe(country))
         {
             return new(ClimateOutcome.TokenRefused);
         }
 
         var memory = accounts.Of(userId);
         using var turn = await memory.EnterAsync(cancellationToken);
+
+        // The turn may have taken long: the module may have been taken away meanwhile, and the token must not outlive it.
+        if (!await family.HoldsAsync(userId, cancellationToken))
+        {
+            return new(ClimateOutcome.NotFound);
+        }
+
         if (IsBusy(memory))
         {
             return Busy(memory);
+        }
+
+        if (await keys.ForWritingAsync(cancellationToken) is not { } key)
+        {
+            return new(ClimateOutcome.KeyUnavailable);
         }
 
         var now = time.GetUtcNow();
@@ -118,7 +134,7 @@ internal sealed class ClimateService(
         }
 
         connection.Country = country;
-        connection.Token = protector.Protect(userId, token);
+        connection.Token = ClimateTokenKeys.Protect(key, userId, token);
         connection.UpdatedAt = now;
         await db.SaveChangesAsync(cancellationToken);
         memory.Forget();
@@ -334,7 +350,8 @@ internal sealed class ClimateService(
         }
         else
         {
-            memory.Set(ClimateConnections.Refused, []);
+            // The maker did not refuse this token: no key of the server opens it. The log says the remedy, and the next reading tries again.
+            memory.MarkBusy();
         }
 
         memory.FreshUntil = time.GetUtcNow().AddSeconds(options.Value.CacheSeconds);
@@ -416,10 +433,10 @@ internal sealed class ClimateService(
     private Task<Dictionary<string, Guid>> ReadIdsAsync(Guid userId, CancellationToken cancellationToken) =>
         db.Units.AsNoTracking().Where(u => u.UserId == userId).ToDictionaryAsync(u => u.MakerId, u => u.Id, StringComparer.Ordinal, cancellationToken);
 
-    /// <summary>A conta com o token aberto; nulo sem conexão ou quando a chave do servidor não abre mais o token.</summary>
+    /// <summary>A conta com o token aberto; nulo sem conexão ou quando nenhuma chave do servidor abre o token.</summary>
     private async Task<ClimateAccount?> OpenAsync(Guid userId, CancellationToken cancellationToken) =>
         await db.Connections.AsNoTracking().SingleOrDefaultAsync(c => c.UserId == userId, cancellationToken) is { } connection
-        && protector.Unprotect(userId, connection.Token) is { } token
+        && await keys.OpenAsync(connection, cancellationToken) is { } token
             ? new ClimateAccount(token, connection.Country, connection.ClientId)
             : null;
 

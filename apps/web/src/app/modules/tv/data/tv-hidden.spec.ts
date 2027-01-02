@@ -89,4 +89,16 @@ describe('hiddenInfo', () => {
 
     expect(info.title).toBe('Falta conectar este celular');
   });
+
+  it('says that the PC of the TV is on another one, and who can bring it back', () => {
+    const away = makeTv('1', { appOnly: true, away: true, agentSlug: null, online: false });
+    expect(hiddenInfo({ ...away, isOwner: true })).toMatchObject({
+      title: 'PC em outra TV',
+      fix: 'Escolha esta TV para trazer o PC.',
+    });
+    expect(hiddenInfo({ ...away, isOwner: false }).fix).toBe('Só o dono da TV pode trazer o PC.');
+    // The phone goes first, where it may pair with the TV or already controls it.
+    expect(hiddenInfo({ ...away, isOwner: true }, true).title).toBe('Falta conectar este celular');
+    expect(hiddenInfo({ ...away, link: 'tv_unresponsive' }).title).toBe('Sem resposta');
+  });
 });

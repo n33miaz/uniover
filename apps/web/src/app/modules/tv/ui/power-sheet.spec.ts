@@ -281,6 +281,28 @@ describe('PowerSheet', () => {
       expect(root.querySelector('.schedule-result')?.textContent).toContain('Estado incerto');
     });
 
+    it.each([
+      ['completed', 'a-result-of-the-future', null, 'Agendamento encerrado'],
+      ['cancelled', null, 'a-reason-of-the-future', 'Agendamento encerrado'],
+      ['completed', 'cancelled', null, 'Agendamento cancelado'],
+    ] as const)(
+      'only says that a schedule was cancelled when it was: %s, %s, %s',
+      (status, result, reason, text) => {
+        store.canSchedulePowerOff.set(true);
+        store.lastPowerSchedule.set({
+          id: 'anterior',
+          dueAtUtc: new Date().toISOString(),
+          timeZone: 'America/Sao_Paulo',
+          status,
+          result,
+          reason,
+          version: 3,
+        });
+        fixture.detectChanges();
+        expect(root.querySelector('.schedule-result')?.textContent).toContain(text);
+      },
+    );
+
     it('says a schedule that was too late to run was missed, not cancelled', () => {
       store.canSchedulePowerOff.set(true);
       store.lastPowerSchedule.set({

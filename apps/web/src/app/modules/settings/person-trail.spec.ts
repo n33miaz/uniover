@@ -204,6 +204,20 @@ describe('PersonTrail', () => {
     expect(el.querySelectorAll('li')).toHaveLength(1);
   });
 
+  it('does not repeat the rows when the answer that was late also arrives', async () => {
+    const late = deferred();
+    api.list.mockReturnValueOnce(late.promise);
+    const { el, settle, skeleton } = await render();
+    api.list.mockResolvedValue(page([item('1')]));
+    skeleton().triggerEventHandler('retried');
+    await settle();
+
+    late.resolve(page([item('1')]));
+    await settle();
+
+    expect(el.querySelectorAll('li')).toHaveLength(1);
+  });
+
   it('starts over when the person changes', async () => {
     api.list.mockResolvedValueOnce(page([item('1')], 'c1'));
     const { fixture, el, button, settle } = await render();

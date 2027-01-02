@@ -32,7 +32,7 @@ internal static class PeopleKit
     public static async Task<IdentityApp> StartAsync(PostgresFixture postgres, IReadOnlyDictionary<string, string?>? extra = null)
     {
         var database = await postgres.CreateMigratedDatabaseAsync(
-            IdentityApp.CreateContext, DevicesApp.CreateContext, TvApp.CreateContext, TrainingApp.CreateContext, TrainingApp.CreateShoppingContext);
+            IdentityApp.CreateContext, DevicesApp.CreateContext, TvApp.CreateContext, TrainingApp.CreateContext, TrainingApp.CreateShoppingContext, TrainingApp.CreateVacuumContext);
         return await IdentityApp.StartAsync(postgres, new IdentityAppOptions { Database = database, Start = Wednesday, Extra = extra });
     }
 

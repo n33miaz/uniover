@@ -95,6 +95,12 @@ export function knownActionLabel(code: string): string | null {
       return $localize`:@@settings.audit.action.qr-login-denied:Recusou a entrada de um computador`;
     case 'qr_login_succeeded':
       return $localize`:@@settings.audit.action.qr-login-succeeded:Computador entrou pelo QR`;
+    case 'qr_approval_check_enabled':
+      return $localize`:@@settings.audit.action.qr-approval-check-enabled:Passou a sempre confirmar a entrada pelo QR`;
+    case 'qr_approval_check_disabled':
+      return $localize`:@@settings.audit.action.qr-approval-check-disabled:Deixou de sempre confirmar a entrada pelo QR`;
+    case 'qr_approval_check_change_failed':
+      return $localize`:@@settings.audit.action.qr-approval-check-failed:Mudança na entrada pelo QR recusada`;
     case 'audit_exported':
       return $localize`:@@settings.audit.action.audit-exported:Atividades exportadas`;
     case 'system_setting_changed':
@@ -207,6 +213,12 @@ export function knownActionLabel(code: string): string | null {
       return $localize`:@@settings.audit.action.tv-discover:TVs da rede procuradas`;
     case 'tv.select':
       return $localize`:@@settings.audit.action.tv-select:TV da rede escolhida`;
+    case 'tv.access.begin':
+      return $localize`:@@settings.audit.action.tv-access-begin:Envio da permissão do celular ao PC iniciado`;
+    case 'tv.access.put':
+      return $localize`:@@settings.audit.action.tv-access-put:Permissão do celular enviada ao PC`;
+    case 'tv.access.drop':
+      return $localize`:@@settings.audit.action.tv-access-drop:Permissão do celular retirada do PC`;
     case 'tv.apps.refresh':
       return $localize`:@@settings.audit.action.tv-apps-refresh:Lista de apps atualizada`;
     case 'tv.shortcuts.reorder':

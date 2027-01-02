@@ -29,6 +29,7 @@ iso() { command date -u -d "@$((START + $1))" +%Y-%m-%dT%H:%M:%SZ; }
 #   PENDING    "<second>|<event>|<subject>" of each run that enters the production queue behind this one, one per line.
 #   HISTORY    "<run id>:<second the run ended>:<result of its deploy job>:<second that job ended>" of the earlier runs.
 #   FAIL       the reads that fail: tip, history, jobs, pending. GARBLED: the reads that answer something else.
+#   FLAKY      how many of the first history reads fail before they answer.
 gh() {
   local kind='' at sha id event subject tip='' line result ended
   case "$2" in
@@ -36,11 +37,12 @@ gh() {
     repos/owner/repo/actions/workflows/deploy.yml/runs\?head_sha=*) kind=newer ;;
     repos/owner/repo/actions/workflows/deploy.yml/runs\?status=pending*) kind=pending ;;
     repos/owner/repo/actions/workflows/deploy.yml/runs\?branch=develop*) kind=history ;;
-    repos/owner/repo/actions/runs/*/jobs\?filter=latest*) kind=jobs ;;
+    repos/owner/repo/actions/runs/*/jobs\?filter=*) kind=jobs ;;
     *) echo "unexpected call: $2" >&2; return 1 ;;
   esac
   echo "$kind" >> "$CLOCK.calls"
   [[ " ${FAIL:-} " != *" $kind "* ]] || return 1
+  [ "$kind" != history ] || [ "$(grep -c '^history' "$CLOCK.calls")" -gt "${FLAKY:-0}" ] || return 1
   [[ " ${GARBLED:-} " != *" $kind "* ]] || { echo '{"message":"unavailable"}'; return 0; }
   case "$kind" in
     tip)
@@ -67,7 +69,8 @@ gh() {
       for line in ${HISTORY:-}; do
         IFS=: read -r id ended result at <<< "$line"
         jq -n --argjson id "$id" --arg at "$(iso "$ended")" '{id: $id, status: "completed", updated_at: $at}'
-      done | jq -s '{workflow_runs: (. + [{id: 91, status: "pending", updated_at: "2033-01-01T00:00:00Z"}])}'
+      done | jq -s --argjson run "$CURRENT_RUN_ID" '{workflow_runs: (. + [{id: 91, status: "pending", updated_at: "2033-01-01T00:00:00Z"},
+        {id: $run, status: "in_progress", updated_at: "2033-01-01T00:00:00Z"}])}'
       ;;
     jobs)
       for line in ${HISTORY:-}; do
@@ -106,7 +109,7 @@ reset() {
   echo 0 > "$CLOCK"
   : > "$CLOCK.calls"
   unset DEPLOY_MAX_STALE_MINUTES
-  export DEPLOY_GROUP_MINUTES=10 PUSHES="0:$a:50" PENDING='' HISTORY='40:-240:success:-240' FAIL='' GARBLED=''
+  export DEPLOY_GROUP_MINUTES=10 PUSHES="0:$a:50" PENDING='' HISTORY='40:-240:success:-240' FAIL='' GARBLED='' FLAKY=0
 }
 
 # When a push waits
@@ -189,13 +192,27 @@ expect true 240 'a leading zero is still a decimal number'
 
 # API errors
 for read in history jobs pending tip; do
+  # The last publication is read twice, 5 s apart.
+  case "$read" in history | jobs) ended=5 ;; *) ended=0 ;; esac
   reset; FAIL="$read"; start "$a" 50
-  expect true 0 "an API error ($read) warns and publishes" '::warning::'
+  expect true "$ended" "an API error ($read) warns and publishes" '::warning::'
   reset; GARBLED="$read"; start "$a" 50
-  expect true 0 "an unexpected answer ($read) warns and publishes" '::warning::'
+  expect true "$ended" "an unexpected answer ($read) warns and publishes" '::warning::'
 done
 reset; PUSHES="0:$a:50 40:$b:51"; FAIL=newer; start "$a" 50
 expect true 60 'an API error on the runs of the new tip warns and publishes' '::warning::'
+reset; FLAKY=1; start "$a" 50
+expect true 360 'a last publication that fails once is read again and the push still waits'
+for read in history jobs; do
+  reset; PUSHES="0:$a:50 5:$b:51"; FAIL="$read"; start "$a" 50
+  expect false 10 "superseded while the last publication is read again ($read): does not publish" 'no longer the tip'
+  reset; PUSHES="0:$a:50 0:$b:0"; FAIL="$read"; start "$a" 50
+  expect '' 5 "not the tip, no newer run and no last publication ($read): the gate fails" '::error::'
+  reset; FAIL="$read tip"; start "$a" 50
+  expect '' 10 "neither the tip nor the last publication ($read) can be read: the gate fails" '::error::'
+done
+reset; PUSHES="0:$a:50 5:$b:51"; HISTORY='40:-1500:success:-1500'; FLAKY=2; start "$a" 50
+expect true 5 'superseded while the read is tried again, a proved order and a stale site: publishes' 'DEPLOY_MAX_STALE_MINUTES'
 
 # A push that is no longer the tip still publishes once the last publication is too old
 # behind <history>: push a (run 50) starts already superseded by b (run 51), without grouping.
@@ -235,9 +252,9 @@ behind '52:-60:success:-60'; DEPLOY_MAX_STALE_MINUTES=ten start "$a" 50
 expect false 0 'an invalid value still never replaces a newer commit' '::warning::'
 for read in history jobs; do
   behind '40:-60:success:-60'; FAIL="$read"; start "$a" 50
-  expect true 0 "superseded, an API error ($read) warns and publishes" '::warning::'
+  expect false 5 "superseded, an API error ($read) twice warns and stops" '::warning::'
   behind '40:-60:success:-60'; GARBLED="$read"; start "$a" 50
-  expect true 0 "superseded, an unexpected answer ($read) warns and publishes" '::warning::'
+  expect false 5 "superseded, an unexpected answer ($read) twice warns and stops" '::warning::'
 done
 reset; DEPLOY_GROUP_MINUTES=60; HISTORY='40:-1180:success:-1180'; PUSHES="0:$a:50 40:$b:51"; start "$a" 50
 expect true 60 'superseded during the grouping wait with a stale site: publishes' 'DEPLOY_MAX_STALE_MINUTES'

@@ -1,6 +1,9 @@
 using System.Net;
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Npgsql;
+using UniOver.BuildingBlocks.Persistence;
 using UniOver.BuildingBlocks.Web;
 using UniOver.IntegrationTests.Identity.Guests;
 using UniOver.IntegrationTests.Infrastructure;
@@ -352,5 +355,213 @@ public sealed class SessionEndLogTests(PostgresFixture postgres)
         await using var db = app.Db();
         (await db.RefreshTokens.CountAsync(Ct)).Should().Be(3, "login, sucessor perdido e um único sucessor da recuperação");
         (await db.LoginAudit.CountAsync(a => a.Event == AuditEvents.RefreshRecovered, Ct)).Should().Be(1);
+    }
+
+    private sealed record Counted(DateOnly Day, string Reason, string Browser, string Platform, string Installed, long Count);
+
+    private const string EndsRoute = "/api/v1/identity/session-ends";
+
+    private static DateOnly Today(IdentityApp app) => DateOnly.FromDateTime(app.Time.GetUtcNow().UtcDateTime);
+
+    private static async Task<List<Counted>> CountsAsync(IdentityApp app)
+    {
+        await using var connection = new NpgsqlConnection(app.Database.OwnerConnection);
+        await connection.OpenAsync(Ct);
+        await using var command = new NpgsqlCommand(
+            "SELECT day, reason, browser, platform, installed, count FROM identity.session_ends ORDER BY day, reason", connection);
+        await using var reader = await command.ExecuteReaderAsync(Ct);
+        var rows = new List<Counted>();
+        while (await reader.ReadAsync(Ct))
+        {
+            rows.Add(new Counted(
+                reader.GetFieldValue<DateOnly>(0), reader.GetString(1), reader.GetString(2), reader.GetString(3), reader.GetString(4), reader.GetInt64(5)));
+        }
+
+        return rows;
+    }
+
+    /// <summary>
+    /// The counting happens after the response, in order: once the visitor sent here is counted, everything before it was too. So an
+    /// end counted twice, or not at all, shows in what this returns (without the visitor).
+    /// </summary>
+    private static async Task<List<Counted>> SettledCountsAsync(IdentityApp app)
+    {
+        static bool IsMarker(Counted row) => row is { Reason: "no-cookie", Browser: "other" };
+        var markers = (await CountsAsync(app)).Where(IsMarker).Sum(row => row.Count);
+        (await FromIphoneAsync(app, "refresh", null, userAgent: "marker")).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+        timeout.CancelAfter(TimeSpan.FromSeconds(15));
+        while (true)
+        {
+            var rows = await CountsAsync(app);
+            if (rows.Where(IsMarker).Sum(row => row.Count) > markers)
+            {
+                return [.. rows.Where(row => !IsMarker(row))];
+            }
+
+            await Task.Delay(TimeSpan.FromMilliseconds(50), timeout.Token);
+        }
+    }
+
+    private static async Task SeedCountsAsync(IdentityApp app, params Counted[] rows)
+    {
+        await using var connection = new NpgsqlConnection(app.Database.OwnerConnection);
+        await connection.OpenAsync(Ct);
+        foreach (var row in rows)
+        {
+            await using var command = new NpgsqlCommand(
+                "INSERT INTO identity.session_ends (day, reason, browser, platform, installed, count) VALUES ($1, $2, $3, $4, $5, $6)", connection);
+            foreach (var value in new object[] { row.Day, row.Reason, row.Browser, row.Platform, row.Installed, row.Count })
+            {
+                command.Parameters.Add(new NpgsqlParameter { Value = value });
+            }
+
+            await command.ExecuteNonQueryAsync(Ct);
+        }
+    }
+
+    [Fact]
+    public async Task EachEndedSession_IsCountedOnce_ByDayAndKindOfDevice()
+    {
+        await using var app = await IdentityApp.StartAsync(postgres);
+        var today = Today(app);
+        for (var i = 0; i < 2; i++)
+        {
+            var login = await app.LoginAsync();
+            (await FromIphoneAsync(app, "logout", login.RefreshSecret, login.AccessToken)).StatusCode.Should().Be(HttpStatusCode.NoContent);
+        }
+
+        var rotated = await app.LoginAsync();
+        (await app.RefreshRawAsync(rotated.RefreshSecret)).Dispose();
+        app.Time.Advance(TimeSpan.FromSeconds(30));
+        (await FromIphoneAsync(app, "refresh", rotated.RefreshSecret)).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+
+        (await SettledCountsAsync(app)).Should().BeEquivalentTo(
+        [
+            new Counted(today, "logout", "safari", "iphone", "yes", 2),
+            new Counted(today, "no-key", "safari", "iphone", "yes", 1),
+        ]);
+
+        app.Time.Advance(TimeSpan.FromDays(1));
+        (await FromIphoneAsync(app, "refresh", "lixo")).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+
+        (await SettledCountsAsync(app)).Should().HaveCount(3).And.ContainEquivalentOf(
+            new Counted(today.AddDays(1), "unknown-token", "safari", "iphone", "yes", 1));
+    }
+
+    [Fact]
+    public async Task TheCounts_HaveNoColumnForAPerson_AndKeepNothingTheClientWrote()
+    {
+        await using var app = await IdentityApp.StartAsync(postgres);
+        var login = await app.LoginAsync();
+        var userAgent = $"{IphoneApp} {app.OwnerEmail} uo_rt={login.RefreshSecret}";
+        (await FromIphoneAsync(app, "logout", login.RefreshSecret, login.AccessToken, userAgent: userAgent)).StatusCode.Should().Be(HttpStatusCode.NoContent);
+
+        (await SettledCountsAsync(app)).Should().Equal(new Counted(Today(app), "logout", "safari", "iphone", "yes", 1));
+
+        await using var connection = new NpgsqlConnection(app.Database.OwnerConnection);
+        await connection.OpenAsync(Ct);
+        await using var command = new NpgsqlCommand(
+            "SELECT string_agg(column_name, ',' ORDER BY ordinal_position) FROM information_schema.columns "
+            + "WHERE table_schema = 'identity' AND table_name = 'session_ends'", connection);
+        (await command.ExecuteScalarAsync(Ct)).Should().Be("day,reason,browser,platform,installed,count");
+    }
+
+    [Fact]
+    public async Task WhenTheCountCannotBeStored_SigningOutAndRefreshingAnswerAsAlways()
+    {
+        await using var app = await IdentityApp.StartAsync(postgres);
+        var login = await app.LoginAsync();
+        await using (var db = app.Db())
+        {
+            await db.Database.ExecuteSqlRawAsync("DROP TABLE identity.session_ends", Ct);
+        }
+
+        (await FromIphoneAsync(app, "logout", login.RefreshSecret, login.AccessToken)).StatusCode.Should().Be(HttpStatusCode.NoContent);
+        (await FromIphoneAsync(app, "refresh", null)).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+        var again = await app.LoginAsync();
+        (await FromIphoneAsync(app, "refresh", again.RefreshSecret)).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        Ends(app).Should().HaveCount(2, "the log line does not depend on the count");
+    }
+
+    [Fact]
+    public async Task OnlyTheOwnerReadsTheRanking_AnonymousIs401_AndAGuestIs403()
+    {
+        await using var app = await IdentityApp.StartAsync(postgres);
+        var owner = await app.LoginAsync();
+        var guest = await GuestSeed.CreateGuestAsync(app.Client, app.Database, app.Time.GetUtcNow());
+
+        (await app.SendAsync(HttpMethod.Get, EndsRoute)).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+        (await app.SendAsync(HttpMethod.Get, EndsRoute, bearer: guest.Login.AccessToken)).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        (await app.SendAsync(HttpMethod.Get, EndsRoute, bearer: owner.AccessToken)).StatusCode.Should().Be(HttpStatusCode.OK);
+    }
+
+    [Fact]
+    public async Task TheRanking_CoversSevenAndThirtyDays_WithVisitorsSignOutsAndRepeatsApart()
+    {
+        await using var app = await IdentityApp.StartAsync(postgres);
+        var owner = await app.LoginAsync();
+        var today = Today(app);
+        await SeedCountsAsync(
+            app,
+            new Counted(today, "no-proof", "safari", "iphone", "yes", 3),
+            new Counted(today.AddDays(-6), "no-proof", "chrome", "android", "no", 1),
+            new Counted(today, "expired", "chrome", "pc", "no", 2),
+            new Counted(today.AddDays(-7), "expired", "chrome", "pc", "no", 10),
+            new Counted(today.AddDays(-29), "window", "safari", "ipad", "yes", 1),
+            new Counted(today.AddDays(-30), "window", "safari", "ipad", "yes", 99),
+            new Counted(today, "no-cookie", "chrome", "pc", "no", 50),
+            new Counted(today, "logout", "edge", "pc", "no", 4),
+            new Counted(today, "reuse", "safari", "iphone", "yes", 5));
+
+        using var response = await app.SendAsync(HttpMethod.Get, EndsRoute, bearer: owner.AccessToken);
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        var body = await IdentityApp.JsonAsync(response);
+        body.GetProperty("retentionDays").GetInt32().Should().Be(90);
+        var windows = body.GetProperty("windows").EnumerateArray().ToList();
+        windows.Select(w => w.GetProperty("days").GetInt32()).Should().Equal(7, 30);
+        static IEnumerable<(string?, long)> Ranking(System.Text.Json.JsonElement window) =>
+            window.GetProperty("reasons").EnumerateArray().Select(r => (r.GetProperty("reason").GetString(), r.GetProperty("count").GetInt64()));
+        Ranking(windows[0]).Should().Equal(("no-proof", 4), ("expired", 2));
+        Ranking(windows[1]).Should().Equal(("expired", 12), ("no-proof", 4), ("window", 1));
+        windows.Select(w => w.GetProperty("total").GetInt64()).Should().Equal(6, 17);
+        foreach (var window in windows)
+        {
+            window.GetProperty("noCookie").GetInt64().Should().Be(50);
+            window.GetProperty("signOuts").GetInt64().Should().Be(4);
+            window.GetProperty("repeated").GetInt64().Should().Be(5);
+        }
+
+        var top = windows[0].GetProperty("reasons")[0].GetProperty("top");
+        top.GetProperty("browser").GetString().Should().Be("safari");
+        top.GetProperty("platform").GetString().Should().Be("iphone");
+        top.GetProperty("installed").GetString().Should().Be("yes");
+        top.GetProperty("count").GetInt64().Should().Be(3);
+    }
+
+    [Theory]
+    [InlineData(null, 90)]
+    [InlineData("40", 40)]
+    public async Task TheDailyCleaning_RemovesTheCountsPastTheRetention_AndKeepsTheRest(string? setting, int days)
+    {
+        await using var app = await IdentityApp.StartAsync(postgres, new IdentityAppOptions
+        {
+            Extra = setting is null ? null : new Dictionary<string, string?> { ["Modules:Identity:SessionEnds:RetentionDays"] = setting },
+        });
+        var today = Today(app);
+        await SeedCountsAsync(
+            app,
+            new Counted(today.AddDays(-days - 1), "expired", "safari", "iphone", "yes", 1),
+            new Counted(today.AddDays(-days), "expired", "safari", "iphone", "yes", 2),
+            new Counted(today, "expired", "safari", "iphone", "yes", 3));
+
+        var results = await app.Services.GetRequiredService<AuditPurgeService>().RunOnceAsync(Ct);
+
+        var job = results.Should().ContainSingle(r => r.Name == "identity.session_ends").Which;
+        job.Succeeded.Should().BeTrue();
+        job.Removed.Should().Be(1);
+        (await CountsAsync(app)).Select(r => r.Count).Should().Equal(2, 3);
     }
 }

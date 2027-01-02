@@ -1,0 +1,77 @@
+/* One row under the ring, in the place where the TV has its small keys. */
+:host {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 6.5rem);
+  justify-content: center;
+  gap: var(--space-1);
+  /* The side distance of the keys below. */
+  margin-inline: 2px;
+}
+.quick-key {
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 1px;
+  min-width: var(--tap);
+  height: var(--tap);
+  padding: 0;
+  border: 1px solid var(--a-line);
+  border-radius: var(--radius);
+  background: var(--a-surface);
+  box-shadow:
+    var(--shadow-1),
+    inset 0 1px 0 var(--a-highlight);
+  color: var(--a-ink2);
+  font: inherit;
+  font-size: 0.6875rem;
+  font-weight: 650;
+  line-height: 1.2;
+  white-space: nowrap;
+  cursor: pointer;
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.quick-key app-climate-icon {
+  --glyph-size: 20px;
+}
+.quick-key.on {
+  border-color: color-mix(in srgb, var(--a-accent) 45%, var(--a-line));
+  background: var(--a-accent-soft);
+  color: var(--a-accent-ink);
+}
+/* Blocked: as the keys below it when the unit is off, flat and in the quiet ink. */
+.quick-key[aria-disabled] {
+  border-color: var(--a-line);
+  background: none;
+  box-shadow: none;
+  color: var(--a-ink3);
+  cursor: default;
+}
+.quick-key.on[aria-disabled] {
+  background: var(--a-elev);
+  color: var(--a-ink2);
+}
+.quick-key:focus-visible {
+  outline: 2px solid var(--a-accent);
+  outline-offset: 2px;
+}
+@media (max-width: 359px) {
+  .quick-key {
+    font-size: 0.625rem;
+  }
+}
+@media (hover: hover) {
+  .quick-key:not([aria-disabled]):hover {
+    border-color: var(--a-accent);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .quick-key app-climate-icon {
+    transition: scale var(--dur-base) var(--ease-out);
+  }
+  .quick-key:not([aria-disabled]):active app-climate-icon {
+    scale: 0.88;
+  }
+}

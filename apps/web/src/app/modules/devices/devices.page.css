@@ -13,9 +13,10 @@
 }
 
 .list {
+  --row-gap: var(--space-3);
   display: flex;
   flex-direction: column;
-  gap: var(--space-3);
+  gap: var(--row-gap);
 }
 
 .item {
@@ -32,13 +33,13 @@
   gap: var(--space-1);
 }
 
-/* O estado importante cabe numa olhada; versão e histórico ficam no detalhe logo abaixo. */
+/* O estado importante cabe numa olhada; sistema, versão e datas ficam na dobra. */
 .status-summary {
   display: grid;
   width: 100%;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--space-2);
-  margin: var(--space-2) 0;
+  margin: var(--space-2) 0 0;
 }
 
 .status-summary div {
@@ -164,11 +165,6 @@
   display: none;
 }
 
-.own {
-  align-self: stretch;
-  margin-top: var(--space-2);
-}
-
 .ui-section-label > app-admin-mark {
   margin-left: var(--space-1);
 }
@@ -230,10 +226,16 @@
 
 /* Avisos de queda: faixa discreta no alto, com o "Entendi" ao lado do texto. */
 .alerts {
+  --row-gap: var(--space-2);
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: var(--space-2);
+  gap: var(--row-gap);
+}
+
+/* O último aviso leva a faixa inteira: o espaço a fechar é o da página. */
+.alerts.row-leaving {
+  --row-gap: var(--space-4);
 }
 
 .alert {
@@ -283,7 +285,21 @@
   border-radius: var(--radius-sm);
 }
 
-/* Manutenção é secundária ao estado do computador e só ocupa espaço quando a pessoa pede. */
+/* O aviso da atualização pode passar de uma linha: canto de cartão no lugar da pílula. */
+.attention {
+  margin: var(--space-2) 0 0;
+  border-radius: var(--radius-sm);
+}
+
+.facts {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-1);
+}
+
+/* Detalhes e manutenção são secundários ao estado do computador e só ocupam espaço quando a pessoa pede. */
+.about,
 .maintenance {
   border-top: 1px solid var(--a-line);
 }

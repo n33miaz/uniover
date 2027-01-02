@@ -41,9 +41,9 @@ suíte não roda.
 - `Modules__Identity__TotpKey`: chave aleatória de **32 bytes em base64**, guardada como segredo no ambiente da API.
   Sem ela, o cadastro do autenticador fica indisponível. Preserve a mesma chave entre deploys; perdê-la impede
   validar os autenticadores já cadastrados.
-- `Modules__Identity__RecoveryEmail__Enabled=true` ativa o envio de links de redefinição. Deixe desligado até
-  configurar e testar o provedor. A página de recuperação consulta a disponibilidade e não oferece envio enquanto
-  o recurso estiver desligado.
+- `Modules__Identity__RecoveryEmail__Enabled=true` ativa o envio de links de redefinição (padrão `false`). Ligue por
+  último, com o provedor já configurado, e confira em seguida: ver "Ligar e conferir o envio". A página de recuperação
+  consulta a disponibilidade e não oferece envio enquanto o recurso estiver desligado.
 - `Modules__Identity__RecoveryEmail__Provider`: `Gmail` para envio pela Gmail API por HTTPS, ou `Resend` (padrão).
   O valor vem só da configuração. SMTP não funciona no Render Free.
 - Para `Gmail`: `Modules__Identity__RecoveryEmail__GmailClientId`, `Modules__Identity__RecoveryEmail__GmailClientSecret`
@@ -59,6 +59,56 @@ A resposta ao pedido de recuperação é sempre neutra, inclusive para endereço
 20 minutos e só pode ser usado uma vez. Falhas do provedor aparecem no log só como código de status ou código
 OAuth; endereço, link e credenciais nunca são registrados.
 
+### Ligar e conferir o envio
+
+1. Escolha o provedor: o **Gmail** não precisa de domínio; o **Resend** precisa de um domínio verificado. Siga a seção
+   dele abaixo.
+2. Grave os nomes no painel do host, nunca no repositório. Todos começam com `Modules__Identity__RecoveryEmail__`:
+
+   | Nome                | Gmail                           | Resend                          | Segredo |
+   | ------------------- | ------------------------------- | ------------------------------- | ------- |
+   | `Provider`          | `Gmail`                         | `Resend`                        | não     |
+   | `From`              | endereço da conta que autorizou | remetente do domínio verificado | não     |
+   | `AppBaseUrl`        | origem HTTPS do aplicativo      | origem HTTPS do aplicativo      | não     |
+   | `GmailClientId`     | ID do cliente OAuth             | não usa                         | não     |
+   | `GmailClientSecret` | segredo do cliente OAuth        | não usa                         | sim     |
+   | `GmailRefreshToken` | token de atualização            | não usa                         | sim     |
+   | `ApiKey`            | não usa                         | chave de envio                  | sim     |
+   | `Enabled`           | `true`, por último              | `true`, por último              | não     |
+
+3. Reinicie o serviço. Com `Enabled=true` e um valor faltando ou malformado, a API não sobe e o erro cita
+   `RecoveryEmail`. Se subiu, o log tem uma linha com o estado: `Recovery e-mail is on, provider Gmail.` ou
+   `Recovery e-mail is off.`
+4. Confira a chave geral, sem entrar na conta: `GET /api/v1/identity/auth/password/recovery/availability` responde
+   `{"enabled":true}`. Isso diz que o envio está ligado, não que o provedor aceita.
+5. Prove o envio: o mesmo caminho com `POST`, com a sessão do dono, manda uma mensagem de teste (sem link) para o
+   endereço da própria conta do dono e responde `200` com um código fixo. Ainda não há botão no app: com a conta do dono
+   aberta, copie o token do cabeçalho `Authorization` de um pedido qualquer, nas ferramentas do navegador.
+
+   ```
+   curl -X POST -H "Authorization: Bearer $TOKEN" \
+     https://<origem>/api/v1/identity/auth/password/recovery/availability
+   ```
+
+   | `result`      | O que aconteceu                                     | O que fazer                                                                 |
+   | ------------- | --------------------------------------------------- | --------------------------------------------------------------------------- |
+   | `sent`        | O provedor aceitou a mensagem.                      | Confira a caixa de entrada e o spam.                                        |
+   | `disabled`    | `Enabled` não está `true`.                          | Volte ao passo 2.                                                           |
+   | `refused`     | O provedor respondeu, mas não aceitou.              | Veja no log o código de status ou OAuth; confira credencial, `From` e cota. |
+   | `unreachable` | O provedor não respondeu a tempo, ou a rede falhou. | Tente de novo; se continuar, veja a situação do provedor e a saída do host. |
+
+   Outra conta recebe `403`. O limite é o da política `login` (`RateLimiting:login`, 5 por minuto por IP). A resposta
+   e o log nunca levam endereço, credencial ou texto do provedor.
+
+### Configurar o envio pelo Resend
+
+1. Crie a conta no Resend e adicione um domínio (ou subdomínio) seu em **Domains**.
+2. Crie no DNS do domínio os registros que o painel mostrar e espere a situação **Verified**. Sem domínio verificado, o
+   Resend só entrega para o endereço da própria conta: o teste do dono pode passar e as outras pessoas não receberem.
+3. Em **API Keys**, crie uma chave só de envio (**Sending access**) restrita a esse domínio. Ela aparece uma vez.
+4. Grave os nomes da coluna Resend da tabela acima, `Enabled` por último, e siga a partir do passo 3 de
+   "Ligar e conferir o envio".
+
 ### Configurar o envio pelo Gmail
 
 1. No Google Cloud Console, crie um projeto (sem faturamento) e ative a **Gmail API**.
@@ -72,8 +122,8 @@ OAuth; endereço, link e credenciais nunca são registrados.
 5. No OAuth 2.0 Playground, em configurações, marque **Use your own OAuth credentials** com o ID e o segredo,
    autorize `https://www.googleapis.com/auth/gmail.send` com a conta remetente e troque o código por tokens. Copie
    o *refresh token*.
-6. No painel do host, grave os nomes acima (Provider=`Gmail`, os três `Gmail*`, `From`, `AppBaseUrl`) e só por
-   último `Enabled=true`. Reinicie o serviço e peça uma recuperação para uma conta de teste.
+6. Grave os nomes da coluna Gmail da tabela acima, `Enabled` por último, e siga a partir do passo 3 de
+   "Ligar e conferir o envio".
 
 Se o log registrar `invalid_grant`, a autorização foi revogada ou venceu: gere outro token de atualização (passo 5)
 e troque `GmailRefreshToken`.

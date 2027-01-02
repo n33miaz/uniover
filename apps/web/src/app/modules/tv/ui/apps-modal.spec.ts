@@ -70,6 +70,9 @@ describe('AppsModal', () => {
     await render();
     expect(names('apps-modal-shown')).toEqual(['Letra', 'Netflix']);
     expect(names('apps-modal-hidden')).toEqual(['Zebra', 'YouTube', 'Plex', 'Rádio']);
+    const tiles = [...root.querySelectorAll('.row .fallback')];
+    expect(tiles.map((tile) => tile.textContent?.trim())).toEqual(['L', 'P', 'R']);
+    expect(tiles.every((tile) => tile.querySelector('svg.symbol') !== null)).toBe(true);
     move('s1', 'down').click();
     await render();
     expect(store.reorder).toHaveBeenCalledWith(['s3', 's2', 's1', 's4', 's5', 's6']);

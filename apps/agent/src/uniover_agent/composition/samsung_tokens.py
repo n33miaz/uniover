@@ -20,7 +20,7 @@ from dataclasses import asdict, replace
 from typing import NamedTuple
 
 from uniover_agent.config import Settings
-from uniover_agent.core.tv.access import PhonePermission
+from uniover_agent.core.tv.access import PhonePermission, phone_token_fits
 from uniover_agent.core.tv.locator import normalize_id
 from uniover_agent.ports import SecretStore
 
@@ -32,6 +32,16 @@ SAMSUNG_FIRST_START_KEY = "samsung-cert-first-start"
 class SavedToken(NamedTuple):
     token: str
     certificate: str | None
+
+
+class KeptPermission(NamedTuple):
+    """A permission of the phone in the vault. `delivery` installed it, and only its `drop` erases
+    it; `None` in an entry written before deliveries were recorded."""
+
+    tv_id: str
+    permission: PhonePermission
+    refused: bool
+    delivery: str | None
 
 
 def samsung_token_name(tv_name: str) -> str:
@@ -316,53 +326,62 @@ def _phone_name_key(name: str) -> str:
     return f"samsung-phone-of:{name}"
 
 
-def keep_phone_permission(
-    secrets: SecretStore,
-    tv_id: str,
-    names: Iterable[str],
-    permission: PhonePermission,
-    *,
-    refused: bool,
-) -> None:
-    """One entry, so that no stop halfway leaves a token without its certificate or its mark."""
+def keep_phone_permission(secrets: SecretStore, names: Iterable[str], kept: KeptPermission) -> None:
+    """One entry, so that no stop halfway leaves a token without its certificate, its mark or the
+    delivery that installed it."""
     # Without `\u` escapes: an entry of the vault of Windows holds 2,560 bytes.
-    entry = json.dumps({**asdict(permission), "refused": refused}, ensure_ascii=False)
-    secrets.set(_phone_key(tv_id), entry)
+    entry = {**asdict(kept.permission), "refused": kept.refused, "delivery": kept.delivery}
+    secrets.set(_phone_key(kept.tv_id), json.dumps(entry, ensure_ascii=False))
     for name in names:
-        secrets.set(_phone_name_key(name), tv_id)
+        secrets.set(_phone_name_key(name), kept.tv_id)
 
 
-def _phone_entry(secrets: SecretStore, tv_id: str) -> tuple[PhonePermission, bool] | None:
+def read_phone_permission(secrets: SecretStore, tv_id: str) -> KeptPermission | None:
     raw = secrets.get(_phone_key(tv_id))
     if raw is None:
         return None
     try:
         entry = json.loads(raw)
-        refused = entry.pop("refused")
-        return PhonePermission(**entry), refused is not False
+        refused, delivery = entry.pop("refused"), entry.pop("delivery", None)
+        permission = PhonePermission(**entry)
     except ValueError, TypeError, KeyError, AttributeError:
         return None
+    if not phone_token_fits(permission.token):
+        return None
+    return KeptPermission(tv_id, permission, refused is not False, delivery)
+
+
+def phone_permission_ids(
+    secrets: SecretStore, tv_ids: Iterable[str], names: Iterable[str]
+) -> tuple[str, ...]:
+    """Every id a permission of one TV may be kept under: those its names lead to, then `tv_ids`."""
+    named = [found for name in names if (found := secrets.get(_phone_name_key(name)))]
+    return tuple(dict.fromkeys((*named, *tv_ids)))
 
 
 def find_phone_permission(
     secrets: SecretStore, tv_ids: Iterable[str], names: Iterable[str]
-) -> tuple[str, PhonePermission] | None:
-    """The one of this TV that no TV refused, and the id it is kept under."""
-    named = [found for name in names if (found := secrets.get(_phone_name_key(name)))]
-    for tv_id in dict.fromkeys((*named, *tv_ids)):
-        entry = _phone_entry(secrets, tv_id)
-        if entry is not None and not entry[1]:
-            return tv_id, entry[0]
+) -> KeptPermission | None:
+    """The one of this TV that no TV refused."""
+    for tv_id in phone_permission_ids(secrets, tv_ids, names):
+        entry = read_phone_permission(secrets, tv_id)
+        if entry is not None and not entry.refused:
+            return entry
     return None
 
 
 def change_phone_permission(
-    secrets: SecretStore, tv_id: str, *, token: str | None = None, refused: bool = False
+    secrets: SecretStore, used: KeptPermission, *, token: str | None = None, refused: bool = False
 ) -> None:
-    """A renewed token or the mark; one that `drop` deleted does not come back."""
-    if (entry := _phone_entry(secrets, tv_id)) is not None:
-        permission = replace(entry[0], token=token) if token else entry[0]
-        keep_phone_permission(secrets, tv_id, (), permission, refused=refused)
+    """A renewed token or the mark, on the one in use: one that `drop` deleted does not come back,
+    and one that another delivery installed in its place stays as it is."""
+    if token is not None and not phone_token_fits(token):
+        token = None
+    entry = read_phone_permission(secrets, used.tv_id)
+    if entry is not None and entry.delivery == used.delivery:
+        permission = replace(entry.permission, token=token) if token else entry.permission
+        kept = entry._replace(permission=permission, refused=refused)
+        keep_phone_permission(secrets, (), kept)
 
 
 def forget_phone_permission(secrets: SecretStore, tv_id: str) -> None:

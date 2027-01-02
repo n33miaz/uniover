@@ -34,11 +34,11 @@ describe('AppearancePage', () => {
   describe('theme', () => {
     it('offers light, dark and automatic (default), in the same order as the quick selector', async () => {
       const { el } = await render();
-      const options = Array.from(el.querySelectorAll<HTMLInputElement>('input[name="theme"]'));
+      const options = Array.from(el.querySelectorAll<HTMLInputElement>('input[type="radio"]'));
       expect(options.map((o) => o.value)).toEqual(['light', 'dark', 'auto']);
       expect(options.map((o) => o.checked)).toEqual([false, false, true]);
       expect(el.querySelector('#theme-title')?.textContent?.trim()).toBe('Tema');
-      expect(el.querySelector('fieldset legend')?.textContent?.trim()).toBe('Como o app aparece');
+      expect(el.querySelector('fieldset legend')?.textContent?.trim()).toBe('Tema');
     });
 
     it('shows a sample of each theme, hidden from readers, next to a short label', async () => {
@@ -57,7 +57,7 @@ describe('AppearancePage', () => {
 
     it('choosing dark saves the preference and applies the theme attribute', async () => {
       const { fixture, el } = await render();
-      const dark = el.querySelector<HTMLInputElement>('input[name="theme"][value="dark"]')!;
+      const dark = el.querySelector<HTMLInputElement>('input[type="radio"][value="dark"]')!;
       dark.click();
       fixture.detectChanges();
       expect(localStorage.getItem(themePreferenceStorageKey(ME.id))).toBe('dark');
@@ -83,6 +83,12 @@ describe('AppearancePage', () => {
       expect(document.documentElement.getAttribute('data-theme')).toBe('dark');
       expect(track.style.getPropertyValue('--slide-index')).toBe('1');
     });
+  });
+
+  it('draws the theme with the component of the settings list, not with a copy', async () => {
+    const { el } = await render();
+    expect(el.querySelectorAll('app-theme-segment')).toHaveLength(1);
+    expect(el.querySelectorAll('.preview')).toHaveLength(3);
   });
 
   it('keeps module visibility out of Appearance, so it has one home for customization', async () => {

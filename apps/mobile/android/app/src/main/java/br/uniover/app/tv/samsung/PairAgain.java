@@ -75,6 +75,12 @@ final class PairAgain {
         return entry != null && lasts(entry);
     }
 
+    /** {@code true} only after somebody refused on the TV: a long rest is no answer, and it ends by itself. */
+    synchronized boolean refused(String certificate) throws TvError {
+        Entry entry = loaded().get(certificate);
+        return entry != null && entry.refused;
+    }
+
     /** Somebody refused on the TV. */
     synchronized void add(String certificate) throws TvError {
         Entry entry = loaded().get(certificate);

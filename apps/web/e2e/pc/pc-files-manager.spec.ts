@@ -509,6 +509,88 @@ test('sends to the folder on show, and the file appears in it', async ({ page })
   expect(put?.body?.['folder']).toEqual({ root: 'docs', path: ['Fotos'] });
 });
 
+const SMALL = [320, 375, 768];
+
+test('a file chosen after the files were turned off is not sent, and the reason shows', async ({
+  page,
+}, info) => {
+  pc.status = {
+    ...pc.status,
+    capabilities: [...pc.status.capabilities!, 'pc.files.access.v1'],
+  };
+  let on = true;
+  const answer = pc.files!;
+  pc.files = async (request) =>
+    request.path === '/files/access' ? { state: on ? 'on' : 'off' } : answer(request);
+  await open(page, 'Documentos', 'Fotos');
+  await button(page, 'Ações da pasta').click();
+  const picker = page.waitForEvent('filechooser');
+  await button(page, 'Enviar para Esta Pasta').click();
+  const chooser = await picker;
+  // Turned off at the PC while the picker is open.
+  on = false;
+  pc.status = {
+    ...pc.status,
+    capabilities: pc.status.capabilities!.filter((name) => name !== 'pc.files.v1'),
+  };
+  await page.evaluate(() => window.dispatchEvent(new Event('online')));
+  const reason = page.locator('app-pc-files-page > p.ui-notice');
+  await expect(reason).toContainText('Os arquivos pelo celular estão desligados.');
+  await chooser.setFiles([{ name: 'novo.txt', mimeType: 'text/plain', buffer: Buffer.from('a') }]);
+  for (const width of SMALL) {
+    await page.setViewportSize({ width, height: 740 });
+    await expect(reason).toBeInViewport({ ratio: 1 });
+    await expectNoHorizontalScroll(page);
+    await screenshot(page, join(SHOTS, `files-closed-${info.project.name}-${width}.png`));
+  }
+  expect(pc.requests.filter(({ path }) => path === '/files/put')).toHaveLength(0);
+});
+
+for (const closes of [false, true]) {
+  const target = closes ? 'the reason' : 'the trail';
+  test(`with no access to tell, the focus goes to ${target}`, async ({ page }, info) => {
+    pc.status = {
+      ...pc.status,
+      capabilities: [...pc.status.capabilities!, 'pc.files.access.v1'],
+    };
+    let end!: () => void;
+    const finished = new Promise<void>((resolve) => (end = resolve));
+    const answer = pc.files!;
+    pc.files = async (request) => {
+      if (request.path === '/files/access') return { state: 'on' };
+      if (request.path !== '/files/access/off') return answer(request);
+      await finished;
+      return { state: 'off' };
+    };
+    // Opened at the narrowest size, where the way has the least room.
+    await page.setViewportSize({ width: SMALL[0], height: 740 });
+    await open(page, 'Documentos');
+    const off = page.locator('app-pc-files-access [data-action="files-off"]');
+    await off.click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Desligar', exact: true }).click();
+    // While the request is on its way, the PC stops telling about the access.
+    const gone = closes ? ['pc.files.access.v1', 'pc.files.v1'] : ['pc.files.access.v1'];
+    pc.status = {
+      ...pc.status,
+      capabilities: pc.status.capabilities!.filter((name) => !gone.includes(name)),
+    };
+    await page.evaluate(() => window.dispatchEvent(new Event('online')));
+    await expect(off).toHaveCount(0);
+    end();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    const focused = closes ? page.locator('app-pc-files-page > p.ui-notice') : here(page);
+    await expect(focused).toBeFocused();
+    for (const width of SMALL) {
+      await page.setViewportSize({ width, height: 740 });
+      // A change of size alone does not scroll the way to its end again.
+      await expect(focused).toBeInViewport(closes ? { ratio: 1 } : undefined);
+      await expectNoHorizontalScroll(page);
+      const name = `files-focus-${closes ? 'closed' : 'open'}-${info.project.name}-${width}.png`;
+      await screenshot(page, join(SHOTS, name));
+    }
+  });
+}
+
 test('a long press starts the selection', async ({ page }) => {
   await open(page, 'Documentos');
   const box = (await row(page, 'lista.txt').boundingBox())!;
@@ -530,6 +612,28 @@ test('at 360 px the bar ends with the screen and no action takes three lines', a
   for (const label of await bar(page).locator('.actions span').all()) {
     expect((await label.boundingBox())!.height).toBeLessThan(20);
   }
+});
+
+test('at 360 px the row of the access stays above the bar', async ({ page }) => {
+  pc.status = {
+    ...pc.status,
+    capabilities: [...pc.status.capabilities!, 'pc.files.access.v1'],
+  };
+  const answer = pc.files!;
+  pc.files = async (request) =>
+    request.path === '/files/access'
+      ? { state: 'on', at: '2026-12-01T12:00:00Z' }
+      : answer(request);
+  await page.setViewportSize({ width: 360, height: 740 });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await open(page, 'Documentos');
+  const access = page.locator('app-pc-files-access .ui-group');
+  await expect(access).toBeVisible();
+  await select(page, 'lista.txt');
+  const box = (await bar(page).locator('.bar').boundingBox())!;
+  expect(Math.round(box.y + box.height)).toBe(740);
+  const above = (await access.boundingBox())!;
+  expect(above.y + above.height).toBeLessThanOrEqual(box.y);
 });
 
 test('the way that does not fit fades at the edge instead of being cut', async ({ page }) => {

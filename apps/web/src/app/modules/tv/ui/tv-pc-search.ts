@@ -1,6 +1,7 @@
 import {
   Component,
   OnDestroy,
+  computed,
   effect,
   inject,
   input,
@@ -12,6 +13,8 @@ import { PressFx } from '../../../shared/ui/press-fx';
 import { AddFoundTv, AddPc, AddScanStatus, PHONE_PC, TvAddApi } from '../data/tv-add-api';
 import { addFailureText, addNoListText } from '../data/tv-add-failure';
 import { tvShortName } from '../data/tv-name';
+import { type PcStep, TvPcOpen } from '../data/tv-pc-open';
+import { awayText } from '../data/tv-store';
 import { TvStore } from '../data/tv-store';
 import type { TvSummary } from '../data/tv-types';
 
@@ -24,13 +27,14 @@ interface Look {
 /** What the page says after the PCs looked: one sentence and what one tap does. */
 interface Answer {
   readonly text: string;
-  readonly act: 'retry' | 'choose' | 'open';
+  readonly act: 'retry' | 'choose' | 'open' | 'bring-again' | 'bring' | 'bring-anyway';
   /** `open`: the TV of the account that the PC controls. */
   readonly tv?: TvSummary;
 }
 
 /**
- * A TV without a PC was opened where only a PC could reach it: the PCs of the account that are on look for it, with no
+ * A TV without a PC was opened where only a PC could reach it. The PC that is known to have it is asked first (`TvPcOpen`);
+ * with no such way, the PCs of the account that are on look for it, with no
  * tap. Nothing tells yet which TV of the PC is the one of the phone, so a TV of the same kind is only shown to the person,
  * who says which it is; with none of the kind, this one is not there.
  */
@@ -38,12 +42,15 @@ interface Answer {
   selector: 'app-tv-pc-search',
   imports: [PressFx],
   template: `
-    @if (answer(); as told) {
+    @if (told(); as told) {
       <p role="status">{{ told.text }}</p>
       <button #act type="button" class="ui-btn secondary" appPressFx (click)="run(told, act)">
         @switch (told.act) {
-          @case ('retry') {
-            <ng-container i18n="@@tv.pc-search.retry">Tentar de Novo</ng-container>
+          @case ('bring') {
+            <ng-container i18n="@@tv.pc-search.bring">Trazer o PC</ng-container>
+          }
+          @case ('bring-anyway') {
+            <ng-container i18n="@@tv.pc-search.bring-anyway">Usar Mesmo Assim</ng-container>
           }
           @case ('choose') {
             <ng-container i18n="@@tv.pc-search.choose">Escolher a TV</ng-container>
@@ -51,8 +58,22 @@ interface Answer {
           @case ('open') {
             <ng-container i18n="@@tv.pc-search.open">Abrir Esta TV</ng-container>
           }
+          @default {
+            <ng-container i18n="@@tv.pc-search.retry">Tentar de Novo</ng-container>
+          }
         }
       </button>
+      @if (told.act === 'bring-anyway') {
+        <button
+          type="button"
+          class="ui-btn secondary"
+          appPressFx
+          (click)="pc.leave()"
+          i18n="@@tv.pc-search.leave"
+        >
+          Deixar Como Está
+        </button>
+      }
     } @else {
       <p role="status" i18n="@@tv.pc-search.looking">Procurando esta TV pelo PC…</p>
     }
@@ -79,23 +100,31 @@ interface Answer {
 export class TvPcSearch implements OnDestroy {
   private readonly api = inject(TvAddApi);
   private readonly store = inject(TvStore);
+  protected readonly pc = inject(TvPcOpen);
 
   readonly tv = input.required<TvSummary>();
   /** The person has to say which TV it is, in "Conectar nova TV". */
   readonly connect = output<HTMLElement>();
 
-  protected readonly answer = signal<Answer | null>(null);
+  private readonly answer = signal<Answer | null>(null);
+  /** What the page says now; nothing while a PC is looked for or on its way. */
+  protected readonly told = computed(() => {
+    const step = this.pc.step();
+    return step?.status === 'search' ? this.answer() : step && answerOf(step);
+  });
   /** Only the last search counts. */
   private turn = 0;
 
   constructor() {
-    let last: string | null = null;
     effect(() => {
-      // The list is read again often: only another TV starts another search.
-      const { id } = this.tv();
-      if (id === last) return;
-      last = id;
-      untracked(() => void this.look());
+      // The list is read again often: only another TV, or another answer about its PC, starts another search.
+      const step = this.pc.step();
+      if (step?.status === 'search') untracked(() => void this.look());
+    });
+    effect(() => {
+      const tv = this.tv();
+      this.pc.step();
+      untracked(() => this.pc.arrive(tv));
     });
   }
 
@@ -106,7 +135,8 @@ export class TvPcSearch implements OnDestroy {
   protected run(answer: Answer, button: HTMLElement): void {
     if (answer.act === 'retry') void this.look();
     else if (answer.act === 'open' && answer.tv) this.store.selectTv(answer.tv.id);
-    else this.connect.emit(button);
+    else if (answer.act === 'choose') this.connect.emit(button);
+    else this.pc.bring(answer.act === 'bring-anyway');
   }
 
   private async look(): Promise<void> {
@@ -189,6 +219,33 @@ export class TvPcSearch implements OnDestroy {
           : $localize`:@@tv.pc-search.many:O PC ${pc.name}:pc: vê ${items.length}:count: TVs deste tipo na rede dele. Escolha qual é esta.`,
       act: 'choose',
     };
+  }
+}
+
+function answerOf(step: PcStep): Answer | null {
+  switch (step.status) {
+    case 'in_use': {
+      // "a TV Sala", and not "a TV TV Sala".
+      const name = step.inUseTv.replace(/^TV\s+/i, '');
+      return {
+        text: $localize`:@@tv.pc-search.taken:Outra pessoa está usando a TV ${name}:tv: por este PC.`,
+        act: 'bring-anyway',
+      };
+    }
+    case 'not_found':
+      return {
+        text: $localize`:@@tv.pc-search.not-found:O PC ${step.pc}:pc: não encontrou esta TV agora. A TV pode estar desligada.`,
+        act: 'bring-again',
+      };
+    case 'failed':
+      return {
+        text: $localize`:@@tv.pc-search.failed:Não deu para abrir esta TV pelo PC agora.`,
+        act: 'bring-again',
+      };
+    case 'elsewhere':
+      return { text: awayText(), act: 'bring' };
+    default:
+      return null;
   }
 }
 

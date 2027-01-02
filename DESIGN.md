@@ -187,6 +187,7 @@ Cor e força mudam com o tema: `--a-shadow: 23 32 26` e `--shadow-k: 1` no claro
 | `--shadow-2` | `0 1px 1px` 0.04, `0 3px 4px -1px` 0.05, `0 7px 10px -3px` 0.06, `0 16px 24px -8px` 0.09 | Cartão em destaque, faixa, hover |
 | `--shadow-3` | `0 -1px 2px` 0.06, `0 -4px 8px -2px` 0.08, `0 -12px 24px -6px` 0.12, `0 -28px 56px -12px` 0.2 | Folha e diálogo (para cima) |
 | `--shadow-bar` | `0 -1px 2px` 0.03, `0 -6px 16px -4px` 0.07 | Barra colada embaixo |
+| `--shadow-lift` | `0 2px 4px` 0.12, `0 8px 16px` 0.22 | Item levantado para arrastar |
 | `--a-glow` | `0 2px 5px -2px` e `0 8px 16px -8px` do acento, força `--glow-mix` (36% no claro, 18% no escuro) | Luz sob `.ui-btn.primary`, somada à sombra |
 | `--a-sheen` | `rgb(255 255 255 / 0.16)` | Fio claro no alto de `.ui-btn.primary` |
 

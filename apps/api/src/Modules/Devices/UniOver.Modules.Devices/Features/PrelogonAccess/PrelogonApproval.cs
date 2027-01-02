@@ -179,9 +179,23 @@ internal sealed class PrelogonHandler(
         await WriteAuditAsync(caller, PairingEvents.PcPrelogonApproved, caller.AgentId);
 
         // Writing the line takes time too, and so does the queue of the channel: the proof only leaves if the connection is live by then.
-        var (outcome, left) = await ExchangeAsync(
-            setup, slug, AgentMessageTypes.PrelogonProofV1, setup.ProofId, new JsonObject { ["proof"] = Convert.ToHexStringLower(proof) },
-            setup.Proved.Task, UnlockApprovalHandler.RequestTimeout, CancellationToken.None);
+        PrelogonOutcome? outcome = null;
+        var left = false;
+        try
+        {
+            (outcome, left) = await ExchangeAsync(
+                setup, slug, AgentMessageTypes.PrelogonProofV1, setup.ProofId, new JsonObject { ["proof"] = Convert.ToHexStringLower(proof) },
+                setup.Proved.Task, UnlockApprovalHandler.RequestTimeout, CancellationToken.None);
+        }
+        finally
+        {
+            // The PC turns the input on before it answers: without its answer, only the end of the channel is sure to drop the phone.
+            if (outcome is null || (left && outcome.Reason == PrelogonOutcome.Gone))
+            {
+                await connections.CloseAsync(setup);
+            }
+        }
+
         if (outcome is { Accepted: true })
         {
             return TypedResults.Ok(new PrelogonApprovalResponse(true, null));

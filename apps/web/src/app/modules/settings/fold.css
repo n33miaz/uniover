@@ -1,16 +1,34 @@
-/* A dobra das telas de Configurações: a linha toda abre, com a seta à direita, e o que ela guarda entra com `ui-rise`. */
+/*
+ * A dobra das telas de Configurações e de Dispositivos: a linha toda abre, com a seta à direita, e o que ela guarda entra com
+ * `ui-rise`. Onde o navegador anima uma altura até `auto`, a dobra abre e fecha empurrando o que está abaixo; nos outros abre
+ * de uma vez. A linha de uma lista que sai (`animate.leave`) ou chega depois (`animate.enter`) muda a altura do mesmo jeito.
+ */
 summary {
   display: flex;
   align-items: center;
   gap: var(--space-2);
   min-height: var(--tap);
+  border-radius: var(--radius-xs);
   font-weight: 650;
   cursor: pointer;
   list-style: none;
+  transition: background-color var(--dur-fast) linear;
 }
 
 summary::-webkit-details-marker {
   display: none;
+}
+
+/* A linha responde ao dedo na hora; a cor passa um pouco das bordas do texto, sem mudar o lugar de nada. */
+summary:active {
+  background: var(--a-elev);
+  box-shadow: 0 0 0 var(--space-1) var(--a-elev);
+  transition-duration: 0s;
+}
+
+summary:focus-visible {
+  outline: 2px solid var(--a-accent);
+  outline-offset: 2px;
 }
 
 summary::after {
@@ -22,6 +40,7 @@ summary::after {
   border-width: 0 2px 2px 0;
   content: '';
   transform: translateY(-2px) rotate(45deg);
+  transition: transform var(--dur-base) var(--ease-out);
 }
 
 [open] > summary::after {
@@ -32,8 +51,73 @@ summary::after {
   animation: ui-rise var(--dur-base) var(--ease-out);
 }
 
+@supports (interpolate-size: allow-keywords) and selector(::details-content) {
+  details {
+    interpolate-size: allow-keywords;
+  }
+
+  /* `flow-root`: a margem do que está dentro entra na conta da altura. */
+  details::details-content {
+    display: flow-root;
+    block-size: 0;
+    overflow: clip;
+    transition:
+      block-size var(--dur-base) var(--ease-out),
+      content-visibility var(--dur-base) allow-discrete;
+  }
+
+  /* Aberta e parada, ela não corta o anel do campo em foco: o corte só existe enquanto a altura muda. */
+  details[open]::details-content {
+    block-size: auto;
+    overflow: visible;
+    transition:
+      block-size var(--dur-base) var(--ease-out),
+      content-visibility var(--dur-base) allow-discrete,
+      overflow 0s linear var(--dur-base) allow-discrete;
+  }
+
+  /* Duas vezes a mesma classe: ganha do atraso em cascata de `.ui-stagger`, que faria a linha esperar para sair. */
+  .row-leaving.row-leaving,
+  .row-entering.row-entering {
+    --row-shut: calc(-1 * var(--row-gap, 0px));
+    box-sizing: border-box;
+    overflow: clip;
+    interpolate-size: allow-keywords;
+  }
+
+  .row-entering.row-entering {
+    animation: row-open var(--dur-base) var(--ease-out);
+  }
+
+  .row-leaving.row-leaving {
+    animation: row-open var(--dur-exit) var(--ease-out) reverse forwards;
+    pointer-events: none;
+  }
+}
+
+/* A linha fechada não ocupa nem o espaço entre duas linhas (`--row-gap`, o da lista). */
+@keyframes row-open {
+  from {
+    height: 0;
+    min-height: 0;
+    margin-bottom: var(--row-shut);
+    padding-block: 0;
+    border-block-width: 0;
+    opacity: 0;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
-  [open] > summary ~ * {
+  summary,
+  summary::after,
+  details::details-content,
+  details[open]::details-content {
+    transition: none;
+  }
+
+  [open] > summary ~ *,
+  .row-entering.row-entering,
+  .row-leaving.row-leaving {
     animation: none;
   }
 }

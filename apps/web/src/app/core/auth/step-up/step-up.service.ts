@@ -81,22 +81,31 @@ export class StepUpService {
     this.unsaved.register(() => this.pending !== null, 'secret');
   }
 
-  /** `target`: the one thing the confirmation is worth for, in the actions that the API ties to one. */
-  confirm(action: string, target?: string): Promise<boolean> {
+  /**
+   * `target`: the one thing the confirmation is worth for, in the actions that the API ties to one. `signal` gives up this request
+   * alone, on the screen or still waiting for its turn, where it answers `false` without ever opening.
+   */
+  confirm(action: string, target?: string, signal?: AbortSignal): Promise<boolean> {
     // Fora da lista fechada a API recusa o convidado: sem diálogo, quem pediu mostra a própria recusa.
     const allowed =
       !this.session.isGuest() ||
       GUEST_PASSKEY_ACTIONS.includes(action) ||
       (this.session.manages('people') && PEOPLE_MANAGER_ACTIONS.includes(action));
-    if (!allowed) {
+    if (!allowed || signal?.aborted) {
       return Promise.resolve(false);
     }
     if (this.pending) {
       // Já há um diálogo aberto: o pedido seguinte espera a vez em vez de empilhar diálogos.
-      return this.pending.promise.then(() => this.confirm(action, target));
+      return this.pending.promise.then(() => this.confirm(action, target, signal));
     }
-    if (this.leaving) return this.leaving.then(() => this.confirm(action, target));
-    return this.open(action, target);
+    if (this.leaving) return this.leaving.then(() => this.confirm(action, target, signal));
+    const answer = this.open(action, target);
+    const own = this.pending;
+    const giveUp = () => {
+      if (this.pending === own) this.finish(false);
+    };
+    signal?.addEventListener('abort', giveUp, { once: true });
+    return answer;
   }
 
   /** Botão "Confirmar" do diálogo. */

@@ -1,5 +1,7 @@
 import { TestBed } from '@angular/core/testing';
 import { AddFoundTv, AddPc, TvAddApi } from '../data/tv-add-api';
+import { type PcOpenAnswer, TvPcApi } from '../data/tv-pc-api';
+import { TvPcOpen } from '../data/tv-pc-open';
 import { TvStore } from '../data/tv-store';
 import { FakeTvStore, createFakeTvStore, makeTv } from '../tv-test-kit';
 import { TvPcSearch } from './tv-pc-search';
@@ -126,5 +128,98 @@ describe('TvPcSearch', () => {
     await open();
     expect(api.scan).not.toHaveBeenCalled();
     expect(text()).toContain('já controla outra TV');
+  });
+
+  describe('a TV of the account', () => {
+    const openTv = vi.fn<TvPcApi['open']>();
+    const buttons = () => [...root.querySelectorAll('button')];
+    const names = () => buttons().map((one) => one.textContent?.trim());
+    const openMine = async (answer: PcOpenAnswer | Promise<PcOpenAnswer>, away = false) => {
+      openTv.mockReset().mockReturnValue(Promise.resolve(answer));
+      TestBed.overrideProvider(TvPcApi, { useValue: { open: openTv } });
+      const mine = { ...quarto, isOwner: true, ...(away && { away }) };
+      store.tvs.set([mine]);
+      TestBed.runInInjectionContext(() => TestBed.inject(TvPcOpen).start());
+      TestBed.tick();
+      fixture = TestBed.createComponent(TvPcSearch);
+      root = fixture.nativeElement;
+      fixture.componentRef.setInput('tv', mine);
+      fixture.detectChanges();
+      await settle();
+    };
+
+    it('waits with the same calm line, and looks with no PC meanwhile', async () => {
+      await openMine(new Promise<never>(() => undefined));
+      expect(openTv).toHaveBeenCalledExactlyOnceWith('quarto', false);
+      expect(text()).toBe('Procurando esta TV pelo PC…');
+      expect(api.pcs).not.toHaveBeenCalled();
+    });
+
+    it('goes on waiting while the PC that took the TV comes back', async () => {
+      await openMine({ status: 'ok', tvId: 'quarto' });
+      expect(text()).toBe('Procurando esta TV pelo PC…');
+      expect(buttons()).toEqual([]);
+    });
+
+    it('says which TV somebody else is using, and goes on only if the person says so', async () => {
+      await openMine({ status: 'in_use', inUseTv: 'TV Sala' });
+      expect(text()).toContain('Outra pessoa está usando a TV Sala por este PC.');
+      expect(names()).toEqual(['Usar Mesmo Assim', 'Deixar Como Está']);
+      buttons()[0].click();
+      await settle();
+      expect(openTv.mock.calls).toEqual([
+        ['quarto', false],
+        ['quarto', true],
+      ]);
+    });
+
+    it('leaves the PC where it is, with the way to bring it later', async () => {
+      await openMine({ status: 'in_use', inUseTv: 'Sala' });
+      buttons()[1].click();
+      await settle();
+      expect(openTv).toHaveBeenCalledOnce();
+      expect(text()).toContain('O PC desta TV está em outra TV agora.');
+      expect(names()).toEqual(['Trazer o PC']);
+      buttons()[0].click();
+      await settle();
+      expect(openTv).toHaveBeenLastCalledWith('quarto', false);
+    });
+
+    it('names the PC that did not find the TV, and never says that the PC is off', async () => {
+      await openMine({ status: 'not_found', pc: 'Notebook' });
+      expect(text()).toContain(
+        'O PC Notebook não encontrou esta TV agora. A TV pode estar desligada.',
+      );
+      expect(names()).toEqual(['Tentar de Novo']);
+      expect(text()).not.toMatch(/PC (está )?desligado|ligue (o|um) PC/i);
+      buttons()[0].click();
+      await settle();
+      expect(openTv).toHaveBeenCalledTimes(2);
+    });
+
+    it('offers to try again when nobody gave a clear answer', async () => {
+      await openMine({ status: 'failed' });
+      expect(text()).toContain('Não deu para abrir esta TV pelo PC agora.');
+      expect(names()).toEqual(['Tentar de Novo']);
+      expect(api.pcs).not.toHaveBeenCalled();
+      buttons()[0].click();
+      await settle();
+      expect(openTv).toHaveBeenCalledTimes(2);
+    });
+
+    it('searches as before when there is no way by this route', async () => {
+      await openMine({ status: 'search' });
+      await settle();
+      // The list is read again often, and that is no new search.
+      fixture.componentRef.setInput('tv', { ...quarto, isOwner: true });
+      fixture.detectChanges();
+      await settle();
+      expect(api.scan).toHaveBeenCalledExactlyOnceWith('pc-sala');
+      expect(text()).toContain('O PC Sala não encontrou esta TV na rede dele.');
+      buttons()[0].click();
+      await settle();
+      expect(api.scan).toHaveBeenCalledTimes(2);
+      expect(openTv).toHaveBeenCalledOnce();
+    });
   });
 });

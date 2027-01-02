@@ -19,6 +19,7 @@ internal sealed class ProbeSession : IAgentSession
     private readonly TaskCompletionSource _turn = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly PrelogonConnections _connections;
     private volatile bool _holding;
+    private volatile bool _failing;
 
     private ProbeSession(string slug, PrelogonConnections connections)
     {
@@ -30,6 +31,9 @@ internal sealed class ProbeSession : IAgentSession
 
     /// <summary>Completes when a frame is waiting in the queue, after <see cref="Hold"/>.</summary>
     public Task Queued => _queued.Task;
+
+    /// <summary>Whether the API closed this channel, and how.</summary>
+    public AgentCloseReason? Closed { get; private set; }
 
     /// <summary>How many frames left and were not read by the test.</summary>
     public int Written => _written.Reader.Count;
@@ -50,6 +54,9 @@ internal sealed class ProbeSession : IAgentSession
     public void Report(string state) => _connections.RecordState(this, state);
 
     public void Hold() => _holding = true;
+
+    /// <summary>From now on a frame starts to leave and the sending fails: nobody knows whether the PC received it.</summary>
+    public void FailSending() => _failing = true;
 
     /// <summary>The queue moves: the frames that wait reach their turn.</summary>
     public void Release() => _turn.TrySetResult();
@@ -83,10 +90,14 @@ internal sealed class ProbeSession : IAgentSession
             await _turn.Task.WaitAsync(FakeAgent.Patience, cancellationToken);
         }
 
-        return permit(() => _written.Writer.TryWrite(JsonSerializer.Deserialize<JsonElement>(envelope.Span)));
+        return permit(() => _written.Writer.TryWrite(JsonSerializer.Deserialize<JsonElement>(envelope.Span))) && !_failing;
     }
 
-    public Task CloseAsync(AgentCloseReason reason, CancellationToken cancellationToken) => Task.CompletedTask;
+    public Task CloseAsync(AgentCloseReason reason, CancellationToken cancellationToken)
+    {
+        Closed = reason;
+        return Task.CompletedTask;
+    }
 
     public ValueTask DisposeAsync() => ValueTask.CompletedTask;
 }

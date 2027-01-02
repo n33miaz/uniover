@@ -5,6 +5,7 @@ import type { components } from '../../core/api/generated/schema';
 import { APP_CONFIG } from '../../core/config/app-config';
 import { FOLLOWS_JOINED } from '../../core/api/tv-join';
 import { AgentDiagnostics, readAgentDiagnostics } from './agent-diagnostics';
+import { SessionEnds, readSessionEnds } from './session-ends';
 import { AgentParity, ParityReport, readParityReport } from './system-api-parity';
 import { SystemTvKind, TvItem, readTv, readTvKind, readTvOrThrow } from './system-tv';
 
@@ -259,6 +260,15 @@ export class SystemApi {
   capacity(): Promise<CapacityReport> {
     return firstValueFrom(
       this.http.get<CapacityReport>(`${APP_CONFIG.apiBase}/v1/identity/capacity`),
+    );
+  }
+
+  /** Por que as sessões acabaram, em 7 e 30 dias (só o administrador). */
+  async sessionEnds(): Promise<SessionEnds> {
+    return readSessionEnds(
+      await firstValueFrom(
+        this.http.get<unknown>(`${APP_CONFIG.apiBase}/v1/identity/session-ends`),
+      ),
     );
   }
 

@@ -85,10 +85,7 @@ test.describe('Início: o cartão do PC não pisca', () => {
     for (const look of await looks(page)) expect(look).not.toMatch(/planned|soon/);
 
     hold.release();
-    await expect(card(page).locator('a.card-link')).toHaveAttribute(
-      'aria-label',
-      'PC: Abrir controle',
-    );
+    await expect(card(page).locator('a.card-link')).toHaveText('Abrir PC');
     for (const look of await looks(page)) expect(look).not.toMatch(/planned|soon/);
   });
 

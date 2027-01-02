@@ -41,30 +41,42 @@ describe('ClimateAvailability', () => {
     expect(climate.available()).toBe(true);
   });
 
-  it.each([
-    ['on', 200, true],
-    ['off', 404, false],
-  ])('asks once a day when the module is %s, even after a new opening', async (_, status, on) => {
+  it('asks once a day when the module is on, even after a new opening', async () => {
     const asked = open().ask();
-    http.expectOne(UNITS).flush(status === 200 ? { connection: 'none', units: [] } : null, {
-      status,
-      statusText: 'x',
-    });
+    http.expectOne(UNITS).flush({ connection: 'none', units: [] });
     await asked;
 
     const again = open();
     await again.ask();
     http.expectNone(UNITS);
-    expect(again.available()).toBe(on);
+    expect(again.available()).toBe(true);
 
     vi.setSystemTime(new Date(2026, 9, 19, 9, 0));
     const nextDay = open();
     const askedAgain = nextDay.ask();
     // Yesterday's answer holds the card in place while today's is on its way.
-    expect(nextDay.available()).toBe(on);
+    expect(nextDay.available()).toBe(true);
     http.expectOne(UNITS).flush(null, { status: 404, statusText: 'x' });
     await askedAgain;
     expect(nextDay.available()).toBe(false);
+  });
+
+  it('asks again about the air after a start that had found it off', async () => {
+    const climate = open();
+    const asked = climate.ask();
+    http.expectOne(UNITS).flush(null, { status: 404, statusText: 'x' });
+    await asked;
+    // No other question while the app is running.
+    await climate.ask();
+    http.expectNone(UNITS);
+    expect(climate.available()).toBe(false);
+
+    const again = open();
+    const askedAgain = again.ask();
+    expect(again.available()).toBe(false);
+    http.expectOne(UNITS).flush({ connection: 'none', units: [] });
+    await askedAgain;
+    expect(again.available()).toBe(true);
   });
 
   it('keeps no answer from a failure and asks again', async () => {

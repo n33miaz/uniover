@@ -246,6 +246,17 @@ class FolderStore:
             self.open_files -= 1
             file.close()
 
+    def identity(self, path: Sequence[str]) -> str:
+        with self.read(path):
+            info = self.root.joinpath(*path).stat()
+        return f"{info.st_ino:x}-{info.st_size:x}-{info.st_mtime_ns:x}"
+
+    def discard(self, path: Sequence[str], identity: str) -> bool:
+        if self.identity(path) != identity:
+            return False
+        self.root.joinpath(*path).unlink()
+        return True
+
     def cancel(self, transfer: str) -> None:
         self.part(transfer).unlink(missing_ok=True)
 

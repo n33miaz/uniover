@@ -28,6 +28,9 @@ from .pc_clipboard_query_v1 import PcClipboardQueryV1Message
 from .pc_clipboard_set_v1 import PcClipboardSetV1Message
 from .pc_clipboard_v1 import PcClipboardV1Message
 from .pc_device_state_v1 import PcDeviceStateV1Message
+from .pc_files_access_off_v1 import PcFilesAccessOffV1Message
+from .pc_files_access_query_v1 import PcFilesAccessQueryV1Message
+from .pc_files_access_v1 import PcFilesAccessV1Message
 from .pc_files_cancel_v1 import PcFilesCancelV1Message
 from .pc_files_change_v1 import PcFilesChangeV1Message
 from .pc_files_get_begin_v1 import PcFilesGetBeginV1Message
@@ -79,6 +82,7 @@ from .prelogon_state_v1 import PrelogonStateV1Message
 from .presence_state_v1 import PresenceStateV1Message
 from .tv_access_begin_v1 import TvAccessBeginV1Message
 from .tv_access_drop_v1 import TvAccessDropV1Message
+from .tv_access_drop_v2 import TvAccessDropV2Message
 from .tv_access_offer_v1 import TvAccessOfferV1Message
 from .tv_access_put_v1 import TvAccessPutV1Message
 from .tv_adb_rebind_v1 import TvAdbRebindV1Message
@@ -144,6 +148,9 @@ MESSAGE_MODELS: dict[str, type[BaseModel]] = {
     "pc.clipboard.set.v1": PcClipboardSetV1Message,
     "pc.clipboard.v1": PcClipboardV1Message,
     "pc.device.state.v1": PcDeviceStateV1Message,
+    "pc.files.access.off.v1": PcFilesAccessOffV1Message,
+    "pc.files.access.query.v1": PcFilesAccessQueryV1Message,
+    "pc.files.access.v1": PcFilesAccessV1Message,
     "pc.files.cancel.v1": PcFilesCancelV1Message,
     "pc.files.change.v1": PcFilesChangeV1Message,
     "pc.files.get.begin.v1": PcFilesGetBeginV1Message,
@@ -195,6 +202,7 @@ MESSAGE_MODELS: dict[str, type[BaseModel]] = {
     "presence.state.v1": PresenceStateV1Message,
     "tv.access.begin.v1": TvAccessBeginV1Message,
     "tv.access.drop.v1": TvAccessDropV1Message,
+    "tv.access.drop.v2": TvAccessDropV2Message,
     "tv.access.offer.v1": TvAccessOfferV1Message,
     "tv.access.put.v1": TvAccessPutV1Message,
     "tv.adb.rebind.v1": TvAdbRebindV1Message,

@@ -3,7 +3,7 @@ import { PcAvailability } from '../../../core/modules/pc-availability';
 import { registerUnsavedWork } from '../../../core/pwa/unsaved-work';
 import { PcChoice } from '../../../core/direct/pc-choice';
 import { tick } from '../input/haptics';
-import { LiveTyper, type PasteOutcome, type TextDiff } from '../input/live-typing';
+import { LiveTyper, type PasteKeys, type PasteOutcome, type TextDiff } from '../input/live-typing';
 import { PcArmed } from './pc-armed';
 import { CANCELLED, type PcFailure } from './pc-failure';
 import { slideKeys } from './pc-slides';
@@ -67,7 +67,7 @@ export class PcInput {
       clipboard: (text) =>
         this.sameAccount(() => this.store.writeClipboard(this.clipboardText(text))),
       canPaste: (text) => this.canPaste(text),
-      pasteModifiers: () => (this.availability.status()?.system === 'macos' ? ['WIN'] : ['CTRL']),
+      pasteKeys: () => this.pasteKeys(),
     },
     {
       failed: (failure, kind, droppedEdits) =>
@@ -113,8 +113,8 @@ export class PcInput {
   }
 
   /**
-   * A paste asked by a button: the text on the clipboard of the PC and the paste keys, whole and in the order of the line. The
-   * answer says how it ended. Only with `canPaste`; the caller checks.
+   * A paste asked by a button, in the order of the line: one line is typed, which every program takes; a longer text, or one
+   * with line breaks, goes by the clipboard of the PC and the paste keys. The answer says how it ended.
    */
   pasteText(text: string): Promise<PasteOutcome> {
     const ended = this.typer.pasteText(text);
@@ -128,6 +128,17 @@ export class PcInput {
       this.store.capabilities().includes(PC_CLIPBOARD_CAPABILITY) &&
       clipboardTextFits(this.clipboardText(text))
     );
+  }
+
+  /**
+   * Terminals, and the programs inside them, give Ctrl+V another meaning and still paste with Shift+Insert. A PC from before the
+   * key contract that has Insert keeps Ctrl+V.
+   */
+  private pasteKeys(): PasteKeys {
+    if (this.availability.status()?.system === 'macos') return { key: 'V', modifiers: ['WIN'] };
+    return this.store.supportsKey('INSERT')
+      ? { key: 'INSERT', modifiers: ['SHIFT'] }
+      : { key: 'V', modifiers: ['CTRL'] };
   }
 
   /** O texto como vai à área de transferência: no Windows a quebra de linha é CRLF (o que os programas dele esperam ao colar). */

@@ -17,6 +17,11 @@ export function moduleName(module: string): string {
   return MODULES.find(([permission]) => permission === module)?.[1] ?? '';
 }
 
+/** The first letter of a name, for the round picture of a person. */
+export function initialOf(name: string): string {
+  return [...name.trim()].at(0)?.toLocaleUpperCase('pt-BR') ?? '';
+}
+
 /** The link of an invite: the secret goes in the fragment, that the browser never sends to anybody. */
 export function familyLink(secret: string): string {
   return `${location.origin}/convite?m=familia#${secret}`;

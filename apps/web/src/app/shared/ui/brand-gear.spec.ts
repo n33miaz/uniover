@@ -1,6 +1,6 @@
 import { Component } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { BRAND_GEAR, BRAND_GEAR_TURN, BRAND_STATE_MOTION } from '../../core/brand/brand-state';
+import { BRAND_GEAR_TURN, BRAND_STATE_MOTION } from '../../core/brand/brand-state';
 import { BrandGear } from './brand-gear';
 
 @Component({
@@ -119,6 +119,77 @@ describe('BrandGear soft background', () => {
     expect(styles()).toMatch(/border-radius:\s*50%/);
     expect(styles()).toContain('cubic-bezier(0.22, 0.8, 0.24, 1)');
   });
+
+  it('uses synthetic motion-token timings for host variables and the tap timer', () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    @Component({
+      imports: [BrandGear],
+      providers: [
+        {
+          provide: BRAND_STATE_MOTION,
+          useValue: { fadeMs: 17, spinMs: 23, turnMs: 310, glowInMs: 41, glowOutMs: 73 },
+        },
+      ],
+      template: `<app-brand-gear />`,
+    })
+    class SyntheticMotionHost {}
+
+    const fixture = TestBed.createComponent(SyntheticMotionHost);
+    fixture.detectChanges();
+    const gear: HTMLElement = fixture.nativeElement.querySelector('app-brand-gear');
+
+    expect(gear.style.getPropertyValue('--brand-turn-ms')).toBe('310ms');
+    expect(gear.style.getPropertyValue('--brand-glow-in-ms')).toBe('41ms');
+    expect(gear.style.getPropertyValue('--brand-glow-out-ms')).toBe('73ms');
+
+    gear.dispatchEvent(new Event('pointerdown'));
+    vi.advanceTimersByTime(0);
+    fixture.detectChanges();
+    expect(gear.classList.contains('fx')).toBe(true);
+    vi.advanceTimersByTime(309);
+    fixture.detectChanges();
+    expect(gear.classList.contains('fx')).toBe(true);
+    vi.advanceTimersByTime(1);
+    fixture.detectChanges();
+    expect(gear.classList.contains('fx')).toBe(false);
+  });
+});
+
+describe('BrandGear inside a button', () => {
+  afterEach(() => vi.useRealTimers());
+
+  @Component({
+    imports: [BrandGear],
+    template: `<button type="button"><app-brand-gear /></button>`,
+  })
+  class ButtonHost {}
+
+  it('turns on Enter and Space from the button, but ignores repeat and other keys', () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const fixture = TestBed.createComponent(ButtonHost);
+    fixture.detectChanges();
+    const button = fixture.nativeElement.querySelector('button') as HTMLButtonElement;
+    const gear = fixture.nativeElement.querySelector('app-brand-gear') as HTMLElement;
+    const turnMs = TestBed.inject(BRAND_STATE_MOTION).turnMs;
+    const press = (key: string, repeat = false) => {
+      button.dispatchEvent(new KeyboardEvent('keydown', { key, repeat, bubbles: true }));
+      vi.advanceTimersByTime(0);
+      fixture.detectChanges();
+    };
+
+    press('Enter', true);
+    expect(gear.classList.contains('fx')).toBe(false);
+    press('Escape');
+    expect(gear.classList.contains('fx')).toBe(false);
+
+    for (const key of ['Enter', ' ']) {
+      press(key);
+      expect(gear.classList.contains('fx'), key).toBe(true);
+      vi.advanceTimersByTime(turnMs);
+      fixture.detectChanges();
+      expect(gear.classList.contains('fx'), key).toBe(false);
+    }
+  });
 });
 
 describe('BrandGear pointer styles', () => {
@@ -126,7 +197,7 @@ describe('BrandGear pointer styles', () => {
     (BrandGear as unknown as { ɵcmp: { styles: string[] } }).ɵcmp.styles.join('');
 
   it('turns by whole teeth, so the rest position after a turn is the same drawing', () => {
-    const tooth = 360 / BRAND_GEAR.teeth;
+    const tooth = 360 / 8;
     expect(BRAND_GEAR_TURN.hoverDeg % tooth).toBe(0);
     expect(BRAND_GEAR_TURN.tapDeg % tooth).toBe(0);
     expect(styles()).toContain(`rotate: ${BRAND_GEAR_TURN.hoverDeg}deg`);

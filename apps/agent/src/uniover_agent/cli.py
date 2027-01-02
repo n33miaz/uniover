@@ -89,7 +89,13 @@ def _parser() -> argparse.ArgumentParser:
         "pc-files", help="liga ou desliga a troca de arquivos deste PC com o celular"
     )
     files_states = files_parser.add_subparsers(dest="state", required=True)
-    for state, text in (("on", "liga"), ("off", "desliga"), ("status", "mostra")):
+    # `grant` é só do instalador: a permissão que a pessoa acabou de aceitar na janela dele.
+    for state, text in {
+        "on": "liga",
+        "off": "desliga",
+        "status": "mostra",
+        "grant": argparse.SUPPRESS,
+    }.items():
         files_states.add_parser(state, help=text)
     manager_parser = files_states.add_parser(
         "manager", help="o mesmo para o gerenciador (as pastas do usuário e as mudanças)"
@@ -120,9 +126,20 @@ def _parser() -> argparse.ArgumentParser:
     )
     secure_parser.add_argument(
         "action",
-        choices=("install", "uninstall", "status", "lock-on", "lock-off"),
+        choices=(
+            *("install", "uninstall", "status", "lock-on", "lock-off"),
+            *("prelogon-on", "prelogon-off"),
+        ),
         help="`install` instala, `uninstall` tira, `status` mostra; `lock-on` liga ou atualiza e "
-        "`lock-off` desliga a trava da tela de bloqueio",
+        "`lock-off` desliga a trava da tela de bloqueio; `prelogon-on` liga e `prelogon-off` "
+        "desliga o acesso antes de entrar no Windows",
+    )
+    secure_parser.add_argument(
+        "--extra-range",
+        action="append",
+        default=[],
+        metavar="FAIXA",
+        help="só com `prelogon-on`: faixa de uma VPN roteada (CIDR); repita ou separe por vírgula",
     )
     desktop_service = sub.add_parser("desktop-service", help=argparse.SUPPRESS)
     desktop_service.add_argument("--console", action="store_true", help=argparse.SUPPRESS)

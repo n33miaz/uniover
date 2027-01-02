@@ -32,6 +32,7 @@ from uniover_agent.core import (
     TV_RTC_CAPABILITY,
 )
 from uniover_agent.core.api_features import ApiFeatures
+from uniover_agent.core.command_once import ONCE_CAPABILITY
 from uniover_agent.core.net_wake import (
     NET_WAKE_CAPABILITY,
     net_wake_capabilities,
@@ -39,7 +40,7 @@ from uniover_agent.core.net_wake import (
 from uniover_agent.core.pc.absolute import PC_ABS_CAPABILITY
 from uniover_agent.core.pc.direct import PC_SCREEN_CAPABILITY
 from uniover_agent.core.pc.direct_messages import PC_SCREEN_BLOCKS_CAPABILITY
-from uniover_agent.core.pc.files.messages import PC_FILES_CAPABILITY
+from uniover_agent.core.pc.files.messages import PC_FILES_ACCESS_CAPABILITY, PC_FILES_CAPABILITY
 from uniover_agent.core.pc.focus import PC_TARGET_CAPABILITY
 from uniover_agent.core.pc.handlers import (
     PC_DEVICE_CAPABILITY,
@@ -70,6 +71,7 @@ API_LISTED_CAPABILITIES = frozenset(
     {
         RESTART_CAPABILITY,
         SWAP_CAPABILITY,
+        ONCE_CAPABILITY,
         HANDOVER_CAPABILITY,
         PAIR_CAPABILITY,
         PRESENCE_CAPABILITY,
@@ -107,6 +109,7 @@ API_LISTED_CAPABILITIES = frozenset(
         PC_TARGET_CAPABILITY,
         PC_UNLOCK_CAPABILITY,
         PC_FILES_CAPABILITY,
+        PC_FILES_ACCESS_CAPABILITY,
         NET_WAKE_CAPABILITY,
         SELECT_CAPABILITY,
         TARGET_CAPABILITY,
@@ -151,6 +154,7 @@ def hello_capabilities(  # noqa: PLR0913 - composição
             (
                 RESTART_CAPABILITY,
                 SWAP_CAPABILITY,
+                ONCE_CAPABILITY,
                 # Desligada a passagem, a antiga sai como substituída (4409).
                 *((HANDOVER_CAPABILITY,) if settings.update_handover else ()),
             ),

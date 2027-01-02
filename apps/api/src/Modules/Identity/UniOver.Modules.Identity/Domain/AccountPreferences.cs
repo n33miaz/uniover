@@ -6,8 +6,9 @@ namespace UniOver.Modules.Identity.Domain;
 public sealed record HomeEntry(string Id, bool Enabled);
 
 /// <summary>
-/// O que a conta guarda de personalização, para valer em todo aparelho dela. Hoje só a Início (módulos, ordem e
-/// visibilidade). A linha só existe depois da primeira gravação: conta sem linha usa o padrão, na versão zero.
+/// O que a conta guarda de personalização, para valer em todo aparelho dela: a Início (módulos, ordem e visibilidade) e a
+/// opção de sempre confirmar a entrada pelo QR. A linha só existe depois da primeira gravação: conta sem linha usa o padrão,
+/// na versão zero. Uma linha na versão zero é de quem só mexeu na opção: a Início dela nunca foi gravada.
 /// </summary>
 public sealed class AccountPreferences
 {
@@ -22,10 +23,16 @@ public sealed class AccountPreferences
     public string? HomeJson { get; private set; }
 
     /// <summary>
-    /// Sobe um a cada gravação. O cliente informa em qual versão se baseou: se outro aparelho gravou antes, a versão
+    /// Sobe um a cada gravação da Início (a opção do QR não conta). O cliente informa em qual versão se baseou: se outro aparelho gravou antes, a versão
     /// já não é a mesma e a gravação é recusada, em vez de apagar a mudança mais nova.
     /// </summary>
     public int Version { get; private set; }
+
+    /// <summary>
+    /// Every approval of a QR sign-in asks for the passkey or the password, even right after signing in. Off by default. It only
+    /// takes the recent-session exemption away: an account with a passkey is asked for it either way.
+    /// </summary>
+    public bool AlwaysConfirmQrLogin { get; private set; }
 
     public DateTimeOffset CreatedAt { get; private set; }
 

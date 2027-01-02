@@ -84,6 +84,67 @@ describe('LivrePhoneStore', () => {
     expect(keep).toThrow('Não deu para guardar neste celular.');
     expect(store.photo('sala')).toBe('AQID');
   });
+
+  describe('joining two records of one TV', () => {
+    const CONFIG = { ...DEFAULT_LIVRE_CONFIG, sleep: { maxMinutes: 45 } };
+    /** Writes to the record of `tvId` fail while `full` says so. */
+    const noRoomFor = (tvId: string, full: () => boolean) => {
+      const write = Storage.prototype.setItem;
+      return vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (
+        this: Storage,
+        key: string,
+        value: string,
+      ) {
+        if (key.endsWith(`.${tvId}`) && full())
+          throw new DOMException('full', 'QuotaExceededError');
+        write.call(this, key, value);
+      });
+    };
+
+    it('takes everything along, and has nothing to do for a record with nothing', () => {
+      store.keep('celular', { config: CONFIG, photo: 'AQID', changed: true });
+      expect(store.join('celular', 'pc')).toBe(true);
+      expect([store.config('pc'), store.photo('pc'), store.changed('pc')]).toEqual([
+        CONFIG,
+        'AQID',
+        true,
+      ]);
+      expectNothingKept('celular');
+      expect(store.join('celular', 'pc')).toBe(true);
+      expect(store.photo('pc')).toBe('AQID');
+    });
+
+    it('frees the source only when the photo does not fit twice', () => {
+      store.keep('celular', { photo: 'AQID', changed: true });
+      noRoomFor('pc', () => store.photo('celular') !== null);
+      expect(store.join('celular', 'pc')).toBe(true);
+      expect([store.photo('pc'), store.changed('pc')]).toEqual(['AQID', true]);
+      expectNothingKept('celular');
+    });
+
+    it('keeps the source whole when there is no room at all, and joins it later', () => {
+      store.keep('celular', { config: CONFIG, photo: 'AQID', changed: true });
+      store.keep('pc', { photo: 'BAUG' });
+      let full = true;
+      noRoomFor('pc', () => full);
+      expect(store.join('celular', 'pc')).toBe(false);
+      expect([store.config('celular'), store.photo('celular'), store.changed('celular')]).toEqual([
+        CONFIG,
+        'AQID',
+        true,
+      ]);
+      expect([store.photo('pc'), store.changed('pc')]).toEqual(['BAUG', false]);
+
+      full = false;
+      expect(store.join('celular', 'pc')).toBe(true);
+      expect([store.config('pc'), store.photo('pc'), store.changed('pc')]).toEqual([
+        CONFIG,
+        'BAUG',
+        true,
+      ]);
+      expectNothingKept('celular');
+    });
+  });
 });
 
 describe('phoneLivreFailure', () => {

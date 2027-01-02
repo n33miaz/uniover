@@ -3,6 +3,7 @@ import { TestBed } from '@angular/core/testing';
 import { AuthApi, GuestSummary } from '../../core/auth/auth-api';
 import { AuthService } from '../../core/auth/auth.service';
 import { ConnectivityService } from '../../core/connectivity/connectivity.service';
+import { SessionState } from '../../core/session/session-state';
 import { DevicesApi } from './devices-api';
 import { PairOutcome, PairSheet } from './pair-sheet';
 
@@ -185,10 +186,10 @@ describe('PairSheet', () => {
     button('Aprovar').click();
     await vi.waitFor(() => {
       fixture.detectChanges();
-      expect(el.textContent).toContain('Código inválido ou vencido');
+      expect(el.textContent).toContain('Código inválido, vencido, já usado ou recusado');
     });
     expect(outcomes).toEqual([]);
-    expect(button('Aprovar').disabled).toBe(false);
+    expect(button('Digitar Outro Código').disabled).toBe(false);
   });
 
   it('tells how long to wait on 429', async () => {
@@ -510,5 +511,37 @@ describe('PairSheet', () => {
     expect(button('Aprovar').disabled).toBe(true);
     expect(button('Recusar Código').disabled).toBe(true);
     expect(el.textContent).toContain('Sem conexão: isto precisa de rede.');
+  });
+
+  it('says whose the computer will be and hands over the code when the account is another', async () => {
+    TestBed.inject(SessionState).setUser({ id: 'a', email: 'ana@example.com', displayName: 'Ana' });
+    const { fixture, el, type } = await render();
+    await type('bcdf2345');
+    const owner = el.querySelector('app-pc-owner')!;
+    expect(owner.textContent).toContain('Este computador será de Ana');
+    expect(owner.textContent).toContain('ana@example.com');
+    const switched = vi.fn();
+    fixture.componentInstance.switchAccount.subscribe(switched);
+    owner.querySelector<HTMLButtonElement>('.switch')!.click();
+    expect(switched).toHaveBeenCalledExactlyOnceWith('BCDF-2345');
+    localStorage.clear();
+  });
+
+  it('a code that is over leaves one main action, which starts with another code', async () => {
+    api.deny.mockRejectedValue(problem(404, 'pairing-not-found'));
+    const { fixture, el, code, button, type } = await render();
+    await type('bcdf2345');
+    button('Recusar Código').click();
+    await vi.waitFor(() => {
+      fixture.detectChanges();
+      expect(el.querySelector('.error')?.textContent).toContain('vencido, já usado ou recusado');
+    });
+    const main = Array.from(el.querySelectorAll<HTMLButtonElement>('.ui-btn.primary'));
+    expect(main.map((b) => b.textContent?.trim())).toEqual(['Digitar Outro Código']);
+    main[0].click();
+    await fixture.whenStable();
+    expect(code.value).toBe('');
+    expect(document.activeElement).toBe(code);
+    expect(button('Aprovar')).toBeDefined();
   });
 });

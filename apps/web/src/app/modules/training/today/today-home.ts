@@ -272,12 +272,12 @@ export class TodayHome {
     );
   }
 
-  protected async start(routineId: string | null): Promise<void> {
+  protected async start(routineId: string | null, shownDay?: string): Promise<void> {
     if (this.starting()) return;
     this.starting.set(true);
     this.message.set(null);
     try {
-      const outcome = await this.store.start(routineId);
+      const outcome = await this.store.start(routineId, shownDay);
       if (outcome === 'started' || outcome === 'resumed') {
         // A página só abre o treino ao vivo com o treino já lido: sem isto ela voltaria a Hoje por um instante.
         await this.store.loadCore();

@@ -44,7 +44,7 @@ public sealed class UsageGateTests(PostgresFixture postgres)
         public string ModulePermission => AccessPermissions.PcModule;
 
         public async Task<IReadOnlyList<UsageStretch>> ReadAsync(
-            Guid userId, DateTimeOffset since, DateTimeOffset until, CancellationToken cancellationToken)
+            Guid userId, DateTimeOffset since, DateTimeOffset until, IReadOnlyCollection<Guid>? things, CancellationToken cancellationToken)
         {
             Reads++;
             if (Together is { } together)

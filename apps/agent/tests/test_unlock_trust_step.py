@@ -2,7 +2,7 @@
 
 Real: the calculation, the decision, the window's own controls and handlers, and the step's order.
 Stand-ins: elevation, the installed service, showing the window (a person who types) and the two
-functions that write the file, which test_install_unlock_step.py covers.
+functions that write the file, which test_install_unlock_step_*.py covers.
 """
 
 import base64
@@ -43,9 +43,10 @@ function Get-ServicePython {
     if ($case.fail -eq 'no-service') { throw 'no service' }
     return 'python.exe'
 }
-function Set-UnlockFile([string]$Device, [string[]]$Keys) {
+function Set-UnlockFile([string]$Device, [string[]]$Keys, [scriptblock]$OpenPrelogon) {
     if ($case.fail -eq 'write') { throw 'the write failed' }
     $Seen.set = @{ device = $Device; keys = @($Keys) }
+    if ($OpenPrelogon) { $Seen.opens = $true }
     'noise'
 }
 function Clear-UnlockFile { $Seen.cleared = $true; 'noise' }
@@ -90,6 +91,7 @@ $results = foreach ($case in $cases) {
         })
     } else {
         $Lock = $case.lock
+        $PrelogonHandoff = 'pipe'; $PrelogonAgent = $Device
         try { $Seen.exit = Invoke-UnlockTrust } catch { $Seen.error = $_.Exception.Message }
     }
     ConvertTo-Json -InputObject $Seen -Depth 5 -Compress
@@ -205,6 +207,9 @@ CASES: dict[str, dict[str, Any]] = {
     "not-elevated": case(CODE, fail="not-elevated"),
     "no-service": case(CODE, fail="no-service"),
     "write-fails": case(CODE, fail="write"),
+    "access": case(CODE, lock="prelogon-on"),
+    "access-closed": case(lock="prelogon-on"),
+    "access-five-wrong": case(*[WRONG] * 5, CODE, lock="prelogon-on"),
     "off": off("click"),
     "off-closed": off(),
     "off-device": off("click", device="pc-casa"),
@@ -299,6 +304,29 @@ def test_closing_the_window_changes_nothing(results: dict[str, dict[str, Any]]) 
         assert not {"set", "cleared"} & results[name].keys()
 
 
+def test_the_sign_in_access_has_its_own_text_and_needs_the_same_code(
+    results: dict[str, dict[str, Any]],
+) -> None:
+    result = results["access"]
+    assert (result["exit"], result["opens"]) == (0, True)
+    assert result["set"] == {"device": TWO["device"], "keys": sorted(TWO["keys"])}
+    shown = "\n".join(result["texts"])
+    for words in (
+        TWO["device"],
+        "antes de alguém entrar no Windows, uma conexão confirmada no celular",
+        "Toda conta do Windows deste PC deve ter uma senha",
+        "digite aqui o código que o celular mostra",
+        "Ligar acesso",
+    ):
+        assert words in shown
+    assert "uma senha" not in "\n".join(results["closed"]["texts"])
+    assert "opens" not in results["typed-as-shown"]
+    for name in ("access-closed", "access-five-wrong"):
+        assert results[name]["exit"] == 2
+        assert "set" not in results[name]
+    assert "o acesso não foi ligado" in results["access-five-wrong"]["messages"][0]
+
+
 def test_an_incomplete_code_cannot_be_sent(results: dict[str, dict[str, Any]]) -> None:
     assert results["incomplete"]["enabled"] == [False, False, False]
     assert results["incomplete"]["exit"] == 2
@@ -357,7 +385,9 @@ def test_the_code_only_enters_by_the_keyboard(results: dict[str, dict[str, Any]]
 def test_no_parameter_takes_the_code(tmp_path: Path) -> None:
     # A closed list: a new parameter has to be justified here.
     names = _powershell(tmp_path, PARAMETERS).split()
-    assert names == ["Lock", "Device", "Keys", "ServiceWaitSeconds"]
+    # `Prelogon*`: where the sealed credential comes from, whose it is, and the ranges of a VPN.
+    prelogon = [f"Prelogon{name}" for name in ("Handoff", "Api", "Agent", "Ranges")]
+    assert names == ["Lock", "Device", "Keys", *prelogon, "ServiceWaitSeconds"]
     assert "[CmdletBinding()]" in _source()
 
 

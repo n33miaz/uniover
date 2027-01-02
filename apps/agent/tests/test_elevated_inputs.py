@@ -12,13 +12,18 @@ from pathlib import Path
 
 import pytest
 
-from tests.test_install_unlock_step import _icacls
+from tests.support_unlock_step import _icacls
 from uniover_agent.adapters import elevated_inputs
 from uniover_agent.adapters.elevated_inputs import BOOTSTRAP, COMMAND_LIMIT, InputsError
 from uniover_agent.adapters.presence_elevation import _current_user_sid, powershell_path
 
 TOOLS = Path(__file__).resolve().parents[1] / "tools"
-SCRIPTS = ("install-desktop.ps1", "install-presence.ps1", "unlock-trust.ps1")
+SCRIPTS = (
+    "install-desktop.ps1",
+    "install-presence.ps1",
+    "unlock-trust.ps1",
+    "install-prelogon.ps1",
+)
 on_windows = pytest.mark.skipif(sys.platform != "win32", reason="needs Windows PowerShell")
 
 
@@ -190,7 +195,8 @@ def _long_step(monkeypatch: pytest.MonkeyPatch) -> str:
     arguments = ["-Action", "install", "-Source", source, "-Uv", source]
     arguments += ["-RequesterSid", "S-1-5-21-4294967295-4294967295-4294967295-4294967295"]
     arguments += ["-UnlockDevice", "p" * 64, "-UnlockKeys", ",".join(["K" * 44] * 2)]
-    arguments += ["-InputsDigest", "f" * 64]
+    arguments += ["-InputsDigest", "f" * 64, "-PrelogonApi", "h" * 100, "-PrelogonAgent", "p" * 40]
+    arguments += ["-PrelogonHandoff", "\\\\.\\pipe\\uniover-presence-" + "f" * 32]
     script = Path(source + "\\tools\\install-desktop.ps1")
     return elevated_inputs.step_data(script, SCRIPTS, arguments)
 

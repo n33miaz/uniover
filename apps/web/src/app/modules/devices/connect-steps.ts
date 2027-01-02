@@ -1,9 +1,11 @@
+import { NgTemplateOutlet } from '@angular/common';
 import { Component, input, output } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import type { ConnectPhase } from './connect-visit';
 import type { ApprovedPc } from './devices-api';
 import { DownloadHelp } from './download-help';
 import type { InstallerOffer } from './installer-offer';
+import { PcOwner } from './pc-owner';
 import type { BrowserName } from './windows-pc';
 
 /**
@@ -12,7 +14,7 @@ import type { BrowserName } from './windows-pc';
  */
 @Component({
   selector: 'app-connect-steps',
-  imports: [RouterLink, DownloadHelp],
+  imports: [RouterLink, NgTemplateOutlet, DownloadHelp, PcOwner],
   templateUrl: './connect-steps.html',
   styleUrl: './connect-steps.css',
 })
@@ -32,4 +34,5 @@ export class ConnectSteps {
 
   readonly next = output<void>();
   readonly approve = output<void>();
+  readonly switchAccount = output<void>();
 }

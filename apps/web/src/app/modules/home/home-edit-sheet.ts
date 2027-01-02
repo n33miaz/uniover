@@ -8,12 +8,15 @@ import {
   input,
   linkedSignal,
   output,
+  signal,
 } from '@angular/core';
 import { WidgetPref, moveWidget, moveWidgetTo } from '../../core/modules/module-prefs';
 import { ModuleIcon, ModuleRegistry } from '../../core/modules/module-registry';
 import { CustomizeFrame } from '../../shared/ui/customize-frame';
+import { PrefersReducedMotion } from '../../shared/ui/prefers-reduced-motion';
 import { ListDrag } from '../../shared/ui/list-drag';
 import { HomeGlyph } from './home-glyph';
+import { slideRow } from './home-slide';
 import { ModuleAppIcon } from './module-app-icon';
 
 interface EditGroup {
@@ -35,6 +38,7 @@ interface EditGroup {
 export class HomeEditSheet {
   private readonly registry = inject(ModuleRegistry);
   private readonly injector = inject(Injector);
+  private readonly motion = inject(PrefersReducedMotion);
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
 
   readonly widgets = input.required<readonly WidgetPref[]>();
@@ -46,6 +50,8 @@ export class HomeEditSheet {
   /** A lista na tela: a da Início, menos durante um arrasto, quando já mostra a ordem que vai valer. */
   private readonly draft = linkedSignal(() => this.widgets());
   protected readonly drag = new ListDrag();
+  /** O lugar novo de quem mudou, para o leitor de tela. */
+  protected readonly moved = signal('');
   protected readonly restoreLabel = $localize`:@@home.sheet.restore:Voltar ao Padrão`;
 
   /** Os que funcionam e os "em breve" à parte: a Início sempre mostra uns antes dos outros, então a ordem é dentro de cada grupo. */
@@ -103,7 +109,9 @@ export class HomeEditSheet {
   }
 
   protected move(id: string, delta: -1 | 1): void {
+    this.glide();
     this.set(moveWidget(this.draft(), id, delta));
+    this.say(id);
     // O botão que o usuário apertou muda de lugar na lista; devolve o foco para ele (ou para o par, na ponta).
     afterNextRender(
       () => {
@@ -122,19 +130,44 @@ export class HomeEditSheet {
     const move = this.drag.over(event);
     if (!move || !group.some((item) => item.id === move.overId)) return;
     const to = this.draft().findIndex((item) => item.id === move.overId);
+    this.glide();
     this.draft.update((list) => moveWidgetTo(list, move.id, to));
   }
 
   /** A linha foi solta (ou a captura se perdeu): a ordem que ela tem passa a valer, uma vez. */
   protected drop(event: PointerEvent): void {
-    const dragged = this.drag.dragging() !== null;
+    const dragged = this.drag.dragging();
     this.drag.end(event);
-    if (dragged && this.drag.dragging() === null) this.keepOrder();
+    if (dragged === null || this.drag.dragging() !== null) return;
+    if (this.draft() !== this.widgets()) this.say(dragged);
+    this.keepOrder();
   }
 
   protected leave(): void {
     if (this.drag.dragging() !== null) this.keepOrder();
     this.closed.emit();
+  }
+
+  /** As linhas que trocarem de lugar no próximo desenho deslizam até o novo. */
+  private glide(): void {
+    if (this.motion.reduced()) return;
+    const rows = () => Array.from(this.host.querySelectorAll<HTMLElement>('.row'));
+    const before = new Map(rows().map((row) => [row.dataset['id'], row.offsetTop]));
+    afterNextRender(
+      () => {
+        for (const row of rows()) slideRow(row, before.get(row.dataset['id']));
+      },
+      { injector: this.injector },
+    );
+  }
+
+  private say(id: string): void {
+    const rows = this.groups().find(({ items }) => items.some((item) => item.id === id))?.items;
+    if (!rows) return;
+    const place = rows.findIndex((item) => item.id === id) + 1;
+    this.moved.set(
+      $localize`:@@home.said.order:${this.title(id)}:title:, posição ${place}:place: de ${rows.length}:total:`,
+    );
   }
 
   private keepOrder(): void {

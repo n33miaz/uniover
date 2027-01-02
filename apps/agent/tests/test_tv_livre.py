@@ -315,6 +315,34 @@ async def test_a_failed_disable_is_forgotten(tmp_path: Path) -> None:
     assert state.load()["disabled"] == []
 
 
+@pytest.mark.parametrize(
+    "query", ["query-activities", "default_input_method", "enabled_accessibility_services"]
+)
+async def test_nothing_is_disabled_when_what_the_tv_uses_cannot_be_read(
+    tmp_path: Path, query: str
+) -> None:
+    livre, android, state, _ = await installed(tmp_path)
+    android.fail.add(query)
+
+    await expect_error(livre, {"action": "set-apps", "disable": [BLOAT]}, "livre_failed")
+
+    assert not any(c.startswith("pm disable") for c in android.log)
+    assert BLOAT not in state.load().get("disabled", [])
+
+
+async def test_a_failed_second_disable_keeps_the_app_restorable(tmp_path: Path) -> None:
+    livre, android, state, _ = await installed(tmp_path)
+    await livre.run({"action": "set-apps", "disable": [BLOAT]})
+    android.fail.add("pm disable-user")
+
+    await expect_error(livre, {"action": "set-apps", "disable": [BLOAT]}, "disable_failed")
+
+    assert state.load()["disabled"] == [BLOAT]
+    android.fail.clear()
+    await livre.run({"action": "restore"})
+    assert BLOAT not in android.disabled
+
+
 # --- nível do launcher e atualização ---------------------------------------------------------
 
 

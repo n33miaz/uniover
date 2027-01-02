@@ -77,9 +77,9 @@ public sealed class PrelogonApprovalTests(PostgresFixture postgres)
 
     /// <summary>A connection set up and waiting for the approval.</summary>
     internal static async Task<(Guid SessionId, JsonElement Offer, string Code)> SetUpAsync(
-        TransportApp app, FakePrelogonService service, string seed, Guid? agentId = null)
+        TransportApp app, FakePrelogonService service, string seed, Guid? agentId = null, string? bearer = null)
     {
-        var http = OpenAsync(app, agentId);
+        var http = OpenAsync(app, agentId, bearer);
         var offer = await service.ReceiveAsync("prelogon.offer.v1");
         var code = NewCode();
         await service.AnswerAsync(offer, AnswerSdp, code, IdOf(seed));
@@ -156,7 +156,7 @@ public sealed class PrelogonApprovalTests(PostgresFixture postgres)
     }
 
     [Fact]
-    public async Task TheAnswersToTheApp_HaveTheShapeOfTheSharedFile_AndTheTokenStaysOutOfTheAudit()
+    public async Task TheAnswersToTheApp_HaveTheShapeOfTheSharedFile_AndTheTokenStaysOutOfTheAuditAndTheLogs()
     {
         var seed = NewSeed();
         await using var app = await StartAsync(postgres, seed);
@@ -192,6 +192,8 @@ public sealed class PrelogonApprovalTests(PostgresFixture postgres)
         var lines = await db.PairingAudit.AsNoTracking().ToListAsync(Ct);
         lines.Should().Contain(line => line.Event == "pc_prelogon_approved");
         JsonSerializer.Serialize(lines).Should().NotContain(token);
+        app.App.Logs.Lines.Should().NotBeEmpty()
+            .And.NotContain(l => l.Contains(token, StringComparison.OrdinalIgnoreCase));
     }
 
     [Fact]
@@ -430,6 +432,7 @@ public sealed class PrelogonApprovalTests(PostgresFixture postgres)
         body.GetProperty("accepted").GetBoolean().Should().BeFalse();
         body.GetProperty("reason").GetString().Should().Be("proof");
         (await AuditAsync(app)).Should().BeEquivalentTo("pc_prelogon_approved", "pc_prelogon_failed");
+        await SetUpAsync(app, service, seed);
     }
 
     [Theory]
@@ -585,7 +588,7 @@ public sealed class PrelogonApprovalTests(PostgresFixture postgres)
     }
 
     /// <summary>Holds the first command, after <see cref="Arm"/>, that deletes from the table or writes the value.</summary>
-    private sealed class HeldCommand(string target) : DbCommandInterceptor
+    internal sealed class HeldCommand(string target) : DbCommandInterceptor
     {
         private readonly TaskCompletionSource _reached = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private readonly TaskCompletionSource _release = new(TaskCreationOptions.RunContinuationsAsynchronously);

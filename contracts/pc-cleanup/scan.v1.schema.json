@@ -1,0 +1,39 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://uniover.dev/contracts/pc-cleanup/scan.v1.schema.json",
+  "title": "pc cleanup scan v1",
+  "description": "Quanto uma limpeza do PC poderia liberar, por categoria. Só tamanhos e contagens: nunca um nome, um caminho nem um conteúdo. A verificação só lê.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "at", "categories"],
+  "properties": {
+    "schema": { "const": 1 },
+    "at": { "description": "Início da verificação, em UTC.", "type": "string", "format": "date-time", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$" },
+    "categories": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["temp", "recycleBin", "browserCache", "systemCache"],
+      "properties": {
+        "temp": { "$ref": "#/$defs/size" },
+        "recycleBin": { "$ref": "#/$defs/size" },
+        "browserCache": { "$ref": "#/$defs/size" },
+        "systemCache": { "$ref": "#/$defs/size" }
+      }
+    }
+  },
+  "$defs": {
+    "size": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["bytes", "items", "keptBytes", "links", "unreadable", "complete"],
+      "properties": {
+        "bytes": { "description": "O que a limpeza poderia liberar.", "type": "integer", "minimum": 0, "maximum": 9007199254740991 },
+        "items": { "description": "Quantos arquivos somam `bytes`; na lixeira, quantos itens.", "type": "integer", "minimum": 0, "maximum": 9007199254740991 },
+        "keptBytes": { "description": "O que é recente demais para sair e por isso fica fora de `bytes`.", "type": "integer", "minimum": 0, "maximum": 9007199254740991 },
+        "links": { "description": "Quantas vezes um atalho de pasta ou de arquivo foi encontrado e não seguido.", "type": "integer", "minimum": 0, "maximum": 9007199254740991 },
+        "unreadable": { "description": "Pastas, arquivos ou lixeira que não puderam ser lidos.", "type": "integer", "minimum": 0, "maximum": 9007199254740991 },
+        "complete": { "description": "Falso quando o prazo acabou antes: `bytes` é só uma parte.", "type": "boolean" }
+      }
+    }
+  }
+}

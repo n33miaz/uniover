@@ -22,7 +22,7 @@ from uniover_agent.core.pc.devices import DeviceApprovals
 from uniover_agent.core.pc.direct_types import ReconcileClaim
 
 from .support import AGENT_ID, FakeAudio
-from .test_pc_composition import FakeInput, FakeLauncher, FakePower, hello_capabilities
+from .support_pc_composition import FakeInput, FakeLauncher, FakePower, hello_capabilities
 
 
 def build(

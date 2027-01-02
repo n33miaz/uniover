@@ -1,7 +1,7 @@
 import { vi } from 'vitest';
 import { SHOW_UPDATE_NOTICE } from './pwa-update.service';
 
-/** O caminho do toque no aviso; o padrão (sem aviso, troca sozinha) está em `pwa-update.auto-apply.spec.ts`. */
+/** O caminho do toque no aviso; o padrão (sem aviso, troca sozinha) está em `pwa-update.auto-apply-default.spec.ts`. */
 export const TAP_RULES = [{ provide: SHOW_UPDATE_NOTICE, useValue: true }];
 
 export class FakeWorker extends EventTarget {

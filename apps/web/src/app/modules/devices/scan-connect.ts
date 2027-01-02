@@ -11,6 +11,7 @@ import {
 } from '@angular/core';
 import { type ApiProblem, problemOf } from '../../core/auth/api-problem';
 import { type ApprovedPc, DevicesApi } from './devices-api';
+import { PcOwner } from './pc-owner';
 
 export interface ScanConnectConfig {
   /** Espera entre as tentativas enquanto a rede não volta. */
@@ -38,37 +39,52 @@ type View = 'connecting' | 'waiting' | 'connected' | 'undone' | 'failed';
  */
 @Component({
   selector: 'app-scan-connect',
+  imports: [PcOwner],
   template: `
-    <div
-      class="ui-notice"
-      [class.ok]="view() === 'connected'"
-      [class.bad]="view() === 'failed'"
-      role="status"
-    >
+    <div class="status" role="status">
+      <div class="ui-notice" [class.ok]="view() === 'connected'" [class.bad]="view() === 'failed'">
+        @switch (view()) {
+          @case ('connecting') {
+            <p i18n="@@devices.scan.connecting">Conectando o computador…</p>
+          }
+          @case ('waiting') {
+            <p i18n="@@devices.scan.waiting">Sem conexão. Continua sozinho quando ela voltar.</p>
+          }
+          @case ('connected') {
+            <p>
+              <strong i18n="@@devices.scan.connected">{{ pc()?.name }} conectado</strong>
+            </p>
+          }
+          @case ('undone') {
+            <p i18n="@@devices.scan.undone">{{ pc()?.name }} foi desconectado.</p>
+          }
+          @case ('failed') {
+            <p>{{ error() }}</p>
+          }
+        }
+      </div>
       @switch (view()) {
-        @case ('connecting') {
-          <p i18n="@@devices.scan.connecting">Conectando o computador…</p>
-        }
-        @case ('waiting') {
-          <p i18n="@@devices.scan.waiting">Sem conexão. Continua sozinho quando ela voltar.</p>
-        }
         @case ('connected') {
-          <p>
-            <strong i18n="@@devices.scan.connected">{{ pc()?.name }} conectado</strong>
-          </p>
+          <app-pc-owner [state]="'is'" />
         }
         @case ('undone') {
-          <p i18n="@@devices.scan.undone">{{ pc()?.name }} foi desconectado.</p>
+          <app-pc-owner [state]="'signed'" (switchAccount)="switchAccount.emit()" />
         }
-        @case ('failed') {
-          <p>{{ error() }}</p>
+        @case ('failed') {}
+        @default {
+          <!-- O pedido já saiu com esta conta: quem não é ela desfaz no resultado. -->
+          <app-pc-owner [canSwitch]="false" />
         }
       }
       @if (undoFailed()) {
         <p i18n="@@devices.scan.undo-failed">Não foi possível desfazer agora. Tente de novo.</p>
+      } @else if (undoOver()) {
+        <p i18n="@@devices.scan.undo-over">
+          O prazo para desfazer acabou. Para desconectar, use Tirar o Acesso, na lista.
+        </p>
       }
     </div>
-    @if (view() === 'connected') {
+    @if (view() === 'connected' && !undoOver()) {
       <button
         type="button"
         class="undo ui-btn"
@@ -78,6 +94,14 @@ type View = 'connecting' | 'waiting' | 'connected' | 'undone' | 'failed';
       >
         Desfazer
       </button>
+    } @else if (view() === 'failed') {
+      <button type="button" class="again ui-btn" (click)="again()">
+        @if (deadCode()) {
+          <span i18n="@@devices.scan.type-code">Digitar o Código</span>
+        } @else {
+          <span i18n="@@devices.scan.again">Tentar de Novo</span>
+        }
+      </button>
     }
   `,
   styles: `
@@ -86,11 +110,16 @@ type View = 'connecting' | 'waiting' | 'connected' | 'undone' | 'failed';
       gap: var(--space-2);
       margin-bottom: var(--space-4);
     }
+    .status {
+      display: grid;
+      gap: var(--space-2);
+    }
     p {
       margin: 0;
       overflow-wrap: anywhere;
     }
-    .undo {
+    .undo,
+    .again {
       justify-self: start;
       min-height: 44px;
     }
@@ -103,14 +132,19 @@ export class ScanConnect {
   readonly reading = input.required<ScanReading>();
   /** O computador entrou ou saiu da conta: a lista de quem contém este aviso mudou. */
   readonly changed = output<void>();
-  /** A API pede a confirmação de sempre para este código. */
+  /** A API pede a confirmação de sempre para este código; vazio, a pessoa vai digitar outro. */
   readonly confirm = output<string>();
+  readonly switchAccount = output<void>();
 
   protected readonly view = signal<View>('connecting');
   protected readonly pc = signal<ApprovedPc | null>(null);
   protected readonly error = signal('');
   protected readonly undoing = signal(false);
   protected readonly undoFailed = signal(false);
+  /** A API não desfaz mais; o prazo é dela, e a tela não o adivinha. */
+  protected readonly undoOver = signal(false);
+  /** O código não serve mais: repetir não adianta. */
+  protected readonly deadCode = signal(false);
   private run = 0;
 
   constructor() {
@@ -131,17 +165,24 @@ export class ScanConnect {
       await this.api.undoConnect(pc.id);
       this.view.set('undone');
       this.changed.emit();
-    } catch {
-      this.undoFailed.set(true);
+    } catch (error) {
+      if (problemOf(error)?.status === 404) this.undoOver.set(true);
+      else this.undoFailed.set(true);
     } finally {
       this.undoing.set(false);
     }
+  }
+
+  protected again(): void {
+    if (this.deadCode()) this.confirm.emit('');
+    else void this.connect(this.reading().code);
   }
 
   private async connect(code: string): Promise<void> {
     const run = ++this.run;
     const startedAt = Date.now();
     this.undoFailed.set(false);
+    this.undoOver.set(false);
     this.view.set('connecting');
     for (;;) {
       try {
@@ -161,6 +202,7 @@ export class ScanConnect {
         const again =
           problem?.isNetwork || problem?.status === 429 || (problem?.status ?? 0) >= 500;
         if (!again || Date.now() - startedAt >= this.config.maxMs) {
+          this.deadCode.set(problem?.status === 404);
           this.error.set(this.errorText(problem));
           this.view.set('failed');
           return;
@@ -178,8 +220,8 @@ export class ScanConnect {
       return $localize`:@@devices.guest-pair.error.limit:Você já tem o máximo de computadores conectados. Peça ao administrador para tirar o acesso de um.`;
     }
     if (problem?.status === 404) {
-      return $localize`:@@devices.scan.expired:Este código venceu. Leia o QR que está agora na tela do computador.`;
+      return $localize`:@@devices.scan.expired:Este código não vale mais: venceu, já foi usado ou foi recusado. Leia o QR que está agora na tela do computador.`;
     }
-    return $localize`:@@devices.scan.failed:Não foi possível conectar agora. Leia o QR de novo.`;
+    return $localize`:@@devices.scan.failed:Não foi possível conectar agora.`;
   }
 }

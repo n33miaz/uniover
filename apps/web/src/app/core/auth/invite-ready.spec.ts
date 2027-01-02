@@ -115,6 +115,21 @@ describe('InviteReady', () => {
   const button = (el: HTMLElement, label: string) =>
     [...el.querySelectorAll('button')].find((item) => item.textContent?.trim() === label);
 
+  it.each(['android', 'android-in-app', 'apple', 'windows', 'plain'] as const)(
+    'leads to the use of the account in Perfil, last: %s',
+    async (step) => {
+      const { el } = await setup(step);
+      const link = [...el.querySelectorAll('a, button')].at(-1)!;
+      expect(link.textContent?.trim()).toBe('Ver Meu Uso em Perfil');
+      expect(link.getAttribute('href')).toBe('/ajustes/perfil#usage-title');
+    },
+  );
+
+  it('offers nothing to read when the page goes on by itself', async () => {
+    const { el } = await setup('plain', { leaving: true });
+    expect(el.querySelector('a')).toBeNull();
+  });
+
   it('says that the account is created, or that the app is opening', async () => {
     const { fixture, el } = await setup('plain');
     expect(text(el, '.detail')).toBe('Sua conta está criada.');

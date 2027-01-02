@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Logging;
 using UniOver.Modules.Identity.Domain;
+using UniOver.Modules.Identity.Features.SessionEnds;
 
 namespace UniOver.Modules.Identity.Security;
 
@@ -27,22 +28,19 @@ internal static class SessionEndReasons
 
 /// <summary>
 /// Uma linha por sessão que acabou, vista do aparelho: "Sair" ou a recusa que manda a pessoa para a tela de entrada. Leva o
-/// motivo, a família do navegador, o aparelho e se o app está instalado; nunca conta, IP, token nem o <c>User-Agent</c> inteiro.
+/// motivo, a família do navegador, o aparelho e se o app está instalado; nunca conta, IP, token nem o <c>User-Agent</c> inteiro. Os
+/// mesmos quatro campos entram na contagem do dia (<see cref="SessionEndCounter"/>), com o log ligado ou não.
 /// </summary>
-internal sealed partial class SessionEndLog(ILogger<SessionEndLog> logger)
+internal sealed partial class SessionEndLog(ILogger<SessionEndLog> logger, SessionEndCounter counter)
 {
     private const string Unknown = "unknown";
 
     public void Write(string? reason, ClientInfo client)
     {
         ArgumentNullException.ThrowIfNull(client);
-        if (!logger.IsEnabled(LogLevel.Information))
-        {
-            return;
-        }
-
         var installed = client.Installed switch { true => "yes", false => "no", null => Unknown };
         var browser = BrowserFamily(client.UserAgent);
+        counter.Add(reason ?? Unknown, browser, client.Platform ?? Unknown, installed);
         SessionEnded(reason ?? Unknown, browser, client.Platform ?? Unknown, installed);
     }
 

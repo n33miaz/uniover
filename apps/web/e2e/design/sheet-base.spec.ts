@@ -220,7 +220,7 @@ for (const [name, open, restore] of [
     'the home',
     async (page: Page) => {
       await page.goto('/');
-      await page.getByRole('button', { name: 'Editar' }).click();
+      await page.getByRole('button', { name: 'Ordenar' }).click();
     },
     'Voltar ao Padrão',
   ],

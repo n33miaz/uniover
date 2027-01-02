@@ -5,6 +5,7 @@ import { spawn } from 'node:child_process';
 import { expect, test as baseTest } from '../fixtures';
 import { AGENT_PYTHON, Child, agentPythonExists, spawnAgentPython } from './agent-process';
 import { leavePcModule } from './real-screen-rtc';
+import { openModule } from '../home/open-module';
 
 /**
  * The drill of the PC screen on the real link: the API on Kestrel with Postgres (`PcScreenDrillHost`), the agent's `run`
@@ -331,7 +332,7 @@ test.describe('the PC screen on the real link', () => {
       await leavePcModule(page);
       await page.waitForTimeout(AWAY_MS);
       const back = Date.now();
-      await page.getByRole('link', { name: 'PC: Abrir controle' }).click();
+      await openModule(page, 'pc');
       await page.locator('a[href$="pc/tela"]').click();
       return back;
     });

@@ -4,8 +4,8 @@ Fonte de verdade entre API (C#), agente (Python) e web (TypeScript). Tipos gerad
 editados à mão.
 
 - `agent/envelope.schema.json`: envelope único (`v`, `id`, `type`, `source`, `target`, `ts`, `correlationId`, `body`).
-  Opcionais, só nos comandos `pc.*` da API para o agente: `operationId` (o código do `X-Operation-Id` do pedido HTTP, só a quem declara
-  `pc.op.v1`; nunca no movimento do mouse), e `deviceId` + `deviceName` (o aparelho do app, para o dono aprová-lo no PC, só a quem declara
+  Opcionais, só nos comandos da API para o agente: `operationId` (o código do `X-Operation-Id` do pedido HTTP, um por toque; nos `pc.*` só a
+  quem declara `pc.op.v1`, nos da TV e na rolagem só a quem declara `command.once.v1`; nunca no movimento do mouse), e, só nos `pc.*`, `deviceId` + `deviceName` (o aparelho do app, para o dono aprová-lo no PC, só a quem declara
   `pc.device.v1`; também na oferta do canal direto). O esquema de cada mensagem é fechado: um agente anterior recusaria o campo, por isso a
   API só o manda a quem declarou a capacidade (que o agente só declara depois de a API listá-la em `features`).
 - `agent/messages/*.schema.json`: um esquema por `type`; fixa o `type` e o `body`.
@@ -27,6 +27,7 @@ editados à mão.
 - `vacuum/`: a tabela dos produtos do robô aspirador (`products.json`) e os vetores da chave selada (`seal.v1.json`); ver "Robô aspirador".
 - `tv/`: os vetores da permissão da TV selada pelo celular (`seal.v1.json`) e o esquema do que vai dentro dela
   (`content.v1.schema.json`); ver "A permissão do celular no PC".
+- `pc-cleanup/`: o relatório da verificação da limpeza do PC (`scan.v1.schema.json`); ver "Limpeza do PC".
 - `http/`: `openapi.json` gerado pela API; não editar à mão.
 - `scripts/validate.mjs`: compila os esquemas e confere os exemplos.
 
@@ -57,6 +58,12 @@ existe, a API não envia o batimento novo para preservar a compatibilidade duran
 0,5 s, com jitter, sem somar espera. A API só o usa com o agente que declarou a capacidade; para os demais mantém o
 `1012` de sempre. O agente só a declara depois de a API listá-la em `features` (`GET /api/v1/devices/info`), porque uma
 API anterior recusa capacidade que não conhece.
+
+`command.once.v1` é a capacidade de quem faz um toque uma vez só. O navegador pode repetir sozinho um pedido cuja conexão acabou sem
+resposta, e o segundo pode chegar por outra instância da API: os dois levam o mesmo `operationId`, e o agente, o único ponto em comum,
+responde ao segundo com o resultado do primeiro (ou espera por ele, se ainda está em curso). Ele lembra os últimos 512 por 2 minutos, só em
+memória. Vale para teclas, texto, clique, rolagem, abrir app e energia; uma consulta é sempre feita. A API confere a capacidade na hora em
+que o comando sai: a instância recém-trocada espera o `hello` da sessão nova (até 1 s) para saber. Sem `operationId` nada muda.
 
 `transport.swap.v1` é a capacidade de quem troca de conexão ANTES de a API sair, sem ficar fora do ar. Com a instância nova já
 no ar, a que vai sair manda `api.restart.v1` com `serverInstance` (o id opaco dela, até 64 caracteres). O agente mantém a
@@ -101,15 +108,17 @@ em `features`, e só manda `swapFrom` por causa do aviso.
 ### A permissão do celular no PC
 
 As mensagens `tv.access.*` ([ADR 0062](../adr/0062-tv-permission-from-the-phone.md)) levam ao PC, selada, a permissão que uma TV
-Samsung já deu ao celular, para a TV não perguntar de novo. A capacidade é `tv.access.v1`, que o agente só vai declarar depois de
-a API listá-la em `features`. Por enquanto existe só o contrato: nenhuma parte as envia nem a declara.
+Samsung já deu ao celular, para a TV não perguntar de novo. A capacidade é `tv.access.v2`, que o agente só vai declarar depois de
+a API listá-la em `features`; por enquanto ela não a lista. A `tv.access.v1` nunca foi listada e não será: o agente que só a conhece
+(0.92.0) apaga pela TV, sem olhar quem deu a permissão. A API não oferece nada a ele.
 
 | `type` | Direção | Corpo |
 |---|---|---|
 | `tv.access.begin.v1` | API para agente | `transferId` (UUID criado pela API), `tvId` (o id opaco de `tv.discovery.v1`) e `name` (até 60, só para a janela do PC). O agente cria o par da entrega, que vale 5 minutos e um uso, mostra o código e manda a oferta. Há uma entrega aberta por PC. |
 | `tv.access.offer.v1` | agente para API | `transferId` e `publicKey` (o ponto P-256 sem compressão, 65 bytes em base64). O código não vai: só a tela do PC o mostra. |
 | `tv.access.put.v1` | API para agente | `transferId`, `tvId` e `sealed` (base64, até 2.048 caracteres). O agente encerra a entrega, abre o texto, confere a TV, conecta uma vez e responde; `ok` quer dizer que a TV aceitou e a permissão está guardada e em uso. |
-| `tv.access.drop.v1` | API para agente | `tvId`: cancela a entrega aberta para esta TV e apaga a permissão que veio do celular para ela, mesmo que o PC controle outra agora. Só depois das duas coisas responde `ok`. A que o próprio PC ganhou fica. Não ter nenhuma das duas também é `ok`. |
+| `tv.access.drop.v2` | API para agente | `transferId` e `tvId`: encerra só essa entrega. Se ela está aberta, cancela; se foi ela que instalou a permissão guardada para esta TV, apaga a permissão, mesmo que o PC controle outra TV agora. Só depois responde `ok`. Qualquer outra entrega também recebe `ok` e não muda nada. A permissão que o próprio PC ganhou fica. |
+| `tv.access.drop.v1` | sem uso | Só `tvId`: apagava a permissão da TV, de quem quer que fosse. A API não a manda, e o agente com `tv.access.v2` não a atende. |
 
 A oferta sai **antes** do `command.result.v1` do mesmo pedido, com o `correlationId` igual ao `id` dele. Num erro ela não sai. Os
 corpos são fechados e não têm campo para o token, o id que a TV informa nem o certificado: isso só existe em `sealed`, que a API não
@@ -140,9 +149,13 @@ expressão aceita uma no fim.
 
 **A ordem do `drop`.** O agente trata as mensagens `tv.access.*` na ordem em que chegaram, também depois de reconectar, e termina um
 `drop` antes de olhar a seguinte. Durante um `put`, o `begin` e outro `put` são recusados na hora; o `drop` espera e apaga o que o
-`put` guardou. A API repete o `drop` depois de cada `hello` até o PC confirmar e, enquanto ele não
-for confirmado, **não manda outro `begin`** dessa TV a esse PC. Com as duas regras, um `drop` repetido nunca apaga uma permissão dada
-depois dele, e a mensagem não precisa de mais um campo.
+`put` guardou, se foi a entrega dele. A API repete o `drop` depois de cada `hello` até o PC confirmar e, enquanto ele não for
+confirmado, **não manda outro `begin`** do mesmo registro de TV a esse PC. Um `drop` repetido nunca apaga outra permissão, porque leva
+o id da entrega que a instalou.
+
+**Uma permissão por TV.** O PC guarda com ela, na mesma gravação, o `transferId` da entrega que a instalou. Um `put` aceito pela TV
+substitui a anterior, de quem quer que seja; um recusado pela TV não substitui uma que ela não recusou. Uma guardada sem esse id não
+é apagada por nenhum `drop`.
 
 **`error.code`** do `command.result.v1`, que continua texto livre. `message` é uma frase fixa por código, nunca o texto de uma
 exceção. Valem também os códigos gerais do agente, como `agent_stopping`. O agente monta o resultado destes pedidos só com uma lista
@@ -183,6 +196,8 @@ padrão). Todas descem da API para o agente e voltam em `command.result.v1`, exc
 teclas e de ações são fechadas: nada fora delas chega ao Windows, e o corpo nunca leva caminho de programa.
 
 Com mais de um PC na conta, `pcId` diz qual atende o pedido, e só ele serve, mesmo fora do ar. Sem `pcId`, a API escolhe entre os PCs que a própria pessoa pareou, nesta ordem: o conectado; o do canal direto que este login tem aberto; o que está na mesma rede de quem pede (o mesmo endereço público no IPv4, o mesmo prefixo /64 no IPv6); o mais antigo. A rede só ordena os PCs da pessoa e nunca dá acesso ao de outra conta; sem o endereço de um dos lados, ela não conta, e sem o de quem pede o canal aberto também não. Um pedido usa o mesmo PC do começo ao fim. `GET /api/v1/pc/status` marca o PC em uso com `current` na lista `pcs`, que segue do mais antigo ao mais novo.
+
+Com a capacidade `pc.owner.v1` (declarada só depois de a API listá-la em `features`), os comandos de mouse e teclado pela nuvem (`pc.pointer.v1`, `pc.pointer.zoom.v1`, `pc.click.*`, `pc.key.*` e `pc.text.*`) e a oferta do canal de controle (`pc.rtc.offer.v1` com o escopo `pc`) levam `owner: true` no corpo quando quem manda é a conta que pareou o PC. Para qualquer outra conta, mesmo a do administrador, o campo não vai, e a falta dele quer dizer "não é a dona": o agente nunca supõe o contrário. No canal direto vale o que a oferta disse, para tudo o que chega por ele; um comando do celular com `owner` é recusado com `invalid_message`, porque só a API sabe de quem é o PC. A marca sozinha não libera nada. Por enquanto nenhum agente declara a capacidade.
 
 Com a capacidade `pc.mouse.v1` (declarada só depois de a API listá-la em `features`), o `agent.hello.v1` leva `pcMouse`: os ajustes do mouse do Windows, só lidos (`acceleration`, o "aprimorar a precisão do ponteiro", e `speed`, de 1 a 20). O Windows já os aplica ao movimento relativo que o agente manda; o app os mostra nos ajustes do touchpad e usa a aceleração do Windows como padrão da aceleração do app enquanto a pessoa não escolheu.
 
@@ -243,7 +258,7 @@ que não existe mais) e `failed` (o Windows recusou).
 
 ### Arquivos do PC (`pc.files.v1`)
 
-A troca de arquivos tem dois caminhos. O **controle** (listar, mudar, começar e cancelar) usa as mensagens abaixo pela nuvem; os **bytes** vão pelo canal WebRTC `files`, direto entre o app e o PC, e nunca passam pela API. As mensagens só vão ao agente que declarou `pc.files.v1`, o que ele só faz com os arquivos ligados no PC e depois de a API listar a capacidade em `features`.
+A troca de arquivos tem dois caminhos. O **controle** (listar, mudar, começar e cancelar) usa as mensagens abaixo pela nuvem; os **bytes** vão pelo canal WebRTC `files`, direto entre o app e o PC, e nunca passam pela API. As mensagens, menos as de `pc.files.access.*`, só vão ao agente que declarou `pc.files.v1`, o que ele só faz com os arquivos ligados no PC e depois de a API listar a capacidade em `features`.
 
 Um endereço é sempre `{ root, path }`: o identificador de uma raiz que o agente publicou e a lista de nomes abaixo dela. O caminho do sistema nunca viaja, em nenhum sentido. Cada nome segue `fileName` do `envelope.schema.json`; o agente confere de novo e soma o que o esquema não expressa (forma NFC, 255 unidades UTF-16 por nome e 240 no caminho inteiro).
 
@@ -257,8 +272,13 @@ Um endereço é sempre `{ root, path }`: o identificador de uma raiz que o agent
 | `pc.files.put.begin.v1` | API para agente | `transferId` (do app; repetido, retoma), `folder`, `name`, `size` e `conflict` opcional: enviar um arquivo ao PC. |
 | `pc.files.put.ready.v1` | agente para API | `transferId`, `offset` (o que já está guardado e conferido) e `at`. `offset` igual ao tamanho: não falta nada, o arquivo já tem o nome final. `missingBytes` só quando não cabe no disco, junto do erro `no_space`. |
 | `pc.files.get.begin.v1` | API para agente | `transferId`, `folder`, `name` e `offset` (o que o app já tem conferido): trazer um arquivo do PC. |
-| `pc.files.get.ready.v1` | agente para API | `transferId`, `size`, `offset` (de onde o agente vai mandar; 0 quando o arquivo mudou, e o app descarta o que tinha) e `at`. |
+| `pc.files.get.ready.v1` | agente para API | `transferId`, `size`, `offset` (de onde o agente vai mandar; 0 quando o arquivo mudou, e o app descarta o que tinha) e `at`. `offset` igual ao tamanho: não falta nada. |
 | `pc.files.cancel.v1` | API para agente | `targetId`: o `transferId` ou o `changeId` do que está em andamento. |
+| `pc.files.access.query.v1` | API para agente | Sem corpo: pergunta se os arquivos estão ativos. Só ao agente que declarou `pc.files.access.v1`, com os arquivos ligados ou não. |
+| `pc.files.access.off.v1` | API para agente | Sem corpo: desliga os arquivos neste PC, na hora. Nenhuma mensagem os liga de novo: isso só se faz no PC. |
+| `pc.files.access.v1` | agente para API | `state` (`on` ou `off`), `since` opcional (desde quando valem para todos os aparelhos da conta que pareou o PC; ausente com `on`, cada aparelho novo ainda é perguntado no PC) e `at`. |
+
+**Confirmação de que o celular guardou o arquivo.** Depois de salvar um arquivo de `inbox`, o app repete `pc.files.get.begin.v1` com o mesmo `transferId` e `offset` igual ao tamanho. O agente responde o mesmo `offset`, não abre o canal e não ocupa a vez de outra troca. Se ele mesmo pôs ali aquela cópia para o celular, o prazo para apagá-la começa (`pc_files_sent_hours`, 24 horas por padrão); nenhum outro arquivo é apagado. O último `ACK` do canal não vale como confirmação: os bytes chegaram, mas o celular ainda pode não os ter salvo. Por isso o app não repete o pedido com o arquivo já inteiro antes de salvá-lo. Se a resposta vier com outro `offset` (o agente reiniciou ou o arquivo mudou), o app manda `pc.files.cancel.v1`, e a cópia fica.
 
 `conflict` decide o nome repetido: `rename` (padrão, vira `nome (2).ext`), `replace` (só depois de a pessoa responder) ou `refuse` (nada muda e o erro é `exists`). Os códigos de recusa são os de `RefusalReason` do agente (`core/pc/files/paths.py`), mais `exists` e os gerais (`unsupported`, `failed`). Nomes, caminhos e conteúdo nunca vão para registro nem trilha de auditoria.
 
@@ -492,6 +512,18 @@ seus testes.
 - O esquema é estrito para quem escreve (campo desconhecido é erro). O launcher é tolerante ao ler: ignora campo
   desconhecido e volta ao padrão num valor inválido, para uma home nunca cair por causa de um arquivo mal escrito.
 - `revision` cresce a cada escrita; com duas vias de entrega (arquivo e broadcast), vale a maior.
+
+## Limpeza do PC
+
+`pc-cleanup/scan.v1.schema.json` descreve o relatório que o agente monta ao medir o que uma limpeza do PC liberaria: um tamanho por
+categoria (`temp`, `recycleBin`, `browserCache`, `systemCache`). Não é uma mensagem do envelope: nenhuma parte o envia nem declara
+capacidade, e ele não tem tipos gerados. O `npm run validate` confere os exemplos de `pc-cleanup/examples`.
+
+- A verificação só lê: nada é apagado, movido nem gravado. O relatório leva só tamanhos e contagens, nunca um nome ou um caminho.
+- As pastas são uma lista fechada, abaixo dos dados locais do usuário do Windows. Documentos, downloads, histórico e senhas do navegador
+  ficam de fora, e nenhum atalho é seguido.
+- Um arquivo temporário com menos de 7 dias conta em `keptBytes`, fora de `bytes`. `complete: false` diz que o prazo acabou antes.
+- A lixeira guarda o que a pessoa apagou: quem mostrar o relatório não deve deixá-la marcada de início.
 
 ## Geração
 

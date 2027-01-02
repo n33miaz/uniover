@@ -260,14 +260,15 @@ describe('indicatorText', () => {
 
 describe('the PC that cannot reach the TV', () => {
   it('is its own state, never "computador desligado", with a short label', () => {
-    expect(statusLabel('tv-unreachable')).toBe('PC não alcança a TV');
+    expect(statusLabel('tv-unreachable')).toBe('TV fora de alcance');
     expect(deriveIndicator('tv-unreachable', WATCHDOG_REPAIR_FAILED)).toBe('tv-unreachable');
   });
 
   it('says it plainly and offers a one-tap search for the TV', () => {
     const text = indicatorText('tv-unreachable', 5);
-    expect(text.title).toBe('O PC não alcança a TV');
-    expect(text.meaning).toContain('O computador está ligado');
+    expect(text.title).toBe('TV Fora de Alcance');
+    expect(text.meaning).toContain('A TV está desligada ou fora de alcance.');
+    expect(`${text.title} ${text.meaning}`).not.toMatch(/(PC|computador) não|não consegue/i);
     expect(text.action).toBe('retry');
     expect(text.actionLabel).toBe('Procurar a TV');
   });

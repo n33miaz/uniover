@@ -1,22 +1,19 @@
 <div class="page">
-  <div class="intro ui-card">
-    <span class="ui-tile"><app-settings-glyph name="tv" /></span>
-    <p class="hint" i18n="@@settings.siri.intro">
-      Diga “E aí Siri” ou toque num atalho do iPhone para controlar a TV sem abrir o app.
-    </p>
-  </div>
-
   <div class="messages" [attr.aria-live]="'polite'">
     @if (note(); as current) {
-      <p
-        class="ui-notice ui-rise"
-        [class.ok]="!current.error"
-        [class.bad]="current.error"
-        [attr.role]="current.error ? 'alert' : null"
-      >
-        <app-settings-glyph [name]="current.error ? 'alert' : 'checkCircle'" />
-        <span>{{ current.text }}</span>
-      </p>
+      <div class="ui-collapse" [animate.leave]="'leaving'">
+        <div class="ui-collapse-inner">
+          <p
+            class="ui-notice"
+            [class.ok]="!current.error"
+            [class.bad]="current.error"
+            [attr.role]="current.error ? 'alert' : null"
+          >
+            <app-settings-glyph [name]="current.error ? 'alert' : 'checkCircle'" />
+            <span>{{ current.text }}</span>
+          </p>
+        </div>
+      </div>
     }
   </div>
 
@@ -182,7 +179,11 @@
         </h2>
         <ul class="list">
           @for (key of list; track key.id) {
-            <li class="item ui-card">
+            <li
+              class="item ui-card"
+              [animate.enter]="settled() ? 'row-entering' : 'ui-rise'"
+              [animate.leave]="'row-leaving'"
+            >
               <div class="head">
                 <span class="ui-tile"><app-settings-glyph name="key" /></span>
                 <div class="info">

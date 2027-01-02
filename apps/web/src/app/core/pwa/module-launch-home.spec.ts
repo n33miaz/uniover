@@ -326,26 +326,26 @@ describe('ModuleLaunchHome', () => {
       vi.advanceTimersByTime(0);
     }
 
-    it.each(['/conectar/uniover.exe', '/conectar/conectar-uniover.cmd'])(
-      'downloads %s without leaving the screen, even over work in progress',
-      (file) => {
-        captureLinks();
-        const open = vi.spyOn(window, 'open').mockReturnValue(null);
-        const downloads: { href: string; download: boolean }[] = [];
-        vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (
-          this: HTMLAnchorElement,
-        ) {
-          downloads.push({ href: this.href, download: this.hasAttribute('download') });
-        });
-        const { unsaved } = setup();
-        unsaved.register(() => true, 'form');
-        consumer?.({ targetURL: `http://localhost${file}` });
-        expect(downloads).toEqual([{ href: `http://localhost${file}`, download: true }]);
-        expect(navigate).not.toHaveBeenCalled();
-        expect(open).not.toHaveBeenCalled();
-        expect(document.querySelector('a[download]')).toBeNull();
-      },
-    );
+    it.each([
+      ['/conectar/uniover.exe', ''],
+      ['/conectar/conectar-uniover.cmd', 'uniover.cmd'],
+    ])('downloads %s without leaving the screen, even over work in progress', (file, savedAs) => {
+      captureLinks();
+      const open = vi.spyOn(window, 'open').mockReturnValue(null);
+      const downloads: { href: string; download: string | null }[] = [];
+      vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (
+        this: HTMLAnchorElement,
+      ) {
+        downloads.push({ href: this.href, download: this.getAttribute('download') });
+      });
+      const { unsaved } = setup();
+      unsaved.register(() => true, 'form');
+      consumer?.({ targetURL: `http://localhost${file}` });
+      expect(downloads).toEqual([{ href: `http://localhost${file}`, download: savedAs }]);
+      expect(navigate).not.toHaveBeenCalled();
+      expect(open).not.toHaveBeenCalled();
+      expect(document.querySelector('a[download]')).toBeNull();
+    });
 
     it('opens the link in a new window when this one holds work, so nothing is lost', () => {
       sessionStorage.setItem(LAUNCHED_MODULE_KEY, 'tv');

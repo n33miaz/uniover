@@ -31,6 +31,9 @@ internal sealed partial class AgentConnections(
 
     // De quanto em quanto um comando confere, na partida do servidor, se o agente que ainda vinha já falou.
     private static readonly TimeSpan ArrivalPoll = TimeSpan.FromMilliseconds(100);
+
+    /// <summary>How often a command looks for the <c>hello</c> of a session that has just opened.</summary>
+    internal static readonly TimeSpan HelloPoll = TimeSpan.FromMilliseconds(20);
     private readonly DateTimeOffset _startedAt = (time ?? TimeProvider.System).GetUtcNow();
     private readonly TimeSpan _startWindow = options?.Value.StartWindow ?? TimeSpan.Zero;
     private readonly TimeSpan _startWait = options?.Value.StartWait ?? TimeSpan.Zero;
@@ -289,6 +292,23 @@ internal sealed partial class AgentConnections(
                 && _sessions.TryGetValue(session.AgentId, out var current)
                 && ReferenceEquals(current, session)
                 && presence.Get(session.AgentId)?.Capabilities.Contains(capability, StringComparer.Ordinal) == true;
+        }
+    }
+
+    /// <summary>The current session of the agent is this one and it has not said yet what it declares.</summary>
+    public bool IsAwaitingHello(IAgentSession session)
+    {
+        ArgumentNullException.ThrowIfNull(session);
+        return IsCurrent(session) && presence.Get(session.AgentId)?.HelloAt is null;
+    }
+
+    /// <summary>Waits for the <c>hello</c> of a session that has just opened, at most <paramref name="timeout"/>.</summary>
+    public async Task WaitForHelloAsync(IAgentSession session, TimeSpan timeout, CancellationToken cancellationToken)
+    {
+        var deadline = _time.GetUtcNow() + timeout;
+        while (IsAwaitingHello(session) && _time.GetUtcNow() < deadline)
+        {
+            await Task.Delay(HelloPoll, _time, cancellationToken);
         }
     }
 

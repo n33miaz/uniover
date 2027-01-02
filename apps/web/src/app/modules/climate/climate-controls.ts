@@ -1,15 +1,8 @@
 import { NgTemplateOutlet } from '@angular/common';
-import {
-  ChangeDetectionStrategy,
-  Component,
-  computed,
-  inject,
-  input,
-  linkedSignal,
-} from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, input, model } from '@angular/core';
 import { TvIcon } from '../../shared/ui/tv-icon';
 import { ClimateHoldKey } from './climate-hold-key';
-import { NO_TIME, controlLabel, duration, optionsOf, valueText } from './climate-labels';
+import { CLEAR, controlLabel, hoursOf, optionsOf, valueText } from './climate-labels';
 import { ClimateOffSheet } from './climate-off-sheet';
 import { ClimateOptionsSheet } from './climate-options-sheet';
 import { ClimateSlide } from './climate-slide';
@@ -23,11 +16,6 @@ import {
   type ClimateUnit,
   type ClimateValue,
 } from './climate-types';
-
-/** The hours a timer offers: whole ones, which every unit takes. */
-const HOURS = [1, 2, 4, 6, 8, 12, 24];
-/** The option that clears a timer. */
-const CLEAR = '';
 
 /** How a row is drawn: `slide` and `open` are the two shapes of a choice, and a timer opens too. */
 type Shape = 'switch' | 'slide' | 'open' | 'range' | 'info';
@@ -46,16 +34,6 @@ interface Row {
 function shapeOf(control: ClimateControl, options: readonly ClimateOption[]): Shape {
   if (control.kind === 'choice') return fitsOneLine(options) ? 'slide' : 'open';
   return control.kind === 'timer' ? 'open' : (control.kind as Shape);
-}
-
-/** The minutes of a timer as options, after the one that clears it. */
-function hoursOf({ max = 1440 }: ClimateControl): readonly ClimateOption[] {
-  return [
-    { id: CLEAR, label: NO_TIME },
-    ...HOURS.map((hours) => hours * 60)
-      .filter((minutes) => minutes <= max)
-      .map((minutes) => ({ id: String(minutes), label: duration(minutes) })),
-  ];
 }
 
 /**
@@ -203,11 +181,8 @@ export class ClimateControls {
 
   private readonly store = inject(ClimateStore);
   protected readonly clear = CLEAR;
-  /** The id of the control whose sheet is open; another unit closes it. */
-  protected readonly opened = linkedSignal<string, string | null>({
-    source: () => this.unit().id,
-    computation: () => null,
-  });
+  /** The id of the control whose sheet is open. */
+  readonly opened = model<string | null>(null);
   protected readonly rows = computed<readonly Row[]>(() => {
     const note = this.store.note();
     const refused = note?.kind === 'failed' && note.unit === this.unit().id ? note : null;

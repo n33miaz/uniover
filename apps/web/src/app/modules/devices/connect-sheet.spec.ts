@@ -2,6 +2,7 @@ import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { provideHttpClient } from '@angular/common/http';
 import { provideHttpClientTesting } from '@angular/common/http/testing';
+import { SessionState } from '../../core/session/session-state';
 import { ConnectSheet } from './connect-sheet';
 import { InstallerOffers } from './installer-offer';
 
@@ -29,7 +30,7 @@ describe('ConnectSheet', () => {
   }
 
   const steps = (el: HTMLElement) =>
-    Array.from(el.querySelectorAll('ol > li')).map((li) => li.textContent?.trim());
+    Array.from(el.querySelectorAll('ol.steps > li')).map((li) => li.textContent?.trim());
 
   it('opens as a modal sheet with the single path: one link on the PC, one QR on the phone', async () => {
     const { el } = await render();
@@ -42,9 +43,7 @@ describe('ConnectSheet', () => {
       'Permita no Windows',
       'Aponte o celular para o QR',
     ]);
-    expect(el.querySelector('.file')?.textContent?.trim()).toBe(
-      'conectar-uniover.cmd · Windows 10 ou 11',
-    );
+    expect(el.querySelector('.file')?.textContent?.trim()).toBe('uniover.cmd · Windows 10 ou 11');
     expect(el.textContent).not.toContain('só uma vez');
     expect(el.querySelector('.remove-info')?.textContent).toContain('Aplicativos instalados');
     // A remoção não desfaz os ajustes de energia e de rede que a instalação fez: a folha diz isso.
@@ -67,23 +66,23 @@ describe('ConnectSheet', () => {
     const link = el.querySelector<HTMLAnchorElement>('a.primary')!;
     expect(link.textContent?.trim()).toBe('Baixar para Windows');
     expect(link.getAttribute('href')).toBe('/conectar/conectar-uniover.cmd');
-    expect(link.getAttribute('download')).toBe('conectar-uniover.cmd');
+    expect(link.getAttribute('download')).toBe('uniover.cmd');
     expect(el.querySelector('.address')).toBeNull();
   });
 
   it('offers the guided installer, its steps and its name in Installed Apps once the release has it', async () => {
-    const url = '/conectar/UniOver-Instalador.exe';
+    const url = '/conectar/uniover.exe';
     TestBed.inject(InstallerOffers).windows.set({
       kind: 'exe',
-      file: 'UniOver-Instalador.exe',
+      file: 'uniover.exe',
       url,
       sha256: null,
     });
     const { el } = await render();
     expect(el.querySelector('a.primary')?.getAttribute('href')).toBe(url);
-    expect(el.querySelector('.file')?.textContent).toContain('UniOver-Instalador.exe');
+    expect(el.querySelector('.file')?.textContent).toContain('uniover.exe');
     expect(steps(el)[1]).toBe('Siga a janela do UniOver');
-    expect(el.querySelector('.remove-info')?.textContent).toContain('"UniOver Agent"');
+    expect(el.querySelector('.remove-info')?.textContent).toContain('"uniover"');
   });
 
   it('on the phone shows the address to open on the PC and copies it', async () => {
@@ -169,5 +168,26 @@ describe('ConnectSheet', () => {
     el.querySelector('dialog')!.dispatchEvent(cancel);
     expect(cancel.defaultPrevented).toBe(true);
     expect(closed()).toBe(1);
+  });
+
+  it('explains the Windows warning beside the download, only on Windows', async () => {
+    const { el } = await render();
+    expect(el.querySelector('app-download-help summary')?.textContent?.trim()).toBe(
+      'Se o Windows Avisar',
+    );
+    TestBed.resetTestingModule().configureTestingModule({
+      providers: [provideRouter([]), provideHttpClient(), provideHttpClientTesting()],
+    });
+    expect((await render(ANDROID)).el.querySelector('app-download-help')).toBeNull();
+  });
+
+  it('says whose the computer will be and that a phone counts with its own account', async () => {
+    TestBed.inject(SessionState).setUser({ id: 'a', email: 'ana@example.com', displayName: 'Ana' });
+    const { el } = await render();
+    expect(el.querySelector('app-pc-owner')?.textContent).toContain('Este computador será de Ana');
+    expect(el.querySelector('.phone-account')?.textContent?.trim()).toBe(
+      'Pelo celular, vale a conta que está aberta nele.',
+    );
+    localStorage.clear();
   });
 });

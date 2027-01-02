@@ -21,9 +21,11 @@ uv run uniover-agent presence uninstall   # tira o serviço de presença e o tok
 uv run uniover-agent presence status      # mostra se o serviço de presença está no ar
 uv run uniover-agent secure-desktop install     # controle e tela do PC também na tela de bloqueio, no UAC e no Ctrl+Alt+Del (pede UAC uma vez)
 uv run uniover-agent secure-desktop uninstall   # tira o serviço do desktop seguro (pede UAC)
-uv run uniover-agent secure-desktop status      # mostra se o serviço do desktop seguro está no ar
+uv run uniover-agent secure-desktop status      # mostra se o serviço do desktop seguro está no ar e se o acesso antes de entrar no Windows está ligado
 uv run uniover-agent secure-desktop lock-on     # liga ou atualiza a trava da tela de bloqueio (pede UAC uma vez)
 uv run uniover-agent secure-desktop lock-off    # desliga a trava da tela de bloqueio (pede UAC uma vez)
+uv run uniover-agent secure-desktop prelogon-on   # liga o acesso antes de entrar no Windows (pede UAC uma vez e o código do app)
+uv run uniover-agent secure-desktop prelogon-off  # desliga esse acesso; a trava continua (pede UAC uma vez)
 uv run uniover-agent pc-control on|off|status   # liga, desliga ou mostra o controle deste PC pelo app (grava no agent.toml)
 uv run uniover-agent pc-files on|off|status     # liga, desliga ou mostra a troca de arquivos deste PC com o celular (grava no agent.toml)
 uv run uniover-agent pc-files manager on|off|status   # o mesmo só para o gerenciador: as pastas do usuário e as mudanças
@@ -125,6 +127,12 @@ Opções que só têm padrão no código (variável `UNIOVER_<NOME EM MAIÚSCULA
 | `tv_watchdog_probe_seconds`, `tv_watchdog_restart_seconds`, `tv_watchdog_budget_seconds` | `3`, `15`, `240` | prazos do vigia do controle: teste de porta, religação e orçamento total |
 | `tv_watchdog_cooldown_first_seconds`, `..._second_seconds`, `..._third_seconds`, `..._max_seconds` | `60`, `120`, `300`, `600` | esperas crescentes entre tentativas do vigia |
 | `tv_watchdog_adb_cooldown_seconds` | `3600` | espera do vigia depois de uma falha do ADB |
+| `tv_power_open_before_packet_seconds` | `1` (até 10) | ligar: quanto a sessão de uma TV que se diz desligada tem para abrir antes de sair o Wake-on-LAN |
+| `tv_power_on_settle_poll_seconds`, `tv_power_confirm_poll_seconds` | `0.5`, `0.5` (0,1 a 5) | intervalo entre as leituras de energia depois do Wake-on-LAN e depois da tecla |
+| `tv_power_watch_seconds`, `tv_power_idle_seconds` | `3`, `20` | Samsung: intervalo entre as leituras de energia com alguém no controle e sem ninguém |
+| `tv_power_watch_ttl_seconds`, `tv_power_watch_after_tap_seconds` | `150`, `60` | por quanto tempo o controle aberto no app e um comando de energia mantêm o intervalo curto |
+| `tv_power_watch_silent_limit` | `20` | leituras seguidas sem resposta, sem ninguém no controle, até passar a uma por minuto |
+| `tv_power_silent_reads` | `2` (1 a 10) | leituras seguidas sem resposta até a Samsung contar como fora da rede |
 | `tv_session_warm_timeout_seconds` | `20` | prazo para abrir a sessão com a TV |
 | `tv_session_disconnect_timeout_seconds` | `5` | prazo para fechar a sessão com a TV |
 | `tv_command_timeout_seconds` | `45` | teto de um comando da TV; precisa ser pelo menos `2 x tv_session_warm_timeout_seconds + 5`, senão o agente não sobe |
@@ -154,6 +162,7 @@ Opções que só têm padrão no código (variável `UNIOVER_<NOME EM MAIÚSCULA
 | `pc_files_page_items`, `pc_files_max_path` | `100`, `240` | itens por página da lista (até 100) e o caminho inteiro mais longo (até 240) |
 | `pc_files_part_hours` | `24` | depois de tanto tempo sem mexer, a parte de um envio cortado é apagada |
 | `pc_files_max_parts` | `32` | quantas partes de envios cortados cada pasta guarda; um envio novo apaga antes a mais antiga |
+| `pc_files_sent_hours` | `24` | quanto tempo depois de o celular confirmar que tem o arquivo inteiro a cópia que o agente pôs na pasta de entrada é apagada |
 | `pc_files_idle_seconds`, `pc_files_pick_up_seconds` | `40`, `30` | quanto o processo dos arquivos fica de pé sem nada chegar do celular, e quanto uma troca aceita guarda a vez à espera do canal |
 | `pc_pointer_spread_ms`, `pc_pointer_spread_min_px` | `16`, `12` | espalha saltos grandes do ponteiro em passos curtos; `0` desliga |
 | `pc_working_set_min_mb` | `64` (0 a 512) | conjunto de trabalho mínimo pedido ao Windows; `0` desliga |
@@ -373,7 +382,11 @@ arquivo vale o layout de sempre (`app` + `runtime\venv`). O supervisor, o lança
 - **Partida na entrada do Windows**: com o ambiente já conferido (`runtime\env-ready.txt`), o supervisor abre direto o
   `uniover-agent.exe` do ambiente, sem o `uv run` antes; se ele não abrir, usa o `uv`. O primeiro agente lê adiantado, em
   paralelo, os arquivos que a partida anterior carregou (`runtime\start-files.txt`, regravado depois de conectar). A linha
-  `partida:` de `logs\supervisor.log` traz os segundos de cada passo desde a entrada e `via=direct` ou `via=uv`.
+  `partida:` de `logs\supervisor.log` traz os segundos de cada passo desde a entrada e `via=direct` ou `via=uv`. A de
+  `logs\agent.log` sai logo depois da conexão e conta desde o primeiro passo conhecido: `task_s` (o programa da tarefa),
+  `launcher_s`, `supervisor_s`, `python_s`, `code_s`, `main_s`, `imports_s`, `ask_s` e `connected_s` (o PC já pode ser
+  controlado); num reinício (`kind=restart`) ela começa em `python_s`. O registro da tarefa, o lançador e o ajuste de
+  energia (`finish_windows_setup`) abrem programas do Windows e só rodam depois de conectar, ou 20 s depois sem rede.
 - **Nada espera sem prazo** (o travamento de 05/11/2026: disco cheio, um `uv` preso e ninguém reiniciando): o supervisor
   roda cada filho (`self-update`, `uv sync`) com prazo e dá sinal de vida (`runtime\supervisor-alive`) enquanto espera; o
   `self-update` nunca deixa `update-status.json` em "atualizando" e nem começa com menos de 600 MB livres; o ambiente
@@ -543,6 +556,12 @@ também usa e organiza as pastas do usuário. A API só leva os pedidos (listar,
 - **Um corte não deixa arquivo pela metade.** Cada bloco de 1 MiB só é gravado com o SHA-256 conferido, numa parte escondida; o
   nome final só aparece com o arquivo inteiro, e o envio continua do último bloco. Cancelar apaga a parte na hora; a que ficou
   parada é apagada na próxima troca (ou partida do agente) depois do prazo.
+- **A cópia entregue ao celular sai sozinha.** O arquivo que o próprio agente põe na pasta de entrada para o celular buscar fica
+  anotado em `runtime\pc-files-sent` (`adapters/pc_files_sent.py`, `SentCopies.note`) com a identidade dele: o item no disco, o
+  tamanho e a hora da mudança. Quando o celular confirma que guardou o arquivo inteiro, o prazo (`pc_files_sent_hours`) começa;
+  depois dele a cópia é apagada de vez, sem passar pela Lixeira. Sem a confirmação, com a busca cortada ou com um arquivo sem
+  anotação, nada é apagado. Uma cópia editada, trocada, renomeada ou movida passa a ser da pessoa. O original nunca é tocado: o
+  agente só conhece a cópia. Quem põe a cópia anota depois da última escrita, também a da marca da internet.
 - **Memória constante.** No máximo um bloco sendo montado e outro sendo gravado, ou um sendo enviado. O disco lento segura o canal.
 - **Quando é oferecido.** `pc.files.v1` só vai ao `hello` com a opção ligada, o canal direto disponível, a pasta de entrada
   aberta, o agente sem privilégio e a API listando a capacidade (`PcSetup.bind_files_api`; sem essa ligação ela nunca é declarada).
@@ -742,7 +761,8 @@ com a concessão viva. Aceito o aviso, o token novo vai para o cofre, a marca so
 A permissão que a TV deu ao **celular** também pode servir ao PC (`tv.access.*`, ADR 0062). Ela só é usada quando o PC
 não tem uma própria que funcione, e fica à parte no cofre, em `samsung-phone:<tvId>`; `samsung-phone-of:<id-da-tv>` só diz
 qual `tvId` é. O agente a prova numa conexão só e reinicia para usá-la. Recusada pela TV, ela fica marcada e não é tentada
-de novo; só o `tv.access.drop.v1` a apaga. A capacidade `tv.access.v1` só vai no `hello` quando a API a lista.
+de novo. Ela guarda o id da entrega que a instalou, e só o `tv.access.drop.v2` dessa entrega a apaga. A capacidade
+`tv.access.v2` só vai no `hello` quando a API a lista.
 
 O pedido só responde `ok` quando a TV o recebeu. Quando nada pode aparecer na tela, a resposta diz por quê:
 `tv_unreachable`, `tv_standby`, `permission_refused`, `pair_timeout`, `pair_failed`, `tv_not_selected` (o `tvId` do pedido
@@ -757,6 +777,14 @@ a marca `controlled` (é a que o agente já controla). O app a usa ao adicionar 
 
 O agente mantém o WebSocket Samsung aberto enquanto há uso e o hiberna como faz com Android. Lê a energia pelo
 REST da TV (`on`, `standby` ou `off`; sem resposta fica `unknown`) e não repete `POWER` em menos de dez segundos.
+
+**Ligar e desligar.** O pedido de ligar lê a energia antes de abrir a sessão: a TV que se diz desligada recebe uma tecla
+assim que a sessão abre, e a que não dá sinal em 0,4 s (1 s se estava em standby há pouco) recebe o Wake-on-LAN na hora.
+Tecla e pacote nunca saem juntos: depois do pacote a tecla só sai com a TV dizendo "desligada" por 5 s. Um vigia lê a
+energia pelo REST, só com GET, também com a sessão aberta: a TV desligada pelo controle dela fecha a sessão e aparece
+desligada no app. Cada ação de energia deixa uma linha no `agent.log` (`tempos de ligar a TV em s: ...`) com o pacote, a
+tecla, a primeira resposta da rede, as leituras de energia, a sessão e o estado publicado, em segundos desde o comando.
+
 Teclas, volume, canais, números, mídia e início funcionam pelo canal Samsung. A lista primeiro pede o catálogo pelo
 WebSocket (quando o firmware entrega o caminho, o agente busca o ícone e publica `tv.apps.v2`); nos modelos que não
 respondem, consulta pelo REST um catálogo de apps conhecidos e os IDs extras em `UNIOVER_TV_SAMSUNG_APPS`. A web tem
@@ -825,7 +853,8 @@ local (`web\conectar.html`) com as etapas, no visual do app, clara e escura.
 
 - o PC sem suspender na tomada, a placa de rede ligada e duas regras no Firewall (achar a TV e o canal direto com o celular);
 - o serviço de presença: o app sabe que o PC está ligado, mesmo sem ninguém conectado ao Windows (`-Presence off` tira);
-- o serviço da tela de bloqueio (`-SecureDesktop off` tira).
+- o serviço da tela de bloqueio (`-SecureDesktop off` tira), e com ele, instalado e **desligado**, o acesso antes de
+  entrar no Windows (ver "Instalar o acesso antes do logon").
 
 Na conta, sem pedir: o início com o Windows, o atalho no menu Iniciar e os avisos no ícone perto do relógio. O modo automático:
 
@@ -942,6 +971,11 @@ prova que sim). Depois de 3 falhas seguidas refaz a varredura, no máximo uma a 
 TV (mesmo `duid`/MAC) em outro endereço, grava o `tv_host` novo no `agent.toml` e reinicia a conexão sozinho
 (`run` devolve o código 4 e o `main` recomeça). TV desligada não aparece na varredura e nada muda. O log não traz
 endereço nem identificador.
+
+A varredura cobre até quatro blocos /24: o de cada placa real, o do endereço antigo da TV e, numa rede maior que /24, os
+vizinhos do bloco do PC (`DEFAULT_NEIGHBOUR_BLOCKS`). O bloco do endereço antigo vale também fora das redes do PC, se ele é
+privado e há rota por uma placa real (nunca por uma VPN). Se a TV não responde e o endereço dela não está em nenhuma rede do
+PC, o comando volta com `tv_other_network` em vez de `tv_unreachable`.
 
 **Auto-atualização com retorno.** A cada início e depois a cada 10 a 12 min, com no máximo uma troca automática por dia (`update_min_interval_seconds`; `0` desliga), o wrapper
 consulta `tools/update-channel.json` na `main` para saber qual branch publica em produção (hoje `develop`), depois consulta o commit dela. Um commit que não muda nenhum arquivo que a instalação usa (`apps/agent` e o ícone do app) é só registrado como o atual em `.same-files.json`, sem download nem reinício; na dúvida, segue como versão nova. O mesmo valor seleciona a branch autorizada no `deploy.yml`. Se a consulta ao arquivo falhar, o agente usa a cópia instalada. A candidata é baixada para `app.new`, passa por `uv sync` e por um import rápido
@@ -1730,8 +1764,8 @@ impede. Ele não lança ajudante, não cria pipe e não abre rede por causa diss
 - **Abriria só com as três condições:** o modo ligado, o `unlock.json` válido (conferido como o ajudante o confere) e a
   certeza de que ninguém entrou no Windows. Uma sessão desconectada conta como alguém logado; uma sessão que não deu
   para ler mantém o modo fechado.
-- **Desligado por padrão:** o modo só conta como ligado com `"prelogon": true` no `unlock.json`. Nenhum instalador ou
-  comando escreve esse campo ainda, e `lock-on` e `lock-off` regravam ou tiram o arquivo sem ele.
+- **Desligado por padrão:** o modo só conta como ligado com `"prelogon": true` no `unlock.json`. Só
+  `uniover-agent secure-desktop prelogon-on` escreve esse campo; `prelogon-off`, `lock-on` e `lock-off` o tiram.
 - **Registro:** uma linha `acesso antes do logon: ...` quando o serviço sobe e outra a cada mudança da resposta.
 
 **Roteiro do teste com reinício e corte de energia.** Precisa de um PC real, com a versão nova do serviço
@@ -1748,25 +1782,15 @@ Select-String -Path "$env:ProgramData\UniOver\desktop\logs\desktop.log*" -Encodi
 2. **Reinício com o modo desligado.** Reinicie, espere 3 min na tela de entrada e entre. Esperado: entre a partida e a
    entrada há uma linha sem `há alguém logado` e sem `não deu para ler todas as sessões`; depois da entrada, outra com
    `há alguém logado`.
-3. **Ligue o modo só para o teste**, no PowerShell de administrador. A escrita no próprio arquivo mantém as permissões
-   dele:
-
-   ```powershell
-   $file = "$env:ProgramData\UniOver\desktop\unlock.json"
-   $lock = [IO.File]::ReadAllText($file) | ConvertFrom-Json
-   $lock | Add-Member -NotePropertyName prelogon -NotePropertyValue $true -Force
-   [IO.File]::WriteAllText($file, ($lock | ConvertTo-Json -Compress))
-   ```
-
-   Esperado: `fechado (há alguém logado)`.
+3. **Ligue o modo só para o teste:** `uniover-agent secure-desktop prelogon-on`. Esperado: `fechado (há alguém logado)`.
 4. **Reinício.** Reinicie, espere 3 min na tela de entrada e entre. Esperado: `abriria agora` na tela de entrada e
    `fechado (há alguém logado)` logo depois da entrada.
 5. **Corte de energia.** Tire o PC da tomada por 30 s e ligue de novo (num notebook, só com a bateria esgotada). Espere
    3 min e entre. Esperado: o mesmo do passo 4.
 6. **Troca de usuário.** Use "Trocar usuário" e fique 1 min na tela de entrada, sem sair da conta. Esperado: nenhuma
    linha nova, porque a sessão desconectada conta como alguém logado.
-7. **Desligue o modo:** rode `lock-off` e, se quiser a trava, `lock-on` de novo. Esperado: a linha volta a trazer `o modo
-   está desligado`.
+7. **Desligue o modo:** `uniover-agent secure-desktop prelogon-off`. Esperado: a linha volta a trazer `o modo está
+   desligado`, e a trava continua ligada.
 8. **Registre:** a versão do Windows, se há Área de Trabalho Remota ligada e as linhas dos passos 2, 4, 5 e 6. Se a tela
    de entrada aparecer como `há alguém logado` ou `não deu para ler todas as sessões`, anote também a saída de `qwinsta`.
 
@@ -1779,17 +1803,67 @@ escreve o que fez em `%ProgramData%\UniOver\prelogon-install.log`, sem a credenc
 
 - **`-Action install`:** termina sempre desligado, também numa reinstalação. Sem credencial, nenhum `prelogon.json` fica.
 - **`-Action enable`:** liga o serviço e a regra. Recusa, sem mudar nada, sem uma credencial (nova ou guardada) ou sem a
-  trava da tela ligada (`unlock.json` válido e protegido).
-- **`-Action disable`:** para e desativa o serviço, desativa a regra e guarda a credencial. Repete uma vez o passo que
-  falhar, confere o estado no fim e diz o que continua ligado.
+  trava da tela ligada (`unlock.json` válido e protegido). É um passo interno: para ligar, use
+  `uniover-agent secure-desktop prelogon-on`, que sempre pede uma credencial nova.
+- **`-Action disable`:** para e desativa o serviço, desativa a regra e a cópia dela que uma troca interrompida deixou, e
+  guarda a credencial. Repete uma vez o passo que falhar, confere o estado no fim e diz o que continua ligado.
 - **`-Action uninstall`:** tira o serviço, a regra, a credencial, os arquivos e o log. A pasta do programa só sai se o
   `UniOverDesktop` comprovadamente já não existe. No fim confere o que restou e diz o nome de cada item.
 - **Antes de rodar o código:** os arquivos que serão carregados e os scripts vizinhos passam pela mesma conferência de
   dono e permissões da pasta. O Firewall recebe só as faixas que o validador da credencial aceitou.
 - **Falha no meio:** em `install` e `enable`, arquivo, serviço e regra voltam cada um ao seu estado anterior; se algum
   não voltar, o modo fica desligado. O acesso já fica fechado antes de a reinstalação rodar o código.
-- **Ainda não conectado:** nenhum instalador ou comando chama este script, e a credencial só entra pelo pipe de
-  `-Handoff`, que ainda não tem quem a envie. O `"prelogon": true` do `unlock.json` também não é escrito por ele.
+- **Quem o chama:** `install-desktop.ps1`, no mesmo pedido de administrador do serviço da tela de bloqueio (o instalador
+  automático ou `uniover-agent secure-desktop install`). Só com a opção do instalador automático o agente pede a
+  credencial à API, antes do pedido, e a entrega cifrada por um pipe, como o token de presença; `secure-desktop install`
+  não a pede. Com a API sem essa opção (404), sem resposta ou com o PC não pareado, o motivo fica em
+  `logs\instalacao.log`, o resto é instalado e nada desta peça entra.
+- **Atualização:** `secure-desktop install` fecha o modo antes de trocar o programa e o deixa desligado. Se a troca
+  falhar, o modo volta como estava. Sem credencial nova, a peça que já existia é refeita sem credencial.
+- **Falha só nesta peça:** o serviço da tela de bloqueio fica instalado e a saída diz que o acesso segue desligado.
+- **Trava desligada ou com chaves novas** (`lock-off`, `lock-on`): o serviço e a regra são desligados depois de o
+  `unlock.json` mudar. Sem o arquivo, a peça informa `closed` com `lock_invalid`; um arquivo presente e inválido aparece
+  como `unavailable`, porque o serviço não pode lê-lo.
+- **Remoção:** `secure-desktop uninstall` e o desinstalador tiram esta peça antes do serviço da tela de bloqueio. Se ela
+  não sair, a remoção para ali e pode ser repetida.
+- **Repetir:** fechar e remover olham o serviço e as duas regras, e o que não dá para ler conta como aberto. Repetir
+  termina o que a primeira vez deixou.
+
+**Ligar e desligar.** Só no terminal, sem ser como administrador. A bandeja, a instalação e o app não oferecem o modo.
+
+```
+uniover-agent secure-desktop prelogon-on
+uniover-agent secure-desktop prelogon-on --extra-range 10.8.0.0/24,10.9.0.0/24   # também aceita as faixas de uma VPN roteada
+uniover-agent secure-desktop prelogon-off
+uniover-agent secure-desktop status
+```
+
+- **Ligar:** o agente pede à API as chaves da trava e uma credencial nova. Sem elas, com uma faixa recusada ou com uma
+  cópia protegida que ainda não conhece o comando, ele para antes do pedido de administrador e diz o motivo. Depois do
+  pedido, a janela diz o que muda e pede o código que o app mostra, como no `lock-on`. Com o código certo, a trava é
+  gravada com `"prelogon": true`, e a peça é instalada com a credencial nova e ligada. A trava fica ligada também.
+- **Tudo ou nada:** fechar a janela ou errar o código cinco vezes não muda nada: o acesso fica como estava, ligado ou não.
+  Uma falha em qualquer passo depois do pedido devolve o `unlock.json` anterior e deixa o acesso desligado, mesmo se ele
+  estava ligado antes. O motivo fica em `%ProgramData%\UniOver\desktop-unlock.log`. Se algo não voltar, a saída diz isso
+  e pede `prelogon-off`.
+- **Desligar:** não pede código. O campo sai do `unlock.json`, a trava continua e o serviço e a regra são desativados.
+  Repetir não muda nada.
+- **Faixas extras:** nenhuma por padrão, só a rede local. Até 8, privadas ou CGNAT. Cada `prelogon-on` troca as anteriores.
+- **Senha:** toda conta do Windows deste PC deve ter uma.
+- **Depois de `secure-desktop install`** o acesso fica desligado. Se estava ligado, a saída diz isso e o comando que o liga.
+
+### Como o celular fala com a tela de entrada
+
+- **Dois canais diretos:** `input` e `screen`, ordenados e confiáveis, só na rede local e nas faixas extras configuradas.
+  A primeira mensagem de cada um apresenta o token da oferta (`tok` no `input`, `token` no `screen`).
+- **Comandos aceitos:** `pc.text.v2`, `pc.text.v3`, `pc.key.v2` e `pc.tap.v1`. Qualquer outro recebe `unsupported`, e
+  segurar tecla ou botão também.
+- **Antes da prova:** um comando recebe `unlock_required` e não é guardado; nenhuma imagem sai.
+- **Fim:** quando alguém entra no Windows, o celular recebe `bye` com `signed_in`. Revogar o PC também fecha a conexão.
+- **Contrato comum:** `contracts/agent/prelogon/vectors/phone.v1.json`, lido pelos testes da API, do PC e da página.
+- **Teste das partes juntas:** `uv run pytest --no-cov tests/test_prelogon_end_to_end.py` usa o serviço, o canal direto e
+  o ajudante reais; só o Windows e a API são simulados. O teste com reinício e corte de energia num PC real continua
+  necessário.
 
 ## Atualização
 

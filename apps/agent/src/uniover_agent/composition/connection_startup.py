@@ -148,8 +148,8 @@ class ConnectionStartup:
             and previous.outcome != "clean"
         ):
             # A antiga NÃO saiu de forma ordenada (foi derrubada ou morreu): ela não soltou o que
-            # apertou. Numa saída ordenada ela mesma solta tudo, e o que está apertado agora pode
-            # ser de uma pessoa de verdade. Solto no laço da entrada, antes do primeiro comando.
+            # apertou. Numa saída ordenada ela mesma solta tudo. Só sai o que ela anotou: o resto
+            # pode ser de uma pessoa de verdade. No laço da entrada, antes do primeiro comando.
             pc.on_lane(pc.release_orphans)
         if pc is not None and pc.resume_power is not None:
             pc.resume_power()  # a contagem de energia que a antiga deixou é desta execução
@@ -157,6 +157,8 @@ class ConnectionStartup:
         if pc is not None and pc.approvals is not None:
             pc.on_lane(pc.approvals.load_decisions)
             pc.on_lane(pc.approvals.note_api)
+        if pc is not None and pc.files_access is not None:
+            pc.on_lane(pc.files_access.take_over)
         # Dona logo depois da trava: o PC já atende. A arrumação da pasta e o preparo da TV (que
         # podem levar dezenas de segundos) não seguram mais a recusa `agent_starting`.
         self._owner.set()

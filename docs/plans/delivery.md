@@ -14,7 +14,8 @@ what would prove it.
    minutes median. `web` takes 8.8 min (7.4 are unit tests), `e2e-smoke` 7.0, `agent` 2.5, `api` 2.8.
 2. API integration (`.github/scripts/api-partitions.json`, `run-api-tests.sh`): 15 named parts plus `rest`. The large parts take
    7 to 12 min; each spends about 75 to 135 s before its first test, then runs its classes in line on one Postgres container.
-3. `agent-windows.yml`: 16.0 min median for one job; the same suite takes 2 min on Linux, without the tests that need Windows.
+3. `agent-windows.yml`: the suite runs in 3 parts at the same time and a final `agent-windows` job checks their reports and the
+   coverage together. It took 16.0 min median as one job; the same suite takes 2 min on Linux, without the Windows tests.
 4. `codeql.yml`: five languages on every pull request and every `develop` push, 10 job minutes, whatever changed.
 5. `nightly.yml`: 42 jobs, 306 job minutes, 56 min wall in the newest run. 18 of the last 20 scheduled runs were red, 13 of them
    with a red browser test. `nightly-gate.sh` asks for a green run before a release.
@@ -84,9 +85,10 @@ isolation really off. Of the failures, `crypto` and `performance` are solved by 
 `location` or `window`, need `ReadableStream` or load a module the pool cannot, and stay in the current pool. A second
 start costs about 25 s. Peak memory was not measured.
 
-**4. Small API parts.** `guards` runs 57 tests in 26 to 30 s after 92 to 130 s of preparation; `agent-protocol` runs 425
-in about 30 s after 73 to 108 s. The `api` job has already compiled the whole solution, and it runs whenever a part is
-chosen. One slow preparation made `agent-protocol` last 17.6 min, the longest job of the sample.
+**4. Small API parts.** Built in the `api` job of `ci.yml`. `guards` runs 57 tests in 26 to 30 s after 92 to 130 s of
+preparation; `agent-protocol` runs 425 in about 30 s after 73 to 108 s. The `api` job has already compiled the whole
+solution, and it runs whenever a part is chosen. One slow preparation made `agent-protocol` last 17.6 min, the longest
+job of the sample.
 
 **5. Browser tests.** From 2026-12-16 to 2026-12-21 the same landing page tests were red every night, and one training
 and one TV test five nights each. None of those files is in `e2e-smoke.json`. Of the 34 tests red in scheduled runs, 18
@@ -94,8 +96,9 @@ were red in Chromium. Time per folder in Chromium on 2 workers: `tv` 9.9 min, `p
 others 2 or less. WebKit takes about twice as long. How many failures came from the module of the same folder is not
 known: for each red test, compare the commits between its last green and first red night with the map.
 
-**6. Code scanning.** Medians: C# 3.8 min, Java and Kotlin 2.7, JavaScript and TypeScript 1.8, Python 1.1, workflows
-0.7. Pushes to `develop` and the weekly run keep all five, so no analysis is lost.
+**6. Code scanning.** Built as the `languages` job of `codeql.yml`. Medians: C# 3.8 min, Java and Kotlin 2.7, JavaScript
+and TypeScript 1.8, Python 1.1, workflows 0.7. Pushes to `develop` and the weekly run keep all five, so no analysis is
+lost.
 
 **7. API parts.** Four classes, 87 tests, PostgreSQL 16 instead of 18, one shared server: 219 s in one process and 98 s
 in four at once. The single process had one failure in a test that passed in the other run (a disposed service
@@ -108,8 +111,8 @@ them, and the alert names only jobs. Of the 34 tests, 28 were red on one night, 
 and two on six.
 
 **9. Windows.** The slowest tests wait for real PowerShell processes, up to 76 s each, and `--dist loadfile` keeps each
-file on one worker. To prove it, group files by the times in the `windows-tests` report of one run and time both halves.
-The script that demands the required tests must then read both reports.
+file on one worker. Done in 3 parts: `.github/scripts/agent-windows-parts.mjs` splits the files by the seconds of
+`agent-windows-weights.json` (a new file enters a part by itself) and fails the run unless every file ran in exactly one.
 
 **12. Copies.** `shopping-categories.data.ts` repeats `contracts/shopping/categories.json`; a test compares them.
 `apps/mobile/tests/tv-rules.test.mjs` compares the TV keys and link schemes by searching the Python and Java text. The

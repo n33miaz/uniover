@@ -150,7 +150,10 @@ internal sealed class PcFilesInbox
 internal sealed class PcFilesMessageHandler(PcFilesInbox inbox) : IAgentMessageHandler
 {
     public IReadOnlyCollection<string> HandledTypes { get; } =
-        [AgentMessageTypes.PcFilesRootsV1, AgentMessageTypes.PcFilesListV1, AgentMessageTypes.PcFilesPutReadyV1, AgentMessageTypes.PcFilesGetReadyV1];
+    [
+        AgentMessageTypes.PcFilesRootsV1, AgentMessageTypes.PcFilesListV1, AgentMessageTypes.PcFilesPutReadyV1, AgentMessageTypes.PcFilesGetReadyV1,
+        AgentMessageTypes.PcFilesAccessV1,
+    ];
 
     public Task HandleAsync(InboundMessage message, CancellationToken cancellationToken)
     {

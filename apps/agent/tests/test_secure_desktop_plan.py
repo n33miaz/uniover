@@ -13,16 +13,32 @@ from typing import Any
 
 import pytest
 
-from uniover_agent.adapters import elevated_inputs, presence_elevation
+from uniover_agent.adapters import (
+    elevated_inputs,
+    prelogon_state,
+    presence_elevation,
+    presence_files,
+    presence_pipe,
+    secret_store_keyring,
+)
+from uniover_agent.adapters.presence_http import HttpPrelogonCredentialApi
 from uniover_agent.adapters.unlock_candidates import UnlockCandidates, UnlockCandidatesError
-from uniover_agent.composition import presence, secure_desktop
+from uniover_agent.composition import prelogon_credential, presence, secure_desktop
 from uniover_agent.composition.system import EXIT_FAILURE, EXIT_OK
 from uniover_agent.ports.presence import ElevationResult
 
 INSTALLER = Path(__file__).resolve().parents[1] / "tools" / "install-windows.ps1"
 MODULE = "uniover_agent.composition.secure_desktop"
-SCRIPTS = ("install-desktop.ps1", "install-presence.ps1", "unlock-trust.ps1")
+LOCK_SCRIPTS = ("install-desktop.ps1", "install-presence.ps1", "unlock-trust.ps1")
+SCRIPTS = (
+    "install-desktop.ps1",
+    "install-prelogon.ps1",
+    "install-presence.ps1",
+    "unlock-trust.ps1",
+)
+GIVEN = ("-PrelogonHandoff", "handoff", "-PrelogonApi", "https://a.test", "-PrelogonAgent", "pc")
 DEFAULT_ELEVATOR = secure_desktop._default_elevator
+REQUEST = prelogon_credential.request
 KEYS = tuple(base64.b64encode(bytes([value]) * 32).decode() for value in (7, 200))
 Load = Callable[[], Awaitable[UnlockCandidates | None]]
 
@@ -81,12 +97,31 @@ def checked(monkeypatch: pytest.MonkeyPatch, folder: Path) -> list[str]:
 
     monkeypatch.setattr(secure_desktop, "ProgramFileGuard", lambda: Guard(installed))
     monkeypatch.setattr(secure_desktop, "_service_state", lambda: "not_installed")
+    monkeypatch.setattr(prelogon_state, "prelogon_state", lambda: "off")
     monkeypatch.setattr(secure_desktop, "_requester_sid", lambda: "S-1-5-21-1")
     monkeypatch.setattr(secure_desktop, "_default_elevator", lambda: pytest.fail("elevated"))
     monkeypatch.setattr(secure_desktop, "agent_source_dir", lambda: folder)
     monkeypatch.setattr(presence, "find_uv", lambda: str(folder / "uv.exe"))
     monkeypatch.setattr(presence, "_final_path", str)
+
+    async def none(_store: object) -> tuple[str, ...]:
+        return ()
+
+    monkeypatch.setattr(prelogon_credential, "request", none)
     return names
+
+
+@pytest.fixture
+def discarded(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, ...]]:
+    """The API gives the credential of the sign-in access; returns what was discarded."""
+    gone: list[tuple[str, ...]] = []
+
+    async def give(_store: object) -> tuple[str, ...]:
+        return GIVEN
+
+    monkeypatch.setattr(prelogon_credential, "request", give)
+    monkeypatch.setattr(prelogon_credential, "discard", lambda _, values: gone.append(values))
+    return gone
 
 
 def _values(output: str) -> dict[str, Any]:
@@ -249,7 +284,144 @@ async def test_a_script_another_account_can_change_is_never_elevated(
 
 
 @pytest.mark.usefixtures("checked")
-@pytest.mark.parametrize("open_script", SCRIPTS)
+async def test_the_sign_in_access_goes_in_the_same_request(
+    discarded: list[tuple[str, ...]], capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert await secure_desktop.plan(load=offers(None), prelogon=True) == EXIT_OK
+    values = _values(capsys.readouterr().out)
+    pairs = dict(zip(GIVEN[::2], GIVEN[1::2], strict=True))
+    assert {f"-{key}": value for key, value in values.items()}.items() >= pairs.items()
+    assert discarded == []  # the installer reads it and deletes it
+
+
+@pytest.fixture
+def issued(monkeypatch: pytest.MonkeyPatch, checked: list[str], tmp_path: Path) -> list[str]:
+    """A paired PC with the real request; returns the calls to the API. The handoff goes to
+    `tmp_path / "handoff"`."""
+    assert checked == []
+    calls: list[str] = []
+
+    class Api(HttpPrelogonCredentialApi):
+        async def issue(self, device_token: str) -> str:
+            calls.append(device_token)
+            return "credential"
+
+    class Vault:
+        def get(self, _agent: str) -> str:
+            return "device"
+
+    class Sealer:
+        def seal(self, token: str) -> bytes:
+            return token[::-1].encode()
+
+    class Store:
+        def write(self, blob: bytes) -> Path:
+            path = tmp_path / "handoff"
+            path.write_bytes(blob)
+            return path
+
+        def discard(self, path: Path) -> None:
+            path.unlink()
+
+    monkeypatch.setattr(prelogon_credential, "request", REQUEST)
+    monkeypatch.setattr(prelogon_credential, "HttpPrelogonCredentialApi", Api)
+    monkeypatch.setattr(prelogon_credential, "DpapiSealer", Sealer)
+    monkeypatch.setattr(secret_store_keyring, "KeyringSecretStore", Vault)
+    monkeypatch.setattr(presence_files, "TempHandoffStore", Store)
+    monkeypatch.setenv("UNIOVER_API_URL", "https://api.example.test")
+    monkeypatch.setenv("UNIOVER_AGENT_ID", "sala-pc")
+    return calls
+
+
+@pytest.mark.parametrize("chosen", [None, False, True])
+async def test_the_plan_asks_for_the_credential_only_when_it_was_chosen(
+    chosen: bool | None, issued: list[str], tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    choice = {} if chosen is None else {"prelogon": chosen}
+    assert await secure_desktop.plan(load=offers(None), **choice) == EXIT_OK
+    said = capsys.readouterr()
+    assert issued == (["device"] if chosen else [])
+    assert (tmp_path / "handoff").exists() is bool(chosen)
+    assert ("PrelogonHandoff" in _values(said.out)) is bool(chosen)
+    assert said.err == ""
+
+
+async def test_an_ordinary_installation_asks_for_no_credential_and_opens_no_pipe(
+    issued: list[str], monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    opened: list[bytes] = []
+
+    class Pipes:
+        def write(self, blob: bytes) -> Path:
+            opened.append(blob)
+            return Path("pipe")
+
+        def discard(self, _path: Path) -> None: ...
+
+    monkeypatch.setattr(presence_pipe, "PipeHandoffStore", Pipes)
+    recorder = Recorder()
+    assert await secure_desktop.install(elevator=recorder, load=offers(None)) == EXIT_OK
+    assert (issued, opened) == ([], [])
+    ((_, arguments),) = recorder.runs
+    assert not any(argument.startswith("-Prelogon") for argument in arguments)
+    assert capsys.readouterr().err == ""
+
+
+async def test_an_invalid_address_leaves_the_plan_without_the_credential(
+    issued: list[str], monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("UNIOVER_API_URL", "https://[invalid")
+    assert await secure_desktop.plan(load=offers(None), prelogon=True) == EXIT_OK
+    said = capsys.readouterr()
+    assert not any(name.startswith("Prelogon") for name in _values(said.out))
+    assert "endereço" in said.err
+    assert "invalid" not in said.err
+    assert issued == []
+
+
+def test_the_command_of_the_installer_says_whether_it_was_chosen(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    seen: list[bool] = []
+
+    async def plan(*, prelogon: bool) -> int:
+        seen.append(prelogon)
+        return EXIT_OK
+
+    monkeypatch.setattr(secure_desktop, "plan", plan)
+    assert secure_desktop.main([]) == EXIT_OK
+    assert secure_desktop.main([secure_desktop.PRELOGON_SWITCH]) == EXIT_OK
+    assert seen == [False, True]
+    assert f"'{secure_desktop.PRELOGON_SWITCH}'" in INSTALLER.read_text("ascii")
+
+
+@pytest.mark.usefixtures("checked")
+async def test_the_credential_never_outlives_a_step_that_did_not_run(
+    discarded: list[tuple[str, ...]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def refuse(*_: object) -> str:
+        raise elevated_inputs.InputsError("changed")
+
+    monkeypatch.setattr(elevated_inputs, "step_data", refuse)
+    assert await secure_desktop.plan(load=offers(None), prelogon=True) == EXIT_FAILURE
+    assert discarded == [GIVEN]
+
+
+@pytest.mark.usefixtures("checked")
+async def test_the_lock_works_on_a_copy_from_before_the_sign_in_access(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def old_copy(script: Path) -> str | None:
+        return "ausente" if script.name == "install-prelogon.ps1" else None
+
+    monkeypatch.setattr(presence_elevation, "script_refusal", old_copy)
+    asked = shell_requests(monkeypatch)
+    assert await secure_desktop.lock("off") == secure_desktop.EXIT_DECLINED
+    assert "ShellExecuteExW" in asked
+
+
+@pytest.mark.usefixtures("checked")
+@pytest.mark.parametrize("open_script", LOCK_SCRIPTS)
 async def test_the_lock_checks_every_script_of_the_protected_folder(open_script: str) -> None:
     def refuse(script: Path) -> str | None:
         return "aberto a outra conta" if script.name == open_script else None
@@ -272,7 +444,7 @@ async def test_without_uv_there_is_no_plan(
 def test_the_module_the_installer_runs_is_the_plan(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    assert f"python -m {MODULE} }}" in INSTALLER.read_text("ascii")
+    assert f"python -m {MODULE} @choice }}" in INSTALLER.read_text("ascii")
     monkeypatch.setattr(sys, "platform", "linux")
     monkeypatch.delitem(sys.modules, MODULE)
     with pytest.raises(SystemExit) as ended:
@@ -287,6 +459,7 @@ def test_the_module_the_installer_runs_is_the_plan(
     [
         (elevated_inputs.EXIT_CHANGED, EXIT_FAILURE, "mudaram durante o pedido"),
         (elevated_inputs.EXIT_HELPER_LATE, EXIT_OK, "reinicie o PC"),
+        (elevated_inputs.EXIT_PRELOGON_FAILED, EXIT_OK, "antes de entrar no Windows"),
         (1, EXIT_FAILURE, "A instala\u00e7\u00e3o n\u00e3o terminou"),
     ],
 )

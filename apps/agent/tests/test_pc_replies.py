@@ -44,7 +44,7 @@ from uniover_agent.ports.pc_media import (
 )
 
 from .support import AGENT_ID, envelope
-from .test_pc_handlers import FakeInput, FakeLauncher, FakePower
+from .support_pc_handlers import FakeInput, FakeLauncher, FakePower
 
 # A área do sistema capturada ao importar, antes de a guarda do `conftest` trocá-la: só o teste de
 # fora do Windows a usa, e lá ela recusa sem tocar em nada.
