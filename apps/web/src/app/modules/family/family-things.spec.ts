@@ -114,6 +114,31 @@ describe('FamilyThings', () => {
     expect(guest.element.textContent).not.toContain('E o que vier depois');
   });
 
+  it('offers the robot vacuums, all of them or chosen ones, to use', () => {
+    const robots = offer('module:vacuum', ['Living room robot', 'Bedroom robot'], ['use']);
+    const view = show([robots]);
+    expect(view.element.querySelector('.ui-row-title')?.textContent).toBe('Todos os aspiradores');
+    switches(view.element)[0].click();
+    expect(view.shares()).toEqual([{ module: robots.module, itemId: null, scopes: ['use'] }]);
+
+    const pick = view.element.querySelector<HTMLButtonElement>('button')!;
+    expect(pick.textContent?.trim()).toBe('Escolher aspiradores');
+    pick.click();
+    view.fixture.detectChanges();
+    // All of them, and the two things: there is no option of a power or of a screen.
+    expect(switches(view.element)).toHaveLength(3);
+    switches(view.element)[1].click();
+    expect(view.shares()).toEqual([
+      { module: robots.module, itemId: 'module:vacuum-2', scopes: ['use'] },
+    ]);
+  });
+
+  it('names the only robot vacuum there is', () => {
+    const view = show([offer('module:vacuum', ['Living room robot'], ['use'])]);
+    expect(view.element.querySelector('.ui-row-title')?.textContent).toBe('Living room robot');
+    expect(view.element.textContent).toContain('E o que vier depois');
+  });
+
   it('a thing tapped twice fast ends closed', () => {
     const view = show([offer('module:tv', ['Living room TV', 'Bedroom TV'])]);
     const choose = view.element.querySelector<HTMLButtonElement>('button')!;
