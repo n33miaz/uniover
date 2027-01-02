@@ -40,21 +40,74 @@ internal static class PhoneAccessRows
     }
 }
 
-/// <summary>One sender of drops for each PC at a time, in this instance.</summary>
+/// <summary>One sender of drops for each PC at a time, in this instance. A lock exists only while somebody holds it or waits for it.</summary>
 internal sealed class PhoneAccessGate
 {
-    private readonly ConcurrentDictionary<string, SemaphoreSlim> _turns = new(StringComparer.Ordinal);
+    private readonly Lock _lock = new();
+    private readonly Dictionary<string, Turn> _turns = new(StringComparer.Ordinal);
 
-    public async Task<IDisposable> EnterAsync(string agentSlug, CancellationToken cancellationToken)
+    internal int Count
     {
-        var turn = _turns.GetOrAdd(agentSlug, _ => new SemaphoreSlim(1, 1));
-        await turn.WaitAsync(cancellationToken);
-        return new Turn(turn);
+        get
+        {
+            lock (_lock)
+            {
+                return _turns.Count;
+            }
+        }
     }
 
-    private sealed class Turn(SemaphoreSlim turn) : IDisposable
+    /// <summary>Waits for the turn of this PC, which ends with the <c>Dispose</c> of the result. Cancelled, it leaves the line.</summary>
+    public async Task<IDisposable> EnterAsync(string agentSlug, CancellationToken cancellationToken)
     {
-        public void Dispose() => turn.Release();
+        Turn? turn;
+        lock (_lock)
+        {
+            if (!_turns.TryGetValue(agentSlug, out turn))
+            {
+                _turns[agentSlug] = turn = new Turn(agentSlug, this);
+            }
+
+            turn.Users++;
+        }
+
+        try
+        {
+            await turn.Semaphore.WaitAsync(cancellationToken);
+            return turn;
+        }
+        catch
+        {
+            Leave(turn);
+            throw;
+        }
+    }
+
+    private void Leave(Turn turn)
+    {
+        lock (_lock)
+        {
+            if (--turn.Users == 0)
+            {
+                _turns.Remove(turn.AgentSlug);
+                turn.Semaphore.Dispose();
+            }
+        }
+    }
+
+    private sealed class Turn(string agentSlug, PhoneAccessGate gate) : IDisposable
+    {
+        public string AgentSlug { get; } = agentSlug;
+
+        public SemaphoreSlim Semaphore { get; } = new(1, 1);
+
+        public int Users { get; set; }
+
+        public void Dispose()
+        {
+            Semaphore.Release();
+            gate.Leave(this);
+        }
     }
 }
 
