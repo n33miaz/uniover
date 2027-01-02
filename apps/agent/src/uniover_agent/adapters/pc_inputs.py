@@ -92,8 +92,7 @@ _MODIFIERS: Final = {"CTRL": 0x11, "ALT": 0x12, "SHIFT": 0x10, "WIN": 0x5B}
 HOLDABLE_KEYS: Final = frozenset(_MODIFIERS)
 KEY_ACTIONS: Final = ("PRESS", "DOWN", "UP")
 # Os modificadores, lado a lado, que uma execução anterior do agente pode ter deixado apertados
-# (código virtual, tecla "estendida"?): é o que a nova solta ao virar a dona, sem saber o que a
-# outra apertou.
+# (código virtual, tecla "estendida"?). Destes, a nova solta só os que a anotação da outra traz.
 ORPHAN_MODIFIER_KEYS: Final[tuple[tuple[int, bool], ...]] = (
     (0xA0, False),  # Shift esquerdo
     (0xA1, False),  # Shift direito
@@ -104,6 +103,11 @@ ORPHAN_MODIFIER_KEYS: Final[tuple[tuple[int, bool], ...]] = (
     (0x5B, True),  # Win esquerda
     (0x5C, True),  # Win direita
 )
+# The side that Windows gives to each modifier pressed by this program: what it may have left held.
+HELD_MODIFIER_KEYS: Final = {"CTRL": 0xA2, "ALT": 0xA4, "SHIFT": 0xA0, "WIN": 0x5B}
+_MODIFIER_OF_KEY: Final = {
+    code: name for codes in (_MODIFIERS, HELD_MODIFIER_KEYS) for name, code in codes.items()
+}
 # Código virtual que o Windows usa para perguntar se um botão do mouse está apertado.
 BUTTON_PROBE_KEYS: Final = {"LEFT": 0x01, "RIGHT": 0x02, "MIDDLE": 0x04}
 # Os modificadores que um clique leva (`pc.click.v2`): sem o Windows, que soltaria o menu Iniciar
@@ -322,6 +326,12 @@ def held_keys_after(
                 "keyboard", flags=event.flags | KEY_UP, vk=event.vk, scan=event.scan
             )
     return state
+
+
+def held_modifiers(keys: Iterable[RawInput]) -> frozenset[str]:
+    """The contract names of the modifiers among `keys`. Any other key (a letter, a character of a
+    text cut in the middle) stays out."""
+    return frozenset(_MODIFIER_OF_KEY[key.vk] for key in keys if key.vk in _MODIFIER_OF_KEY)
 
 
 def release_inputs(buttons: Iterable[str]) -> list[RawInput]:
