@@ -179,6 +179,8 @@ export class PowerSheet {
   /** O pedido de dormir está em curso (pode incluir a instalação do TV Livre): o botão se anuncia ocupado. */
   protected readonly sleeping = signal(false);
   protected readonly error = signal<string | null>(null);
+  /** A request has no answer yet, or a failure is on show: whoever opened the window leaves it there. */
+  readonly holding = computed(() => this.busy() || this.error() !== null);
   protected readonly chosen = signal<Date | null>(null);
   /** O agendamento que vale, para a linha "Agendar Desligamento". */
   protected readonly active = computed<PendingPowerOff | null>(() => {
