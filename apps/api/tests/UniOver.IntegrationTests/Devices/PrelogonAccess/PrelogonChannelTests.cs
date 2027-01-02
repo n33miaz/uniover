@@ -113,7 +113,7 @@ public sealed class PrelogonChannelTests(PostgresFixture postgres)
         await TransportApp.WaitUntilAsync(() => AvailableAsync(app), "the first one is in use");
 
         // A refused administrator request leaves the installed component with the first one.
-        var second = await CredentialAsync(app);
+        var second = await NextCredentialAsync(app);
         second.Should().NotBe(first);
         (await HandshakeAsync(app, "prelogon", first)).Should().Be(HttpStatusCode.BadRequest);
 
@@ -126,6 +126,23 @@ public sealed class PrelogonChannelTests(PostgresFixture postgres)
         (await installed.WaitForCloseAsync()).Should().Be(Replaced);
         (await HandshakeAsync(app, "prelogon", first)).Should().Be(HttpStatusCode.Unauthorized);
         (await HandshakeAsync(app, "prelogon", second)).Should().Be(HttpStatusCode.BadRequest);
+    }
+
+    [Fact]
+    public async Task TheAgentToken_DoesNotReplaceACredentialInUse()
+    {
+        await using var app = await StartAsync(postgres, NewSeed());
+        var installed = await CredentialAsync(app);
+        await using var service = await FakePrelogonService.ConnectAsync(app, installed);
+        await service.SendStateAsync("ready");
+        await TransportApp.WaitUntilAsync(() => AvailableAsync(app), "the installed one is in use");
+
+        // The token of the agent is all that a program of the person who uses the PC holds.
+        using var again = await app.App.SendAsync(HttpMethod.Post, CredentialRoute, bearer: app.Agent.Token);
+
+        again.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        (await HandshakeAsync(app, "prelogon", installed)).Should().Be(HttpStatusCode.BadRequest, "the installed one stays valid");
+        (await AvailableAsync(app)).Should().BeTrue();
     }
 
     /// <summary>The older opening stops at one of its two reads of the credential, and the newer one arrives in between.</summary>
@@ -144,7 +161,7 @@ public sealed class PrelogonChannelTests(PostgresFixture postgres)
         }
 
         await TransportApp.WaitUntilAsync(async () => !await AvailableAsync(app), "its channel closed");
-        var second = await CredentialAsync(app);
+        var second = await NextCredentialAsync(app);
         held.Arm();
         var opening = FakePrelogonService.ConnectAsync(app, first);
         await held.Reached.WaitAsync(FakeAgent.Patience, Ct);

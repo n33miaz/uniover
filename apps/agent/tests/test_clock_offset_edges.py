@@ -1,7 +1,7 @@
 """Casos de borda de `ClockOffset` usados direto, sem passar pelos handlers do PC.
 
-Cobre o que `test_pc_freshness.py` não alcança: carimbos inválidos, limites exatos das margens e
-da janela, agrupamento em baldes, refazer a estimativa pelo menor valor da sequência e os
+Cobre o que os `test_pc_freshness_*.py` não alcançam: carimbos inválidos, limites exatos das margens
+e da janela, agrupamento em baldes, refazer a estimativa pelo menor valor da sequência e os
 avisos sem callback.
 """
 

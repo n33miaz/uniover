@@ -148,6 +148,18 @@ public sealed class TvModuleOptions
     public int InUseSeconds { get; set; } = 300;
 
     /// <summary>
+    /// Whether a TV in use, whose PC does not reach it, goes by itself to another connected PC of the same account that finds the same TV and
+    /// has none.
+    /// </summary>
+    public bool SwitchLostPc { get; set; } = true;
+
+    /// <summary>For how long a PC has to be away before its TV may go to another one: a restart or an update is not the end of it.</summary>
+    public int PcLostSeconds { get; set; } = 120;
+
+    /// <summary>The least time between two looks for another PC for the same TV, each of which searches the network of a home.</summary>
+    public int PcSwitchRestMinutes { get; set; } = 10;
+
+    /// <summary>
     /// Whether a PC shared with an account (ADR 0050) is offered to connect a TV while it drives none. Off, only the PCs the account
     /// paired are listed and accepted; the TVs already connected through a shared PC stay as they are.
     /// </summary>
@@ -178,6 +190,10 @@ public sealed class TvModuleOptions
     public TimeSpan PhoneAccessCheck => TimeSpan.FromMinutes(PhoneAccessCheckMinutes);
 
     public TimeSpan InUse => TimeSpan.FromSeconds(InUseSeconds);
+
+    public TimeSpan PcLost => TimeSpan.FromSeconds(PcLostSeconds);
+
+    public TimeSpan PcSwitchRest => TimeSpan.FromMinutes(PcSwitchRestMinutes);
 
     public TimeSpan ShareLinkLifetime => TimeSpan.FromHours(ShareLinkHours);
 
@@ -243,6 +259,8 @@ public sealed class TvModuleOptions
             && options.DirectOverlapSeconds is >= 1 and <= 60
             && options.PhoneAccessCheckMinutes is >= 10 and <= 24 * 60
             && options.InUseSeconds is >= 10 and <= 3600
+            && options.PcLostSeconds is >= 30 and <= 3600
+            && options.PcSwitchRestMinutes is >= 1 and <= 24 * 60
             && options.AppGoneAfterLists is >= 1 and <= 10
             && options.AppGoneMinimumGapMinutes is >= 0 and <= 24 * 60
             && options.Sse.IsValid();

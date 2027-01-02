@@ -7,7 +7,7 @@ import sys
 import pytest
 
 from .support_install_folders import write_mark
-from .test_uninstall_windows import (
+from .support_uninstall_windows import (
     POWERSHELL,
     TRAY,
     UNINSTALL,

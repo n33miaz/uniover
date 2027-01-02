@@ -107,6 +107,22 @@ async def test_without_a_credential_the_install_goes_on_and_says_why(
     assert CREDENTIAL not in said.err
 
 
+@pytest.mark.usefixtures("paired")
+async def test_a_credential_already_in_use_keeps_the_stored_one(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    store = Store()
+    api = HttpPrelogonCredentialApi(
+        API, "sala-pc", httpx.MockTransport(lambda _: httpx.Response(409, json={}))
+    )
+    assert await prelogon_credential.request(store, api=api, sealer=Sealer()) is None
+    assert store.blobs == []
+    said = capsys.readouterr()
+    assert said.out == ""
+    assert "vale a guardada" in said.err
+    prelogon_credential.discard(store, None)
+
+
 async def test_a_pc_that_is_not_paired_asks_nothing(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

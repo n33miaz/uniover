@@ -45,6 +45,10 @@ class PresenceApiError(Exception):
     """A API recusou ou não respondeu ao pedido do token de presença."""
 
 
+class PrelogonCredentialInUseError(PresenceApiError):
+    """A API já tem, em uso, uma credencial da tela de entrada deste PC e não emite outra."""
+
+
 class PresenceTokenApi(Protocol):
     """O pedido e a retirada do token de presença, com o token de dispositivo do agente."""
 

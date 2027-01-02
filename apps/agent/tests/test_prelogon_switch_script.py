@@ -275,6 +275,16 @@ def test_on_writes_the_lock_and_then_installs_and_enables(ran: Ran, name: str) -
 
 
 @needs_powershell
+def test_without_a_new_credential_the_stored_one_is_turned_on(ran: Ran) -> None:
+    result = ran["no-handoff"]
+    assert (result["result"], result["mode"]) == ("exit 0", "on")
+    assert _steps(result, "component") == [
+        "component install [   ] field True",
+        "component enable [   ] field True",
+    ]
+
+
+@needs_powershell
 def test_the_ranges_are_checked_before_the_window_and_reach_the_component(ran: Ran) -> None:
     steps = _steps(ran["on-with-ranges"], "ranges", "window", "component install")
     ranges = "10.8.0.0/24,10.9.0.0/24"
@@ -298,7 +308,6 @@ def test_a_message_that_does_not_open_does_not_undo_what_was_turned_on(ran: Ran)
     ("name", "result"),
     [
         ("not-checked", "exit 1"),
-        ("no-handoff", "exit 1"),
         ("other-pc", "exit 1"),
         ("bad-ranges", "exit 1"),
         ("start-fails", "exit 1"),
@@ -326,7 +335,7 @@ def test_giving_up_in_the_window_changes_nothing(ran: Ran, name: str) -> None:
 
 
 @needs_powershell
-@pytest.mark.parametrize("name", ["no-handoff", "other-pc"])
+@pytest.mark.parametrize("name", ["other-pc"])
 def test_what_can_be_refused_is_refused_before_the_window(ran: Ran, name: str) -> None:
     assert _steps(ran[name], "window", "desktop") == []
 
