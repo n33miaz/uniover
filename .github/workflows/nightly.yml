@@ -61,15 +61,17 @@ jobs:
           MAX_PARALLEL: ${{ vars.NIGHTLY_MAX_PARALLEL || '3' }}
         run: bash .github/scripts/plan-matrices.sh >> "$GITHUB_OUTPUT"
 
-  # Testes da API em partes que rodam ao mesmo tempo. Quase todo o tempo (8 min dos ~9) é o projeto de integração:
+  # Testes da API em partes que rodam ao mesmo tempo. Quase todo o tempo é o projeto de integração:
   # um container de Postgres e todas as classes na mesma coleção do xUnit, ou seja, em fila. Cada parte roda um recorte
   # dele por namespace (.github/scripts/api-partitions.json); a parte "rest" é o complemento (os demais projetos de teste e
   # os namespaces não reivindicados) e é ela quem compila a solução inteira com avisos como erro e confere, antes de testar, que
   # as partes somam a suíte inteira. As outras compilam só o que o projeto de integração puxa: um artefato de build
   # compartilhado custaria mais (subir e baixar ~100 MB por parte) do que os ~50 s que cada parte gasta compilando.
   # Training, Identity, TV, PcControl and Devices are split again by class (training/-b, identity/-b/-c, tv/-b/-c,
-  # pc-control/-b, devices/-b). The same tests take up to ~1.8x longer on a slow hosted runner, so size a part for that:
+  # pc-control/-b, devices/-b/-c). The same tests take up to ~1.8x longer on a slow hosted runner, so size a part for that:
   # aim for at most ~11 min of tests on a slow one.
+  # Measured on 2027-01-02, whole job per part: 3 to 14 min for the other named parts and 17.5 min for "rest"; about
+  # 2.5 min of a part go to restoring and building. The three devices parts are estimated at 11.5 to 12 min each.
   api:
     name: api (${{ matrix.name }})
     needs: plan
