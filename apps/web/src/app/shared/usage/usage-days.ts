@@ -26,11 +26,11 @@ const iso = (date: Date) =>
     .map((part) => String(part).padStart(2, '0'))
     .join('-');
 
-/** The day of `now` where the person is; where the device is, when this browser does not know that time zone. */
-function todayIn(timeZone: string, now: Date): string {
+/** The day of `now` where the person is; where the device is, without a time zone that this browser knows. */
+function todayIn(timeZone: string | null, now: Date): string {
   try {
     const parts = new Intl.DateTimeFormat('en', {
-      timeZone,
+      timeZone: timeZone ?? undefined,
       year: 'numeric',
       month: '2-digit',
       day: '2-digit',

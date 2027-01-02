@@ -24210,7 +24210,7 @@ export interface components {
       /** Format: date-time */
       lastActivityAt: null | string;
       modules: components['schemas']['FamilyModuleUsage'][];
-      timeZone: string;
+      timeZone: null | string;
     };
     FoodResponse: {
       attribution: null | string;

@@ -4322,7 +4322,10 @@
             "type": "array"
           },
           "timeZone": {
-            "type": "string"
+            "type": [
+              "null",
+              "string"
+            ]
           }
         },
         "required": [
