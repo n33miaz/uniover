@@ -8,6 +8,7 @@ using Microsoft.Extensions.Options;
 using UniOver.BuildingBlocks.AgentProtocol;
 using UniOver.BuildingBlocks.Web;
 using UniOver.Modules.Devices.Adapters;
+using UniOver.Modules.Devices.Contracts.Agents;
 using UniOver.Modules.Devices.Features.Agents;
 using UniOver.Modules.Devices.Features.Presence;
 using UniOver.Modules.Devices.Features.RemoteCare;
@@ -95,14 +96,21 @@ internal static class AgentHubHandoverKit
 
     internal sealed class Rig
     {
-        public Rig(bool handoverEnabled = true)
+        public Rig(bool handoverEnabled = true, params IAgentMessageHandler[] handlers)
         {
             Time = new FakeTimeProvider(Start);
             Correlator = new ReplyCorrelator();
+            LogReports = new InMemoryAgentLogReports(Time);
             var options = Options.Create(new DevicesTransportOptions { HandoverHelloWaitSeconds = (int)HelloWait.TotalSeconds });
             Presence = new InMemoryPresenceStore(Time, options);
             Connections = new AgentConnections(Presence, new SseBroadcaster<PresenceUpdate>(new SseStreamOptions()), null, Time, options);
-            var scopes = new ServiceCollection().BuildServiceProvider().GetRequiredService<IServiceScopeFactory>();
+            var services = new ServiceCollection();
+            foreach (var handler in handlers)
+            {
+                services.AddSingleton(handler);
+            }
+
+            var scopes = services.BuildServiceProvider().GetRequiredService<IServiceScopeFactory>();
             var validator = new AgentEnvelopeValidator();
             Hub = new AgentHub(
                 validator,
@@ -110,7 +118,7 @@ internal static class AgentHubHandoverKit
                 Connections,
                 new AgentPresencePersistence(scopes, NullLogger<AgentPresencePersistence>.Instance),
                 Correlator,
-                new InMemoryAgentLogReports(Time),
+                LogReports,
                 scopes,
                 options,
                 Time,
@@ -121,6 +129,8 @@ internal static class AgentHubHandoverKit
         public FakeTimeProvider Time { get; }
 
         public ReplyCorrelator Correlator { get; }
+
+        public InMemoryAgentLogReports LogReports { get; }
 
         public InMemoryPresenceStore Presence { get; }
 
@@ -133,7 +143,7 @@ internal static class AgentHubHandoverKit
         public bool Connected => Presence.Get(Slug)!.Connected;
     }
 
-    internal static string Envelope(string type, JsonObject body) =>
+    internal static string Envelope(string type, JsonObject body, Guid? correlationId = null) =>
         new JsonObject
         {
             ["v"] = 1,
@@ -142,7 +152,7 @@ internal static class AgentHubHandoverKit
             ["source"] = $"agent:{Slug}",
             ["target"] = "api",
             ["ts"] = "2026-11-10T12:00:00Z",
-            ["correlationId"] = null,
+            ["correlationId"] = correlationId?.ToString(),
             ["body"] = body,
         }.ToJsonString();
 
