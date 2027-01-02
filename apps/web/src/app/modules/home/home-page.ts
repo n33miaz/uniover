@@ -208,7 +208,8 @@ export class HomePage {
         soon: this.stateOf(definition) === 'soon',
         note: connect ? this.nearbyNote() : null,
         state: told ? cardStateOf(definition.id, status, this.pc.status()) : null,
-        stateInControls: definition.id === 'tv',
+        // The controls that live in another module say how it is; the ones of the PC are of the home, which says it for them.
+        stateInControls: definition.id !== 'pc',
         about: connect ? null : definition.description,
         controls: (path && this.controls[definition.id]) || null,
       };

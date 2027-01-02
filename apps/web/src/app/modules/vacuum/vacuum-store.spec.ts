@@ -135,6 +135,20 @@ describe('VacuumStore', () => {
       expect(value('battery')).toBe(82);
     });
 
+    it('keeps the state and the line of a robot with a command on its way', async () => {
+      await store.open();
+      const answer = later<State>();
+      app.command.mockReturnValueOnce(answer.promise);
+      store.command('n1', { control: 'locate' });
+
+      await store.open();
+      expect(value('battery')).toBe(82);
+      expect(store.note()).toEqual({ kind: 'sending', unit: 'n1' });
+      answer.answer({ controls: robotControls() });
+      await settle();
+      expect(store.note()).toEqual({ kind: 'confirmed', unit: 'n1' });
+    });
+
     it('shows that it is reading only when the person asked about a robot', async () => {
       app.state.mockRejectedValueOnce(nativeError('unreachable'));
       await store.open();

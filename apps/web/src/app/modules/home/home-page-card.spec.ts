@@ -305,6 +305,27 @@ describe('HomePage: the large card', () => {
       expect(controls(home.el, 'tv')).toBeNull();
     });
 
+    it('keep one place in the card of each module that has them, with only the name at the top', async () => {
+      const load = () => Promise.resolve(FakeFollower);
+      const given = ['tv', 'training', 'shopping'];
+      give(Object.fromEntries(given.map((id) => [id, load])));
+      const home = await kit.open();
+      kit.status.set({ ...kit.status(), agent: 'online', tvs: { online: 1, total: 1 } });
+      await home.settled();
+      const cards = Array.from(home.el.querySelectorAll('article:has(.controls)'));
+      expect(cards.map((card) => card.getAttribute('data-module'))).toEqual(given);
+      for (const card of cards) {
+        expect(card.classList).toContain('name-only');
+        expect(card.querySelectorAll('.controls')).toHaveLength(1);
+        expect(card.querySelector('.state, .about')).toBeNull();
+      }
+      expect(controls(home.el, 'training')?.childElementCount).toBe(0);
+      await home.tap('training');
+      await home.settled();
+      expect(controls(home.el, 'training')?.querySelector('b')?.textContent).toBe('true');
+      expect(controls(home.el, 'tv')?.querySelector('b')?.textContent).toBe('false');
+    });
+
     it('of another module are given by the app, beside the ones of the home', () => {
       const load = () => Promise.resolve(FakeControls);
       TestBed.resetTestingModule().configureTestingModule({

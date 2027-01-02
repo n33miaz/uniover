@@ -65,6 +65,11 @@ export class ShoppingStore {
   readonly state = signal<SyncState>('synced');
   /** O banco do aparelho já foi lido (a tela pode mostrar a lista, mesmo sem rede). */
   readonly ready = signal(false);
+  /**
+   * The list on the screen came from the server, now or in an earlier opening: only then does it being empty mean
+   * something. `state` starts as `'synced'` before any answer.
+   */
+  readonly heard = signal(false);
   private readonly others = new GroupOthers();
   /** Há outra pessoa neste grupo (alguém que pode estar mexendo na lista agora). */
   readonly shared = this.others.shared;
@@ -81,6 +86,8 @@ export class ShoppingStore {
   private running: Promise<void> | null = null;
   private again = false;
   private closed = false;
+  /** The changes of the person that are being written now (see `writing`). */
+  private writes = 0;
   private readonly delivery: ShoppingDelivery;
 
   constructor(
@@ -117,6 +124,8 @@ export class ShoppingStore {
     this.groupId = typeof groupId?.value === 'string' ? groupId.value : null;
     this.others.load(others, this.cursor);
     this.publish();
+    // A list reset halfway also has a group, so only the cursor tells that something of the server is here.
+    this.heard.set(this.cursor > 0);
     if (this.pending.length > 0) this.state.set(this.ports.online() ? 'pending' : 'offline');
     this.ready.set(true);
   }
@@ -125,12 +134,36 @@ export class ShoppingStore {
    * Guarda uma escrita no aparelho e a mostra na tela; o envio é tentado em seguida, sem a tela esperar por ele. Apagar
    * algo que nasceu aqui e ainda não saiu do aparelho só tira da fila o que foi feito com ele (ver `dropUnsent`).
    */
-  async enqueue(
+  enqueue(
     kind: OperationKind,
     entityId: string,
     body: Readonly<Record<string, unknown>>,
     purchaseId?: string,
     options: { readonly keepUnsent?: boolean } = {},
+  ): Promise<void> {
+    return this.writing(() => this.save(kind, entityId, body, purchaseId, options));
+  }
+
+  /**
+   * Runs one change of the person, which may take several writes: a `close` that comes in the middle waits for the last of
+   * them, so no change stays halfway.
+   */
+  async writing<T>(change: () => Promise<T>): Promise<T> {
+    this.writes++;
+    try {
+      return await change();
+    } finally {
+      this.writes--;
+      if (this.closed) this.closeDb();
+    }
+  }
+
+  private async save(
+    kind: OperationKind,
+    entityId: string,
+    body: Readonly<Record<string, unknown>>,
+    purchaseId: string | undefined,
+    options: { readonly keepUnsent?: boolean },
   ): Promise<void> {
     this.activity.update((count) => count + 1);
     // `keepUnsent`: o servidor precisa saber do registro apagado, então a criação não sai da fila junto com o "apagar".
@@ -215,6 +248,26 @@ export class ShoppingStore {
     }
   }
 
+  /**
+   * Takes to the screen what another opening of this database wrote to the queue after this one read it: a change that
+   * was still being saved when that one closed.
+   */
+  async takeWritten(): Promise<void> {
+    if (this.closed) return;
+    const gone = new Set(this.pending.filter(({ seq }) => seq !== undefined).map(({ id }) => id));
+    await this.writing(async () => {
+      const stored = await this.db.operations.orderBy('seq').toArray();
+      for (const { id } of stored) gone.delete(id);
+      const known = new Set(this.pending.map(({ id }) => id));
+      this.pending = [
+        ...this.pending.filter(({ id }) => !gone.has(id)),
+        ...stored.filter(({ id }) => !known.has(id)),
+      ].sort((a, b) => (a.seq ?? Infinity) - (b.seq ?? Infinity));
+    });
+    this.publish();
+    void this.sync();
+  }
+
   /** Envia a fila e traz o feed. Uma execução por vez; um pedido que chega durante outra roda logo depois dela. */
   sync(): Promise<void> {
     if (this.closed) return Promise.resolve();
@@ -237,11 +290,18 @@ export class ShoppingStore {
     while (this.running) await this.running;
   }
 
-  /** Para de enviar e fecha o banco (troca de conta, saída da tela). A fila fica intacta no aparelho. */
+  /**
+   * Para de enviar e fecha o banco (troca de conta, saída da tela). A fila fica intacta no aparelho: o banco só fecha
+   * depois das escritas em curso (ver `writing`).
+   */
   close(): void {
     this.closed = true;
     this.ports.retry?.close();
-    this.db.close();
+    this.closeDb();
+  }
+
+  private closeDb(): void {
+    if (this.writes === 0) this.db.close();
   }
 
   private async run(): Promise<void> {
@@ -386,6 +446,7 @@ export class ShoppingStore {
 
   /** Antes de cada pedido: a sessão em mãos ainda é da conta dona deste banco? Senão o envio para ali e a fila espera. */
   private guard(): void {
+    if (this.closed) throw new Error('Estas Compras já foram fechadas.');
     if (!this.ports.canSend()) throw new Error('A sessão em mãos não é desta conta.');
   }
 
@@ -433,6 +494,7 @@ export class ShoppingStore {
       );
     }
     for (;;) {
+      this.guard();
       const page = await this.transport.changes(this.cursor);
       if (this.groupId !== null && page.groupId !== this.groupId && this.cursor > 0) {
         // A pessoa trocou de grupo (entrou em outro, saiu, foi retirada): nada do grupo anterior continua na tela, e
@@ -472,7 +534,10 @@ export class ShoppingStore {
       // Antes de a tela ver o retrato novo: senão o mesmo produto apareceria em duas linhas por um instante.
       if (!page.hasMore) await this.align();
       this.publish();
-      if (!page.hasMore) return;
+      if (!page.hasMore) {
+        this.heard.set(true);
+        return;
+      }
     }
   }
 
@@ -489,6 +554,7 @@ export class ShoppingStore {
     this.server = emptySnapshot();
     this.cursor = 0;
     this.groupId = groupId;
+    this.heard.set(false);
     this.publish();
   }
 

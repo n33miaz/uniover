@@ -8,6 +8,7 @@ import {
   type OperationResult,
   type ShoppingTransport,
 } from './shopping-store';
+import { storeBench } from './shopping-test-kit';
 
 /**
  * Um servidor de mentira com as três regras que importam aqui: aplica cada operação uma vez só (pelo UUID dela), numera
@@ -402,5 +403,61 @@ describe('ShoppingStore', () => {
 
     expect(server.batches.flat()).toEqual(['milk', 'bread']);
     expect(server.applied).toHaveLength(2);
+  });
+
+  it('knows the list came from the server, and keeps that between openings', async () => {
+    const bench = storeBench();
+    bench.server.put('product', 'tea', { name: 'Chá', section: '' });
+    bench.online = false;
+    const store = await bench.open();
+    await store.sync();
+    expect(store.heard()).toBe(false);
+    bench.online = true;
+    await store.sync();
+    expect(store.heard()).toBe(true);
+    store.close();
+    bench.online = false;
+    expect((await bench.open()).heard()).toBe(true);
+    bench.close();
+  });
+
+  it('forgets that when the group changes, until the new list arrives', async () => {
+    const bench = storeBench();
+    bench.server.put('product', 'tea', { name: 'Chá', section: '' });
+    const store = await bench.open();
+    await store.sync();
+    bench.server.groupId = 'group-2';
+    const changes = bench.server.changes.bind(bench.server);
+    vi.spyOn(bench.server, 'changes')
+      .mockImplementationOnce(changes)
+      .mockRejectedValueOnce(new Error('sem rede'));
+    await store.sync();
+    expect(store.heard()).toBe(false);
+    bench.close();
+  });
+
+  it('a close waits for the write in course, and sends nothing more', async () => {
+    const bench = storeBench();
+    const store = await bench.open();
+    await store.settled();
+    bench.online = false;
+    await store.enqueue('product', 'p-1', { name: 'Arroz' });
+    bench.online = true;
+    const sending = store.sync();
+    const saving = store.enqueue('product', 'p-2', { name: 'Leite' });
+    store.close();
+    await saving;
+    await sending;
+    expect(bench.server.batches).toEqual([]);
+
+    // Closed for real after it: nothing else goes in.
+    await expect(store.enqueue('product', 'p-3', { name: 'Pão' })).rejects.toThrow();
+    bench.online = false;
+    const again = await bench.open();
+    expect([...again.snapshot().products.values()].map(({ name }) => name)).toEqual([
+      'Arroz',
+      'Leite',
+    ]);
+    bench.close();
   });
 });

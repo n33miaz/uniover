@@ -1,0 +1,240 @@
+/* The sizes, the spacing and the keys are the ones of the card of the TV. */
+:host {
+  display: flex;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+}
+
+p {
+  margin: 0;
+}
+
+.box {
+  display: grid;
+  flex: 1 1 auto;
+  grid-template-rows: minmax(var(--tap), 4rem) minmax(0, auto);
+  gap: var(--space-2);
+  align-content: center;
+  min-width: 0;
+}
+
+.ui-skeleton {
+  --skeleton-base: var(--a-surface);
+  min-height: var(--tap);
+  border-radius: var(--radius);
+}
+
+.words {
+  display: grid;
+  align-content: center;
+  min-width: 0;
+}
+
+.name {
+  overflow: hidden;
+  font-size: 1.0625rem;
+  font-weight: 700;
+  line-height: 1.25;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* A long name takes smaller letters and a second line. */
+.name.long {
+  display: -webkit-box;
+  font-size: var(--fs-small);
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+  white-space: normal;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+}
+
+.says,
+.alert {
+  color: var(--a-ink2);
+  font-size: var(--fs-small);
+  line-height: 1.25;
+}
+
+.alert {
+  color: var(--a-ink);
+}
+
+/* Each key grows with the free height, up to the size of the ones of the TV. */
+.keys {
+  display: grid;
+  grid-auto-rows: minmax(var(--tap), 5.25rem);
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+/* The line is drawn over it, and not as a border: the keys keep the whole height of the row. */
+.pill {
+  display: flex;
+  align-items: stretch;
+  overflow: hidden;
+  outline: 1px solid var(--a-line);
+  outline-offset: -1px;
+  border-radius: var(--radius);
+  background: var(--a-surface);
+  box-shadow: var(--shadow-1);
+}
+
+.step {
+  display: grid;
+  flex: 1 1 0;
+  place-items: center;
+  min-width: var(--tap);
+  padding: 0;
+  border: 0;
+  border-radius: inherit;
+  background: none;
+  color: var(--a-ink);
+  cursor: pointer;
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.step app-tv-icon {
+  font-size: 1.15rem;
+}
+
+.step:active:not([aria-disabled='true']) {
+  background: color-mix(in srgb, var(--a-accent) 22%, transparent);
+}
+
+/* The pill cuts what is outside it. */
+.step:focus-visible {
+  outline: 2px solid var(--a-accent);
+  outline-offset: -3px;
+}
+
+.degrees {
+  display: grid;
+  flex: 1 1 0;
+  place-items: center;
+  font-size: 1.15rem;
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+}
+
+.key {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  min-width: var(--tap);
+  min-height: var(--tap);
+  padding: 0 var(--space-2);
+  border: 1px solid var(--a-line);
+  border-radius: var(--radius);
+  background: var(--a-surface);
+  color: var(--a-ink);
+  box-shadow: var(--shadow-1);
+  font: inherit;
+  font-weight: 650;
+  white-space: nowrap;
+  cursor: pointer;
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.key app-tv-icon {
+  flex: none;
+  color: var(--a-accent-ink);
+  font-size: 1.15rem;
+}
+
+.key:active:not([aria-disabled='true']) {
+  border-color: var(--a-accent);
+  background: var(--a-accent-soft);
+}
+
+@media (hover: hover) {
+  .key:not([aria-disabled='true']):hover {
+    border-color: var(--a-accent);
+  }
+}
+
+.power.on app-tv-icon {
+  color: var(--a-bad);
+}
+
+[aria-disabled='true'] {
+  cursor: default;
+  opacity: 0.55;
+}
+
+.calm {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  min-width: 0;
+  text-align: center;
+}
+
+.title {
+  font-size: 1.0625rem;
+  font-weight: 700;
+  line-height: 1.25;
+  text-wrap: balance;
+}
+
+.text {
+  max-width: 26em;
+  color: var(--a-ink2);
+  font-size: var(--fs-small);
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
+}
+
+/* Phone lying down: one row. */
+@media (max-height: 480px) and (orientation: landscape) {
+  .box {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-rows: minmax(var(--tap), 3.5rem);
+  }
+
+  .keys {
+    grid-auto-columns: auto;
+    grid-auto-flow: column;
+    grid-auto-rows: minmax(var(--tap), 3.5rem);
+  }
+
+  .pill {
+    width: 8.5rem;
+  }
+
+  /* Beside the degrees there is room only for its drawing; its label says the rest. */
+  .pill + .power span {
+    display: none;
+  }
+
+  /* The words on one side, and the key that tries again beside them. */
+  .calm {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-content: center;
+    align-items: center;
+    gap: 0 var(--space-3);
+    text-align: start;
+  }
+
+  .calm > p {
+    grid-column: 1;
+  }
+
+  .calm > button {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+  }
+}

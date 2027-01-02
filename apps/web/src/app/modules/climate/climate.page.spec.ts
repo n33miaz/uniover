@@ -490,4 +490,24 @@ describe('ClimatePage', () => {
     expect(go).toHaveBeenCalledWith('/', { replaceUrl: true });
     expect(TestBed.inject(ClimateAvailability).available()).toBe(false);
   });
+
+  it('reads again when another account comes in place, and keeps nothing of the one before', async () => {
+    await open([makeUnit('Sala')]);
+    button('Desligar Sala')!.click();
+    await tick();
+    expect(el.querySelector('app-climate-off-sheet')).not.toBeNull();
+    TestBed.inject(SessionState).setUser({
+      id: 'outra',
+      email: 'outra@example.com',
+      displayName: 'Outra',
+      role: 'owner',
+    });
+    await tick();
+    expect(el.textContent).not.toContain('Sala');
+    // The same unit may be shared with both.
+    http.expectOne(UNITS).flush({ connection: 'ok', units: [makeUnit('Sala')] });
+    await tick();
+    expect(text('h1')).toBe('Sala');
+    expect(el.querySelector('app-climate-off-sheet')).toBeNull();
+  });
 });

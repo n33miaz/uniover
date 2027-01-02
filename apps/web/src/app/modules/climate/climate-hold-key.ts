@@ -33,7 +33,12 @@ export class ClimateHoldKey {
   );
 
   constructor() {
-    inject(DestroyRef).onDestroy(() => this.repeater.stop());
+    inject(DestroyRef).onDestroy(() => this.stop());
+  }
+
+  /** Ends a hold from outside: the screen that has the key left, and `pointerup` may never come. */
+  stop(): void {
+    this.repeater.stop();
   }
 
   protected start(event: PointerEvent): void {

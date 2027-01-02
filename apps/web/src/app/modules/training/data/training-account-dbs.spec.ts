@@ -126,6 +126,25 @@ describe('TrainingAccountDbs', () => {
     expect(a.db.isOpen()).toBe(false);
   });
 
+  it('closes it when another account takes its place directly, and keeps the one of that account', async () => {
+    const kit = setupTraining();
+    kit.account.signInAs('conta-a');
+    const a = dbs().ensure('conta-a');
+    await a.db.open();
+    TestBed.tick();
+    expect(a.db.isOpen()).toBe(true);
+
+    kit.account.signInAs('conta-b');
+    TestBed.tick();
+    expect(a.db.isOpen()).toBe(false);
+
+    const b = dbs().ensure('conta-b');
+    await b.db.open();
+    TestBed.tick();
+    expect(b.db.isOpen()).toBe(true);
+    expect(dbs().ensure('conta-b')).toBe(b);
+  });
+
   describe('the old database, from before there was one per account', () => {
     async function seedLegacy(kit: ReturnType<typeof setupTraining>) {
       const legacy = kit.trainingLegacyDb();

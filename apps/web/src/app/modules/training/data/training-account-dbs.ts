@@ -45,9 +45,16 @@ export class TrainingAccountDbs {
   private current: Lease | null = null;
 
   constructor() {
-    // Saiu da conta (ou nenhuma é conhecida): o banco da conta anterior não fica aberto à toa.
+    // Saiu da conta ou outra entrou no lugar: o banco da conta anterior não fica aberto à toa.
+    let before = this.account.id();
     effect(() => {
-      if (this.account.id() === null) untracked(() => this.drop());
+      const id = this.account.id();
+      const changed = id !== before;
+      before = id;
+      untracked(() => {
+        // A change to the account the open database already has keeps it: it may have been asked for first.
+        if (id === null || (changed && this.current?.accountId !== id)) this.drop();
+      });
     });
   }
 

@@ -8,6 +8,7 @@ import {
   inject,
   linkedSignal,
   signal,
+  untracked,
 } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
 import { ClimateAvailability } from '../../core/modules/climate-availability';
@@ -330,6 +331,19 @@ export class ClimatePage {
         availability.tell(false);
         void router.navigateByUrl('/', { replaceUrl: true });
       } else if (this.store.connection() !== null) availability.tell(true);
+    });
+    let account = this.store.account();
+    effect(() => {
+      const next = this.store.account();
+      if (next === account) return;
+      account = next;
+      untracked(() => {
+        // What was open spoke of a unit of the account before.
+        this.chosen.set(null);
+        this.offSheet.set(null);
+        for (const open of [this.switching, this.moreOpen, this.windSheet]) open.set(false);
+        if (!this.hidden()) void this.store.refresh();
+      });
     });
     void this.store.refresh();
   }
