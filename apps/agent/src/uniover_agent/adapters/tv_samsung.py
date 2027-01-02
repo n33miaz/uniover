@@ -321,6 +321,13 @@ class SamsungTvDriver(SamsungRestApps):
         """The token is the phone's: it goes with the name and the certificate that came with it."""
         self._name, self._pin, self._lent = name, pin, True
 
+    def use_phone(self, token: str, name: str, pin: SamsungPin) -> None:
+        """The TV just accepted the phone's token from this PC: the mark ends and it is used now."""
+        self.lend(name, pin)
+        self._token = self._access.token = token
+        self._proven_token = None
+        self._recover_permission("permissão do celular", None)
+
     def use_own(self, token: str | None, name: str, pin: SamsungPin | None) -> None:
         """The phone's permission is over: this PC's own is back, and waits for an accept."""
         self._token = self._access.token = token
