@@ -187,6 +187,7 @@ class VacuumKeys:
         self._open: _Delivery | None = None
         self._putting = False
         self._connection = 0
+        self._falls = 0
         self._working: set[str] = set()
         # Fair: the keys and the lists take their turn in the order they arrived.
         self._turn = asyncio.Lock()
@@ -204,6 +205,11 @@ class VacuumKeys:
         """The connection fell or was replaced. A `put` that took its delivery goes on."""
         self._connection += 1
         self._end(self._open)
+
+    def connection_fell(self) -> None:
+        """It was not replaced: the answer of a `put` in course has no way back, so its key is not
+        kept. The API would go on listing the robot, and no `vacuum.keep.v1` would erase it."""
+        self._falls += 1
 
     def _in_turn(
         self, step: Callable[[Command, int, float], Awaitable[str]], while_putting: str = ""
@@ -312,7 +318,7 @@ class VacuumKeys:
         robot_id, delivery = _robot_id(command), self._current()
         if delivery is None or delivery.transfer_id != command.body["transferId"].lower():
             return EXPIRED
-        self._putting = True
+        self._putting, falls = True, self._falls
         try:
             self._end(delivery)  # taken, whatever happens next
             if robot_id != delivery.robot_id:
@@ -320,6 +326,8 @@ class VacuumKeys:
             with self._alone_with(robot_id):
                 robot = delivery.key.open(command.body["sealed"])
                 reading = await self._reading(robot, limit)
+                if falls != self._falls:
+                    return FAILED
                 self._vault.keep(robot_id, replace(robot, address=reading.address))
                 return OK
         finally:

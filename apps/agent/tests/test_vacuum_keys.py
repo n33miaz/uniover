@@ -287,7 +287,18 @@ async def test_closing_the_window_or_losing_the_connection_ends_the_delivery(pc:
     assert code(await pc.put(seal(pc.public_key))) == "expired"
 
 
-async def test_a_put_that_took_its_delivery_outlives_the_connection(pc: Pc) -> None:
+async def test_a_key_that_nobody_would_hear_about_is_not_kept(pc: Pc) -> None:
+    async def during() -> None:
+        pc.keys.connection_lost()
+        pc.keys.connection_fell()
+
+    pc.vacuum.during = during
+    await pc.begin()
+    assert code(await pc.put(seal(pc.public_key))) == "failed"
+    assert pc.store.names == set()
+
+
+async def test_a_put_that_took_its_delivery_outlives_the_swap_of_connection(pc: Pc) -> None:
     async def during() -> None:
         pc.keys.connection_lost()
 
