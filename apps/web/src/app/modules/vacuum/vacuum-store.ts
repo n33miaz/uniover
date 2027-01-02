@@ -73,15 +73,23 @@ export class VacuumStore {
     return typeof this.plugin().connectByProject === 'function';
   }
 
-  /** The page opened: what it showed before may be old. */
-  async open(): Promise<void> {
-    this.readings.set({});
-    this.note.set(null);
-    await this.refresh();
+  /**
+   * The page opened: what it showed before may be old. A robot with a command on its way keeps its state and its line,
+   * because it is not read again until it answers.
+   */
+  async open(wanted?: () => boolean): Promise<void> {
+    const busy = (id: string) => !!this.asked()[id]?.length;
+    this.readings.update((all) =>
+      Object.fromEntries(Object.entries(all).filter(([id]) => busy(id))),
+    );
+    this.note.update((note) => (note && busy(note.unit) ? note : null));
+    await this.refresh(wanted);
   }
 
-  async refresh(): Promise<void> {
+  /** `wanted`: who asked still shows the robots when the list arrives; if not, none is read. */
+  async refresh(wanted: () => boolean = () => true): Promise<void> {
     await this.list();
+    if (!wanted()) return;
     await Promise.all((this.refs() ?? []).map(({ id }) => this.read(id)));
   }
 
@@ -100,13 +108,13 @@ export class VacuumStore {
   }
 
   /** The person asked: a page without a state waits for it, and one with a state keeps it meanwhile. */
-  again(id?: string): Promise<void> {
+  again(id?: string, wanted?: () => boolean): Promise<void> {
     this.failure.set(null);
     if (id) {
       this.readings.update((all) => ({ ...all, [id]: { ...(all[id] ?? UNREAD), failure: null } }));
       this.note.set({ kind: 'reading', unit: id });
     }
-    return this.refresh();
+    return this.refresh(wanted);
   }
 
   /** The state of a robot. One that is answering a command tells it in the answer. */

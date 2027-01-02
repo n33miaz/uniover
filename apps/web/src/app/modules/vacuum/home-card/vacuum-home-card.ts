@@ -143,7 +143,8 @@ export class VacuumHomeCard {
   });
   protected readonly blank = computed<Blank | null>(() => {
     const unit = this.unit();
-    const failure = unit ? unit.failure : this.store.failure();
+    // A list that failed says it even when a robot from before is still here.
+    const failure = this.store.failure() ?? unit?.failure;
     if (failure) {
       const { title, text, way } = blankOf(failure);
       return { title, text, again: way === 'read' };
@@ -156,18 +157,27 @@ export class VacuumHomeCard {
     };
   });
 
+  private destroyed = false;
+  private readonly inFront = () => !this.destroyed && this.current();
+
   constructor() {
     const doc = inject(DOCUMENT);
     const seen = () => {
-      if (this.current() && doc.visibilityState === 'visible') void this.store.refresh();
+      if (this.current() && doc.visibilityState === 'visible')
+        void this.store.refresh(this.inFront);
     };
     doc.addEventListener('visibilitychange', seen);
-    inject(DestroyRef).onDestroy(() => doc.removeEventListener('visibilitychange', seen));
+    inject(DestroyRef).onDestroy(() => {
+      this.destroyed = true;
+      doc.removeEventListener('visibilitychange', seen);
+    });
     let opened = false;
     effect(() => {
       if (!this.current()) return;
       // Back in front, the card keeps what it showed until the robot answers.
-      untracked(() => void (opened ? this.store.refresh() : this.store.open()));
+      untracked(
+        () => void (opened ? this.store.refresh(this.inFront) : this.store.open(this.inFront)),
+      );
       opened = true;
     });
   }
@@ -177,6 +187,6 @@ export class VacuumHomeCard {
   }
 
   protected again(): void {
-    void this.store.again(this.unit()?.id);
+    void this.store.again(this.unit()?.id, this.inFront);
   }
 }

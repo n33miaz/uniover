@@ -121,6 +121,48 @@ describe('VacuumHomeCard', () => {
     expect(text('.says')).toBe('Limpando · Bateria 64%');
   });
 
+  const mountAgain = async () => {
+    fixture.destroy();
+    fixture = TestBed.createComponent(VacuumHomeCard);
+    fixture.componentRef.setInput('current', true);
+    el = fixture.nativeElement;
+    await settle();
+  };
+
+  it('comes back while a command is on its way, and says when it fails', async () => {
+    await open(ROOM);
+    await settle();
+    let refuse!: () => void;
+    app.command.mockReturnValue(
+      new Promise((_, reject) => (refuse = () => reject(nativeError('uncertain')))),
+    );
+    press('Limpar');
+    await mountAgain();
+    expect(text('.says')).toBe('Enviando');
+    refuse();
+    await settle();
+    expect(text('[role="alert"]')).toBe('O robô não confirmou o pedido.');
+  });
+
+  it.each([
+    ['another card comes', () => fixture.componentRef.setInput('current', false)],
+    ['the card is destroyed', () => fixture.destroy()],
+  ])('reads no robot when %s before the list arrives', async (_, leave) => {
+    await open(ROOM);
+    leave();
+    await new Promise((resolve) => setTimeout(resolve));
+    await new Promise((resolve) => setTimeout(resolve));
+    expect(app.state).not.toHaveBeenCalled();
+  });
+
+  it('says why the list of robots failed, even with a robot from before', async () => {
+    await open(ROOM);
+    await settle();
+    app.list.mockRejectedValue(nativeError('permission'));
+    await mountAgain();
+    expect(text('.title')).toBe('Falta uma Permissão');
+  });
+
   it('has a calm form without a robot', async () => {
     await open();
     await settle();
