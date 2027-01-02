@@ -161,6 +161,11 @@ internal sealed partial class VacuumCarriers(
             {
                 await PutBackAsync(carrier, transferId, session);
             }
+            else if (answer.PerhapsSent)
+            {
+                // The PC may have kept it: the list takes out a key that was never confirmed.
+                keeper.Queue(slug);
+            }
 
             return new(null, refusal);
         }

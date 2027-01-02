@@ -12,8 +12,8 @@ using UniOver.Modules.Vacuum.Persistence;
 namespace UniOver.Modules.Vacuum.Features;
 
 /// <summary>
-/// Tells each PC every robot it may keep, at its <c>hello</c> and after each change, and forgets the ones it confirmed that it erased. The
-/// list is always whole, so one that was lost is made good by the next. With the module off nothing is sent.
+/// Tells each PC every robot it may keep, at its <c>hello</c>, after each change and
+/// after a key that may not have arrived, and forgets the ones it confirmed that it erased. The list is always whole, so one that was lost is made good by the next. With the module off nothing is sent.
 /// </summary>
 internal sealed partial class VacuumKeeper(
     IServiceScopeFactory scopes, VacuumPcTurns turns, IOptions<VacuumModuleOptions> options, ILogger<VacuumKeeper> logger) : IAgentPresenceListener
@@ -95,8 +95,11 @@ internal sealed partial class VacuumKeeper(
         using var turn = await turns.EnterAsync(slug, CancellationToken.None);
         var carriers = await db.Carriers.AsNoTracking().Where(c => c.AgentSlug == slug).ToListAsync();
         var gone = carriers.Where(c => c.State == VacuumCarrierStates.Removing).Select(c => c.RobotId).ToList();
+        // Not one that waits: the PC never confirmed its key, and one that it kept without the answer arriving has to leave it. None is
+        // on its way now: a key goes in the turn of this list.
+        var kept = carriers.Where(c => c.State is VacuumCarrierStates.Ready or VacuumCarrierStates.KeyChanged).Select(c => c.RobotId);
         var answer = await pcs.AskAsync(
-            slug, AgentMessageTypes.VacuumKeepV1, new { robotIds = carriers.Select(c => c.RobotId).Except(gone) }, reply: null, CancellationToken.None);
+            slug, AgentMessageTypes.VacuumKeepV1, new { robotIds = kept }, reply: null, CancellationToken.None);
         if (answer.Refusal is { } refusal)
         {
             LogNotSent(slug, refusal);
