@@ -10,6 +10,7 @@ import {
   computed,
   effect,
   inject,
+  output,
   signal,
   viewChild,
 } from '@angular/core';
@@ -81,6 +82,8 @@ import { PcConfirmSheet } from '../ui/confirm-sheet';
   `,
 })
 export class PcFilesAccessRow {
+  /** The question left the focus nowhere and there is nothing here to take it: the page places it. */
+  readonly focusLeft = output<void>();
   protected readonly access = inject(PcFilesAccess);
   private readonly locale = inject(LOCALE_ID);
   private readonly doc = inject(DOCUMENT);
@@ -144,7 +147,10 @@ export class PcFilesAccessRow {
     afterNextRender(
       () => {
         const { activeElement, body } = this.doc;
-        if (activeElement === null || activeElement === body) this.host.focus();
+        if (activeElement !== null && activeElement !== body) return;
+        // With nothing to say it is hidden, and what is hidden takes no focus.
+        if (this.host.matches(':empty')) this.focusLeft.emit();
+        else this.host.focus();
       },
       { injector: this.injector },
     );
