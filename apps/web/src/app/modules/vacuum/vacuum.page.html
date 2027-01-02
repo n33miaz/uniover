@@ -161,31 +161,40 @@
         @if (more().length > 0) {
           <app-vacuum-rows [unit]="unit" [controls]="more()" [inSheet]="true" />
         }
-        @if (store.byPhone) {
-          <ul class="ui-group">
+        <ul class="ui-group">
+          @if (store.byPhone) {
             <li>
               <button type="button" class="ui-row" (click)="sheet.close(); connecting.set(true)">
                 <span class="ui-row-title" i18n="@@vacuum.more.connect">Conectar Outro Robô</span>
               </button>
             </li>
-            @if (unit.phone) {
-              <li>
-                <button
-                  type="button"
-                  class="ui-row forget"
-                  (click)="sheet.close(); forgetting.set(unit)"
-                >
-                  <span class="ui-row-title" i18n="@@vacuum.more.forget">Esquecer Este Robô</span>
-                </button>
-              </li>
-            }
-          </ul>
-        }
+          }
+          <li>
+            <button type="button" class="ui-row" (click)="sheet.close(); usingPc.set(unit)">
+              <span class="ui-row-title" i18n="@@vacuum.pc.title">Usar pelo PC</span>
+            </button>
+          </li>
+          @if (unit.phone) {
+            <li>
+              <button
+                type="button"
+                class="ui-row forget"
+                (click)="sheet.close(); forgetting.set(unit)"
+              >
+                <span class="ui-row-title" i18n="@@vacuum.more.forget">Esquecer Este Robô</span>
+              </button>
+            </li>
+          }
+        </ul>
         @if (more().length > 0) {
           <p role="status">{{ progress() }}</p>
         }
       </div>
     </app-card-sheet>
+  }
+  <!-- Only without the menu, which gives the focus back to its button: the sheet returns it there. -->
+  @if (!moreOpen() && usingPc(); as unit) {
+    <app-vacuum-pc-sheet [unit]="unit" (closed)="leavePcs()" />
   }
   @if (forgetting(); as unit) {
     <app-vacuum-forget [unit]="unit" (closed)="forgetting.set(null)" />
