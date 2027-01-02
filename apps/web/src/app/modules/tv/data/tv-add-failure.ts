@@ -16,7 +16,27 @@ export type AddFailure =
   | 'gone'
   | 'switch'
   | 'permission'
+  | 'refused'
+  | 'blocked'
   | 'failed';
+
+/** Why the TV did not accept this phone. Any other code, of older apps too: the question ended without an answer. */
+const PHONE_ANSWERS: Readonly<Record<string, AddFailure>> = {
+  refused: 'refused',
+  refused_at_once: 'blocked',
+  unreachable: 'unreachable',
+  tv_off: 'standby',
+  failed: 'failed',
+};
+
+export function phoneAnswerFailure(code: string | null): AddFailure | null {
+  return code !== null && Object.hasOwn(PHONE_ANSWERS, code) ? PHONE_ANSWERS[code] : null;
+}
+
+/** The app found the TV on the network, and the TV says that it is off. */
+export function isTvOff(error: unknown): boolean {
+  return error instanceof HttpErrorResponse && error.error?.agentError === 'tv_off';
+}
 
 /** Why the API refused to create the TV: the passkey was not confirmed, the PC already has a TV, or anything else. */
 export function createFailureOf(error: unknown): AddFailure {
@@ -64,10 +84,12 @@ export function addNoListText(): AddTrouble {
   };
 }
 
-/** What the screen says about each failure. */
-export function addFailureText(failure: AddFailure): AddTrouble {
+/** What the screen says about each failure. `name`: the TV the person chose. */
+export function addFailureText(failure: AddFailure, name?: string): AddTrouble {
   const failed = $localize`:@@tv.add.fail.title:Não deu para conectar`;
-  const lookAtTv = $localize`:@@tv.add.fail.look-tv:Veja se ela está ligada e no mesmo Wi-Fi.`;
+  const lookAtTv = name
+    ? $localize`:@@tv.add.fail.look-named:Veja se “${name}:name:” está ligada e no mesmo Wi-Fi.`
+    : $localize`:@@tv.add.fail.look-tv:Veja se ela está ligada e no mesmo Wi-Fi.`;
   switch (failure) {
     case 'taken':
       return { title: failed, how: addTakenText() };
@@ -79,7 +101,9 @@ export function addFailureText(failure: AddFailure): AddTrouble {
     case 'standby':
       return {
         title: $localize`:@@tv.add.fail.standby.title:A TV está desligada`,
-        how: $localize`:@@tv.add.fail.standby.how:Ligue a TV e tente de novo.`,
+        how: name
+          ? $localize`:@@tv.add.fail.standby.named:Ligue “${name}:name:” e tente de novo.`
+          : $localize`:@@tv.add.fail.standby.how:Ligue a TV e tente de novo.`,
       };
     case 'unsupported':
       return {
@@ -105,6 +129,16 @@ export function addFailureText(failure: AddFailure): AddTrouble {
       return {
         title: $localize`:@@tv.add.fail.permission.title:Sua conta não conecta TVs`,
         how: $localize`:@@tv.add.fail.permission.how:Peça a quem cuida da casa.`,
+      };
+    case 'refused':
+      return {
+        title: $localize`:@@tv.add.fail.refused.title:A TV recusou este celular`,
+        how: $localize`:@@tv.add.fail.refused.how:Tente de novo e escolha Permitir na TV.`,
+      };
+    case 'blocked':
+      return {
+        title: $localize`:@@tv.add.fail.blocked.title:A TV recusou sem perguntar`,
+        how: $localize`:@@tv.add.fail.blocked.how:Nas Configurações da TV, abra Gerenciador de Conexão de Dispositivos, Lista de Dispositivos, e libere UniOver Phone.`,
       };
     case 'code':
       return {
