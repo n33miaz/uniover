@@ -156,6 +156,56 @@ for (const width of [320, 360, 412])
     }
   });
 
+/** Where the finger holds the ring of a unit that goes from 18 to 30 degrees. */
+async function onRing(page: Page, degrees: number) {
+  const { x, y, width } = await box(page.locator('.ring'));
+  const angle = ((135 + (270 * (degrees - 18)) / 12) * Math.PI) / 180;
+  const [center, radius] = [width / 2, width * 0.42];
+  return { x: x + center + Math.cos(angle) * radius, y: y + center + Math.sin(angle) * radius };
+}
+
+test('a finger turns the ring without scrolling the page, and scrolls it from the middle', async ({
+  page,
+  browserName,
+}) => {
+  test.skip(browserName !== 'chromium', 'Only Chromium takes the movements of a real finger');
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.setViewportSize({ width: 390, height: 664 });
+  const unit = fourWays(true);
+  await open(page, { ...unit, state: { ...unit.state, target: 18 } });
+  expect(await toScroll(page)).toBeGreaterThan(0);
+  const slider = page.getByRole('slider', { name: 'Temperatura' });
+  const scrolled = () => page.evaluate(() => document.scrollingElement!.scrollTop);
+  const cdp = await page.context().newCDPSession(page);
+  const swipe = async (points: readonly { x: number; y: number }[]) => {
+    for (const [at, point] of points.entries()) {
+      const type = at === 0 ? 'touchStart' : 'touchMove';
+      await cdp.send('Input.dispatchTouchEvent', { type, touchPoints: [point] });
+      await page.evaluate(() => new Promise(requestAnimationFrame));
+    }
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  };
+
+  // Ten quick taps come first, so the finger takes the ring at 28 degrees.
+  const plus = await box(page.getByRole('button', { name: 'Mais um grau' }));
+  for (let tap = 0; tap < 10; tap++)
+    await page.touchscreen.tap(plus.x + plus.width / 2, plus.y + plus.height / 2);
+  await expect(slider).toHaveAttribute('aria-valuenow', '28');
+
+  const way = [];
+  for (let degrees = 28; degrees >= 20; degrees -= 0.5) way.push(await onRing(page, degrees));
+  await swipe(way);
+  await expect(slider).toHaveAttribute('aria-valuenow', '20');
+  expect(await scrolled()).toBe(0);
+  await expect(page.getByText('Confirmado pelo ar')).toBeVisible();
+
+  const { x, y, width } = await box(page.locator('.ring'));
+  const middle = { x: x + width / 2, y: y + width / 2 };
+  await swipe(Array.from({ length: 12 }, (_, at) => ({ ...middle, y: middle.y - at * 10 })));
+  await expect.poll(scrolled).toBeGreaterThan(20);
+  await expect(slider).toHaveAttribute('aria-valuenow', '20');
+});
+
 const SIZES = [
   [412, 915],
   [1280, 800],

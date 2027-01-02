@@ -2,34 +2,47 @@
   display: block;
 }
 
-/* The ring of the TV (`directional-ring.css`): the border in the accent, the light under the disc, and the disc. */
+/* The ring of the TV (`directional-ring.css`), in the colour of the mode: it goes grey and its light leaves with the unit. */
 .ring {
+  --lit: 1;
+  --arc: color-mix(in srgb, var(--mood) 82%, var(--a-surface));
   position: relative;
   width: var(--ring, 220px);
   height: var(--ring, 220px);
   border-radius: 50%;
-  box-shadow: var(--shadow-2);
+  box-shadow:
+    var(--shadow-2),
+    0 18px 44px -18px color-mix(in srgb, var(--mood) calc(46% * var(--lit)), transparent);
+}
+.ring:not([data-mood]) {
+  --mood: var(--a-ink3);
+  --lit: 0;
 }
 .rim,
 .plate {
   position: absolute;
   inset: 0;
   border-radius: 50%;
-  background: var(--a-ring-rim);
 }
+.rim {
+  /* The light that goes around on entry has the colour of the mode too. */
+  --a-accent: var(--mood);
+  --low: color-mix(in srgb, var(--mood) 24%, var(--a-surface));
+  background: linear-gradient(
+    180deg var(--in-space,),
+    color-mix(in srgb, var(--mood) calc(100% * var(--lit)), var(--a-line)),
+    color-mix(in srgb, var(--low) calc(100% * var(--lit)), var(--a-elev)) 52%
+  );
+}
+/* The light of the mode comes from the top of the disc, as from the mouth of the unit. */
 .plate {
   inset: 5px;
-  background: var(--a-surface);
+  background: radial-gradient(
+    90% 74% at 50% 0% var(--in-space,),
+    color-mix(in srgb, var(--mood) calc(26% * var(--lit)), var(--a-surface)),
+    var(--a-surface) 92%
+  );
   box-shadow: inset 0 1px 0 var(--a-highlight);
-}
-/* The light of the mode: from the top of the disc, as from the mouth of the unit, and a breath of it at the bottom. */
-.tint {
-  position: absolute;
-  inset: 5px;
-  border-radius: 50%;
-  background: var(--mood, transparent);
-  opacity: 0.2;
-  mask: radial-gradient(110% 78% at 50% 0%, #000, rgb(0 0 0 / 0.12) 88%);
 }
 
 svg {
@@ -41,7 +54,7 @@ svg {
 }
 circle {
   fill: none;
-  stroke-width: 9;
+  stroke-width: 10;
   transform-origin: 100px 100px;
 }
 .track {
@@ -55,9 +68,6 @@ circle {
  * start to the knob with a rotation alone. One degree more in the pieces, and a hair more in the first window, leave no seam at the top, and a degree or two less in
  * the turn leaves nothing at rest; the knob covers both.
  */
-.ring {
-  --arc: var(--mood, var(--a-accent));
-}
 .arc,
 .start,
 .knob {
@@ -88,21 +98,21 @@ circle {
   stroke-width: 4;
   transform: rotate(calc(135deg + 270deg * var(--turn)));
 }
-.off :is(.arc, .start, .knob) {
-  stroke: var(--a-ink3);
+/* Only the ring takes the finger, and the middle, above it, still scrolls the page. A shape inside an `svg` lets the scroll take it. */
+.hit,
+.middle {
+  position: absolute;
+  inset: -2px;
+  border-radius: 50%;
 }
-.off .start {
-  fill: var(--a-ink3);
-}
-/* Only the ring takes the finger: the page still scrolls from the middle. */
 .hit {
-  stroke: transparent;
-  stroke-width: 32;
-  pointer-events: stroke;
   touch-action: none;
   cursor: grab;
 }
-.held .hit {
+.middle {
+  inset: 17.5%;
+}
+:host(.held) .hit {
   cursor: grabbing;
 }
 
@@ -119,7 +129,8 @@ circle {
   position: relative;
   padding: 0 var(--space-2);
   border-radius: var(--radius);
-  font-size: clamp(3rem, 25cqmin, 6rem);
+  color: color-mix(in srgb, var(--a-ink) calc(50% + 50% * var(--lit)), var(--a-surface));
+  font-size: clamp(3rem, 27cqmin, 6.4rem);
   font-weight: 700;
   font-variant-numeric: tabular-nums;
   letter-spacing: -0.02em;
@@ -166,9 +177,6 @@ circle {
   outline: 3px solid var(--a-accent);
   outline-offset: 2px;
 }
-.number[aria-disabled] {
-  color: var(--a-ink2);
-}
 .mode {
   margin: 0;
   color: var(--a-ink2);
@@ -184,28 +192,24 @@ circle {
 }
 .fan {
   --glyph-size: clamp(4rem, 28cqmin, 6rem);
-  color: var(--a-accent);
+  color: var(--mood);
 }
 .fan.small {
   --glyph-size: 2.5rem;
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .tint,
+  .ring {
+    transition:
+      --mood 600ms var(--ease-out),
+      --lit 600ms var(--ease-out);
+  }
   .mode {
     animation: fade-in var(--dur-slow) var(--ease-out);
-  }
-  .tint.gone {
-    animation: fade-out var(--dur-slow) var(--ease-out) forwards;
   }
 }
 @keyframes fade-in {
   from {
-    opacity: 0;
-  }
-}
-@keyframes fade-out {
-  to {
     opacity: 0;
   }
 }

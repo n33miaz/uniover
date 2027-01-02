@@ -416,6 +416,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
   }) => {
     await page.emulateMedia({ colorScheme });
     await open(page);
+    const ring = new Set<string>();
     for (const mode of ['Quente', 'Seco', 'Auto', 'Vento', 'Frio']) {
       const choice = page.locator('.modes').getByRole('button', { name: mode });
       await choice.click();
@@ -431,8 +432,12 @@ for (const colorScheme of ['light', 'dark'] as const) {
         return colors;
       });
       expect(fill).toBe(accent);
+      const arc = page.locator('.arc').first();
+      ring.add(await arc.evaluate((element) => getComputedStyle(element).stroke));
       await expectNoA11yViolations(page);
     }
+    // The ring has a colour for each of them.
+    expect(ring.size).toBe(5);
 
     for (const viewport of [
       { width: 360, height: 640 },
@@ -704,6 +709,20 @@ test('a change of mode moves only what the screen composes, and then all is stil
   await expect(page.getByText('Confirmado pelo ar')).toBeVisible();
   await settle(page);
   const allowed = /(opacity|transform|translate|scale|filter|fx-pop|fade-in|fade-out)$/;
-  expect((await read()).starts.filter((start) => !allowed.test(start))).toEqual([]);
+  // And the colour of the ring, which is one value.
+  const painted = async () => (await read()).starts.filter((start) => !allowed.test(start));
+  expect(await painted()).toEqual(['ring --mood']);
+  expect(await stillMoving(page)).toEqual([]);
+
+  // To sleep, its light leaves with the colour.
+  await page.getByRole('button', { name: 'Desligar Sala' }).click();
+  await page.getByRole('button', { name: 'Desligar', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Ligar Sala' })).toBeVisible();
+  await settle(page);
+  const lit = page
+    .locator('.ring')
+    .evaluate((ring) => getComputedStyle(ring).getPropertyValue('--lit'));
+  expect(await lit).toBe('0');
+  expect(await painted()).toContain('ring --lit');
   expect(await stillMoving(page)).toEqual([]);
 });
