@@ -346,7 +346,12 @@
 }
 
 @if (pcAccess(); as given) {
-  <app-tv-pc-access-sheet [tv]="given.tv" [pcs]="given.pcs" (closed)="pcAccess.set(null)" />
+  <app-tv-pc-access-sheet
+    [tv]="given.tv"
+    [pcs]="given.pcs"
+    [typing]="given.typing === true"
+    (closed)="pcAccess.set(null)"
+  />
 }
 
 @if (customizeOpen() && access.control()) {

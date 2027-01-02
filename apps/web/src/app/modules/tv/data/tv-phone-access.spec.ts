@@ -2,6 +2,7 @@ import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { HttpErrorResponse } from '@angular/common/http';
 import { SessionState } from '../../../core/session/session-state';
+import { ClientTelemetry } from '../../../core/telemetry/client-telemetry';
 import { makeTv } from '../tv-test-kit';
 import {
   type FakeTvPlugin,
@@ -40,6 +41,7 @@ describe('TvPhoneAccess', () => {
     refreshTvs: vi.fn().mockResolvedValue(undefined),
     tell: vi.fn(),
   };
+  const telemetry = { record: vi.fn() };
   let plugin: FakeTvPlugin;
   let give: ReturnType<FakeTvPlugin['givesPermission']>;
   let access: TvPhoneAccess;
@@ -97,6 +99,7 @@ describe('TvPhoneAccess', () => {
         { provide: TvPhoneAccessApi, useValue: routes },
         { provide: TvAddApi, useValue: pcs },
         { provide: TvStore, useValue: store },
+        { provide: ClientTelemetry, useValue: telemetry },
       ],
     });
     signIn('1');
@@ -121,6 +124,68 @@ describe('TvPhoneAccess', () => {
     expect(routes.put.mock.calls).toEqual([['sala', OFFER.transferId, SEALED]]);
     expect(access.phase()).toBe('put:ok');
     expect(store.refreshTvs).toHaveBeenCalledTimes(1);
+  });
+
+  it('leaves the code of the cause when it fails, and nothing when it works or the person gives up', async () => {
+    await start();
+    access.leave();
+    await settle();
+    await start();
+    await tap(true);
+    expect(telemetry.record).not.toHaveBeenCalled();
+    routes.begin.mockResolvedValue('no_screen');
+    access.retry();
+    await settle();
+    expect(telemetry.record.mock.calls).toEqual([
+      [{ kind: 'command-failure', module: 'tv', code: 'tv_access:begin:no_screen' }],
+    ]);
+  });
+
+  describe('a delivery that starts by itself', () => {
+    it('goes up to the code with nothing on the sheet, and the sheet of its TV goes on with it', async () => {
+      const ended = access.startAlone(SALA, PC);
+      await settle();
+      expect(access.asksCode()).toEqual({ tv: SALA, pc: PC });
+      expect(access.phase()).toBe('choose');
+      access.open(SALA, [PC]);
+      expect(access.phase()).toBe('code');
+      await tap(true);
+      expect(await ended).toBe('put:ok');
+      expect(routes.begin).toHaveBeenCalledTimes(1);
+      expect(access.asksCode()).toBeNull();
+    });
+
+    it('never takes the PC from another TV', async () => {
+      onAnotherTv();
+      expect(await access.startAlone(SALA, PC)).toBe('begin:tv_not_selected');
+      expect(pcs.scan).not.toHaveBeenCalled();
+      expect(pcs.select).not.toHaveBeenCalled();
+    });
+
+    it('gives its turn to the sheet of another TV', async () => {
+      const ended = access.startAlone(QUARTO, PC);
+      await settle();
+      await start();
+      expect(await ended).toBeNull();
+      expect(routes.begin.mock.calls).toEqual([
+        ['quarto', PC.slug],
+        ['sala', PC.slug],
+      ]);
+      expect(access.phase()).toBe('code');
+    });
+
+    it('does not start beside another one', async () => {
+      await start();
+      expect(await access.startAlone(QUARTO, PC)).toBeUndefined();
+      expect(routes.begin).toHaveBeenCalledTimes(1);
+    });
+
+    it('shows no code to another account', async () => {
+      void access.startAlone(SALA, PC);
+      await settle();
+      signIn('2');
+      expect(access.asksCode()).toBeNull();
+    });
   });
 
   it('asks which PC only when there is more than one', async () => {

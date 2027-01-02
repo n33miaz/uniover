@@ -40,6 +40,8 @@ export interface AddPc {
   readonly shared?: boolean;
   /** Only for a shared PC: it already controls a TV, so it can be seen and not used. */
   readonly inUse?: boolean;
+  /** It is connected and takes the permission of a phone; one that is on without it needs an update. */
+  readonly takesPermission?: boolean;
 }
 
 /** Os tipos de TV que a procura do PC devolve (`tv.discovery.v1`) e que o passo a passo sabe conectar. */
@@ -173,6 +175,7 @@ export class TvAddApi {
         name: typeof pc['name'] === 'string' ? pc['name'] : (pc['slug'] as string),
         online: pc['online'] === true,
         ...(own ? { tvId: typeof pc['tvId'] === 'string' ? pc['tvId'] : null } : {}),
+        ...(own && pc['takesPermission'] === true ? { takesPermission: true } : {}),
         ...(own && pc['shared'] === true ? { shared: true, inUse: pc['inUse'] === true } : {}),
       }));
   }

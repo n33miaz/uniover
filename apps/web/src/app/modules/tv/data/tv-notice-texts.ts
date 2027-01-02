@@ -59,7 +59,7 @@ export function noticeLabel(id: NoticeLabelId): string {
   }
 }
 
-export type NoticeButtonId = 'ask' | 'retry' | 'use' | 'pair' | 'show' | 'turn-on';
+export type NoticeButtonId = 'ask' | 'retry' | 'use' | 'pair' | 'show' | 'type' | 'turn-on';
 
 export function noticeButton(id: NoticeButtonId): string {
   switch (id) {
@@ -73,6 +73,8 @@ export function noticeButton(id: NoticeButtonId): string {
       return $localize`:@@tv.notice.button.pair:Parear`;
     case 'turn-on':
       return $localize`:@@tv.notice.button.turn-on:Ligar`;
+    case 'type':
+      return $localize`:@@tv.notice.button.type:Digitar`;
     case 'show':
       return $localize`:@@tv.notice.button.show:Ver`;
   }
@@ -111,6 +113,14 @@ export function pcOfferLabel(): string {
 
 export function pcOfferDetail(): string {
   return $localize`:@@tv.notice.pc-offer:Um PC seu pode controlar esta TV, sem outra pergunta nela.`;
+}
+
+export function pcCodeLabel(): string {
+  return $localize`:@@tv.access.window.title:Digite o Código`;
+}
+
+export function pcCodeDetail(pc: string): string {
+  return $localize`:@@tv.notice.pc-code:Digite o código que está no PC ${pc}:pc:.`;
 }
 
 export function slowDetail(): string {

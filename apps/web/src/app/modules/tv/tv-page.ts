@@ -29,7 +29,9 @@ import { TvAccess } from './data/tv-access';
 import { TvAutoCleanup } from './data/tv-auto-cleanup';
 import { TV_CONFIG } from './data/tv-config';
 import { TvHelpGuides } from './data/tv-help-guides';
+import { TvPcHandover } from './data/tv-pc-handover';
 import { TvPcOffer } from './data/tv-pc-offer';
+import { TvPhoneAccess } from './data/tv-phone-access';
 import { TvOwnPcs } from './data/tv-own-pcs';
 import { TvPrefs } from './data/tv-prefs';
 import { TvRoundKeys } from './data/tv-round-keys';
@@ -148,6 +150,7 @@ export class TvPage {
   protected readonly pcAccess = signal<{
     readonly tv: TvSummary;
     readonly pcs: readonly AddPc[];
+    readonly typing?: true;
   } | null>(null);
   protected readonly customizeOpen = signal(false);
   /** A folha "Limpar a TV?" (a limpeza é um item do menu, e a confirmação mora aqui, como a de desligar). */
@@ -207,6 +210,7 @@ export class TvPage {
   protected readonly isOwner = computed(() => !this.isGuest());
   private readonly ownPcs = inject(TvOwnPcs);
   private readonly pcOffer = inject(TvPcOffer);
+  private readonly phoneAccess = inject(TvPhoneAccess);
   protected readonly pcOpen = inject(TvPcOpen);
   /** Who uses the screen: another account, or the same one with another role, starts over. */
   private readonly who = computed(() => `${this.session.accountId()}:${this.session.role()}`);
@@ -347,10 +351,13 @@ export class TvPage {
         () => this.remoteShows() && this.pcAccess() === null && this.pcOffer.line(),
       ),
       openPcAccess: () => this.openPcAccess(),
+      takesCode: computed(() => this.remoteShows() && this.pcAccess() === null),
+      openPcCode: () => this.openPcCode(),
     }).claim();
     // O store só abre o fluxo e começa a "aquecer" quando a tela nasce e para quando ela é destruída.
     this.store.start();
     this.pcOpen.start();
+    inject(TvPcHandover).start();
     inject(TvAutoCleanup).start(inject(DestroyRef));
     inject(DestroyRef).onDestroy(() => {
       this.store.stop();
@@ -554,6 +561,12 @@ export class TvPage {
   private openPcAccess(): void {
     const tv = this.pcOffer.tv();
     if (tv && this.pcOffer.ready()) this.pcAccess.set({ tv, pcs: this.pcOffer.pcs() });
+  }
+
+  /** The PC already shows its code: the tap opens the sheet and, at once, the window of the app. */
+  private openPcCode(): void {
+    const code = this.phoneAccess.asksCode();
+    if (code) this.pcAccess.set({ tv: code.tv, pcs: [code.pc], typing: true });
   }
 
   /** Uma linha do menu: guarda a escolha e fecha o menu; o painel dela abre quando a saída terminar (`menuClosed`). */
