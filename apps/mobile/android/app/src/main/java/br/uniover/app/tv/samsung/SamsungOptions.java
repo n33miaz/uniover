@@ -10,6 +10,9 @@ final class SamsungOptions {
     /** A known token normally answers within this; after it the TV is asked for its power. */
     long noticeDelayMs = 350;
 
+    /** A refusal sooner than this after the opening is of the TV itself: a person needs longer to read and to answer. */
+    long refusedAtOnceMs = 1_500;
+
     int remotePort = 8002;
     int restPort = 8001;
     /** The renderer (DLNA) of the TV, which knows the volume. */

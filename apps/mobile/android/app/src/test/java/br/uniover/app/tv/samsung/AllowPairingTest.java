@@ -110,7 +110,7 @@ public class AllowPairingTest {
     }
 
     private AllowPairing pairing(RemoteChannel channel, String known, AllowPairing.Asking asking) {
-        return new AllowPairing(channel, known, asking, HERE, INFO, pairAgain, limits);
+        return new AllowPairing(channel, known, asking, HERE, INFO, pairAgain, limits, options);
     }
 
     private static String code(AllowPairing pairing) {
@@ -165,7 +165,7 @@ public class AllowPairingTest {
 
         say("{\"event\":\"ms.error\"}");
 
-        assertEquals(TvError.PAIR_CLOSED, ended.get(5, TimeUnit.SECONDS));
+        assertEquals(TvError.FAILED, ended.get(5, TimeUnit.SECONDS));
         assertFalse(channel.isOpen());
     }
 
@@ -178,7 +178,56 @@ public class AllowPairingTest {
 
         CompletableFuture<String> ended = CompletableFuture.supplyAsync(() -> code(pairing));
 
-        assertEquals(TvError.PAIR_CLOSED, ended.get(10, TimeUnit.SECONDS));
+        assertEquals(TvError.NO_ANSWER, ended.get(10, TimeUnit.SECONDS));
+    }
+
+    /** What a TV that refuses {@code afterMs} after the opening ends with. */
+    private String refusedAfter(long afterMs) throws Exception {
+        tv.allow = FakeSamsungTv.Allow.SILENCE;
+        tv.knownToken = null;
+        RemoteChannel channel = asking();
+        CompletableFuture<String> ended = CompletableFuture.supplyAsync(() -> code(pairing(channel, null, null)));
+        Thread.sleep(afterMs);
+        say("{\"event\":\"ms.channel.unauthorized\"}");
+        return ended.get(5, TimeUnit.SECONDS);
+    }
+
+    @Test
+    public void aRefusalTooSoonForAPersonIsOfTheTvItself() throws Exception {
+        options.refusedAtOnceMs = 60_000;
+        assertEquals(TvError.REFUSED_AT_ONCE, refusedAfter(0));
+    }
+
+    @Test
+    public void aRefusalThatTakesTimeIsOfAPerson() throws Exception {
+        options.refusedAtOnceMs = 200;
+        assertEquals(TvError.REFUSED, refusedAfter(400));
+    }
+
+    @Test
+    public void theTimeOfTheRefusalIsTheOneOfTheTvAndNotOfWhoReadsIt() throws Exception {
+        tv.allow = FakeSamsungTv.Allow.REFUSE;
+        tv.knownToken = null;
+        options.refusedAtOnceMs = 2_000;
+        RemoteChannel channel = asking();
+        assertEquals(RemoteChannel.Answer.REFUSED, channel.answer(5_000));
+        Thread.sleep(2_200);
+
+        assertEquals(TvError.REFUSED_AT_ONCE, code(pairing(channel, null, null)));
+    }
+
+    @Test
+    public void aRefusedNewQuestionLeavesTheEarlierTokenInUse() throws Exception {
+        for (FakeSamsungTv.Allow first : List.of(FakeSamsungTv.Allow.CUT, FakeSamsungTv.Allow.GIVE_UP)) {
+            RemoteChannel channel = withToken(first);
+            AllowPairing pairing = pairing(channel, FakeSamsungTv.TOKEN, () -> {
+                tv.allow = FakeSamsungTv.Allow.REFUSE;
+                return asking();
+            });
+
+            assertEquals(TvError.REFUSED_AT_ONCE, code(pairing));
+            assertFalse(first.name(), pairAgain.has(channel.certificate()));
+        }
     }
 
     @Test
