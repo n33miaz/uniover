@@ -12,7 +12,13 @@ import { VacuumAvailability } from '../../core/modules/vacuum-availability';
 import { SessionState } from '../../core/session/session-state';
 import { VacuumApi, type VacuumRobot } from './vacuum-api';
 import { failureText, isLost, vacuumErrorCode } from './vacuum-errors';
-import { named, withCommand, type VacuumCommand, type VacuumUnit } from './vacuum-types';
+import {
+  named,
+  withCommand,
+  type VacuumCommand,
+  type VacuumUnit,
+  type VacuumWay,
+} from './vacuum-types';
 
 /** The short line of the page: what happened to the last command. */
 export type VacuumNote =
@@ -25,12 +31,9 @@ export type VacuumNote =
       readonly text: string;
     };
 
-type Reading = Pick<VacuumUnit, 'controls' | 'failure'>;
+type Reading = Pick<VacuumUnit, 'controls' | 'failure' | 'way'>;
 
 const UNREAD: Reading = { controls: null, failure: null };
-
-/** Who takes a request to the robot: the app of this phone, or a PC of the account. */
-type Way = 'phone' | 'pc';
 
 /** The codes of the app after which nothing was sent and another way may work. */
 const PHONE_SENT_NOTHING = ['busy', 'rate_limited'];
@@ -48,8 +51,8 @@ export type VacuumAccess =
 export type VacuumConnected = { readonly id: string } | { readonly code: string };
 
 /**
- * The robots this phone connected, as the app tells them; it keeps the keys, and nothing is kept here. Each robot has one
- * request at a time. A command is sent once: its answer is the state read again, and a failure drops what was shown and what
+ * The robots this phone connected, as the app tells them, and the ones of the account, which a PC commands. The app and the PC
+ * keep the keys, and nothing is kept here. What goes by the phone never waits for the API. Each robot has one request at a time. A command is sent once: its answer is the state read again, and a failure drops what was shown and what
  * waited behind it. The store outlives the page, because a search and a reading do too.
  */
 @Injectable({ providedIn: 'root' })
@@ -85,7 +88,7 @@ export class VacuumStore {
     ];
   });
   /** The way of the next request to each robot, by the last reading or failure. */
-  private readonly ways = new Map<string, Way>();
+  private readonly ways = new Map<string, VacuumWay>();
   /** The reading of the robots of the account that is on its way. */
   private account: Promise<void> = Promise.resolve();
   /** Ends when the robots of this phone are known in the account. */
@@ -94,6 +97,10 @@ export class VacuumStore {
   /** What was asked of each robot and has no answer yet; the first one is on its way. */
   private readonly asked = signal<Readonly<Record<string, readonly VacuumCommand[]>>>({});
   private readonly reads = new Map<string, Promise<void>>();
+  /** What the PC is asked because the phone did not reach the robot; only who needs the PC waits for it. */
+  private readonly rescues = new Map<string, Promise<void>>();
+  /** The readings by a PC on their way, by the id in the account: the PC refuses a second one. */
+  private readonly pcReads = new Map<string, ReturnType<VacuumApi['state']>>();
   private searching: Promise<readonly UniOverVacuumFound[]> | null = null;
 
   /** Why the app did not tell its robots. */
@@ -105,12 +112,18 @@ export class VacuumStore {
   readonly units = computed<readonly VacuumUnit[] | null>(() => {
     const lines = this.lines();
     if (!lines) return null;
-    return named(lines, $localize`:@@vacuum.nameless:Robô`).map(({ id, name }) => {
-      const { controls, failure } = this.readings()[id] ?? UNREAD;
+    return named(lines, $localize`:@@vacuum.nameless:Robô`).map(({ id, name, phone }) => {
+      const { controls, ...reading } = this.readings()[id] ?? UNREAD;
       const asked = this.asked()[id] ?? [];
-      return { id, name, failure, controls: controls && asked.reduce(withCommand, controls) };
+      const shown = controls && asked.reduce(withCommand, controls);
+      return { id, name, phone, ...reading, controls: shown };
     });
   });
+
+  /** The app is here to look for robots and to connect them. */
+  get byPhone(): boolean {
+    return this.app() !== null;
+  }
 
   /** This version of the app fetches the key by the project of the person. */
   get readsProjects(): boolean {
@@ -132,6 +145,7 @@ export class VacuumStore {
     await this.joined;
     const others = (this.lines() ?? []).filter(({ phone }) => !phone);
     await Promise.all([...mine, ...others.map(({ id }) => this.read(id))]);
+    await Promise.all(this.rescues.values());
   }
 
   /** The robots of the account. Without them, the ones of this phone go on as they are. */
@@ -146,7 +160,14 @@ export class VacuumStore {
       this.availability.tell(robots.length > 0);
       if (!this.app()) this.failure.set(null);
     } catch (error) {
-      if (!this.app() && session.accountId() === account) this.failure.set(vacuumErrorCode(error));
+      if (session.accountId() !== account) return;
+      const code = vacuumErrorCode(error);
+      // The module is off in the API: the account has no robot there.
+      if (code === 'unknown_robot') {
+        this.robots.set([]);
+        this.availability.tell(false);
+      }
+      if (!this.app()) this.failure.set(code === 'unknown_robot' ? null : code);
     }
   }
 
@@ -205,30 +226,51 @@ export class VacuumStore {
   }
 
   private async ask(id: string): Promise<void> {
-    const phone = this.lineOf(id)?.phone;
+    const way = this.lineOf(id)?.phone ? 'phone' : 'pc';
     try {
-      if (phone) {
-        this.tell(id, (await this.plugin().state({ id })).controls);
-        this.ways.set(id, 'phone');
-      } else await this.askPc(id);
+      const controls =
+        way === 'phone' ? (await this.plugin().state({ id })).controls : await this.askPc(id);
+      this.tell(id, controls, way);
+      this.ways.set(id, way);
     } catch (error) {
-      this.lose(id, vacuumErrorCode(error));
-      // The phone did not reach it: a PC with the key may.
-      await this.joined;
-      if (phone && this.hasPc(id)) await this.askPc(id).catch(() => undefined);
+      this.lose(id, vacuumErrorCode(error), way);
+      if (way === 'phone') this.rescue(id);
     }
     // What was asked meanwhile has a line of its own.
     if (!this.asked()[id]?.length) this.note.update((note) => (note?.unit === id ? null : note));
   }
 
-  private async askPc(id: string): Promise<void> {
+  /** The phone did not reach it: a PC with the key may. Its answer counts while nothing newer is known of the robot. */
+  private rescue(id: string): void {
+    const lost = this.readings()[id];
+    const isLast = () => this.readings()[id] === lost;
+    const rescue = this.joined
+      .then(async () => {
+        if (!isLast() || !this.hasPc(id)) return;
+        const controls = await this.askPc(id);
+        if (!isLast()) return;
+        this.tell(id, controls, 'pc');
+        this.ways.set(id, 'pc');
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        if (this.rescues.get(id) === rescue) this.rescues.delete(id);
+      });
+    this.rescues.set(id, rescue);
+  }
+
+  private async askPc(id: string): ReturnType<VacuumApi['state']> {
     const robot = this.lineOf(id)?.robot;
     if (!robot || !this.hasPc(id)) {
       const changed = robot?.carriers.some(({ state }) => state === 'key_changed');
       throw Object.assign(new Error(), { code: changed ? 'not_paired' : 'no_pc' });
     }
-    this.tell(id, await this.api.state(robot.id));
-    this.ways.set(id, 'pc');
+    let reading = this.pcReads.get(robot.id);
+    if (!reading) {
+      reading = this.api.state(robot.id).finally(() => this.pcReads.delete(robot.id));
+      this.pcReads.set(robot.id, reading);
+    }
+    return reading;
   }
 
   private lineOf(id: string) {
@@ -240,14 +282,14 @@ export class VacuumStore {
     return !!this.lineOf(id)?.robot?.carriers.some(({ state }) => state === 'ready');
   }
 
-  private wayOf(id: string): Way {
+  private wayOf(id: string): VacuumWay {
     const line = this.lineOf(id);
     if (line && !line.phone) return 'pc';
     return this.ways.get(id) === 'pc' && this.hasPc(id) ? 'pc' : 'phone';
   }
 
   /** The other way takes the next press when this failure sent nothing. Tells whether there is one. */
-  private changeWay(id: string, from: Way, code: string): boolean {
+  private changeWay(id: string, from: VacuumWay, code: string): boolean {
     const nothingSent =
       from === 'pc' ? code !== 'uncertain' : isLost(code) || PHONE_SENT_NOTHING.includes(code);
     const other = from === 'pc' ? !!this.lineOf(id)?.phone : this.hasPc(id);
@@ -266,6 +308,7 @@ export class VacuumStore {
   private async send(id: string): Promise<void> {
     // The app takes one request for a robot at a time, and refuses the second.
     await this.reads.get(id);
+    if (this.wayOf(id) === 'pc') await this.rescues.get(id);
     for (let next; (next = this.asked()[id]?.[0]);) {
       const way = this.wayOf(id);
       try {
@@ -273,7 +316,7 @@ export class VacuumStore {
           way === 'pc'
             ? await this.api.command(this.lineOf(id)!.robot!.id, next)
             : (await this.plugin().command({ id, ...next })).controls;
-        this.tell(id, controls);
+        this.tell(id, controls, way);
         this.asked.update((all) => ({ ...all, [id]: all[id].slice(1) }));
       } catch (error) {
         const code = vacuumErrorCode(error);
@@ -283,9 +326,9 @@ export class VacuumStore {
           unit: id,
           control: next.control,
           code,
-          text: failureText(code),
+          text: failureText(code, way),
         });
-        if (!this.changeWay(id, way, code) && isLost(code)) this.lose(id, code);
+        if (!this.changeWay(id, way, code) && isLost(code, way)) this.lose(id, code, way);
         return;
       }
     }
@@ -327,16 +370,19 @@ export class VacuumStore {
       const code = vacuumErrorCode(error);
       if (code !== 'unknown_unit') return failureText(code);
     }
+    const robot = this.lineOf(id)?.robot;
     this.refs.update((refs) => refs?.filter((ref) => ref.id !== id) ?? null);
+    // It is still of the account, where nobody has read it yet.
+    if (robot) void this.read(robot.id);
     return null;
   }
 
-  private tell(id: string, controls: readonly UniOverVacuumControl[]): void {
-    this.readings.update((all) => ({ ...all, [id]: { controls, failure: null } }));
+  private tell(id: string, controls: readonly UniOverVacuumControl[], way: VacuumWay): void {
+    this.readings.update((all) => ({ ...all, [id]: { controls, failure: null, way } }));
   }
 
-  private lose(id: string, failure: string): void {
-    this.readings.update((all) => ({ ...all, [id]: { controls: null, failure } }));
+  private lose(id: string, failure: string, way: VacuumWay): void {
+    this.readings.update((all) => ({ ...all, [id]: { controls: null, failure, way } }));
   }
 
   private app(): UniOverVacuumPlugin | null {

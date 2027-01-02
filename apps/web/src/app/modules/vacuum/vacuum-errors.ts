@@ -1,3 +1,5 @@
+import type { VacuumWay } from './vacuum-types';
+
 /** The code the app rejected with; anything else is a plain failure. Only the code goes on: never what was asked. */
 export function vacuumErrorCode(error: unknown): string {
   const code = (error as { code?: unknown } | null)?.code;
@@ -6,7 +8,7 @@ export function vacuumErrorCode(error: unknown): string {
 
 const OTHER = $localize`:@@vacuum.fail.other:Não deu certo. Tente de novo.`;
 
-/** What to do about each code, in one sentence. */
+/** What to do about each code of the app of this phone, in one sentence. */
 const SENTENCES: Readonly<Record<string, string>> = {
   permission: $localize`:@@vacuum.fail.permission:Permita o acesso aos aparelhos por perto nas configurações do Android e tente de novo.`,
   no_network: $localize`:@@vacuum.fail.network:Conecte o celular ao Wi-Fi da casa e tente de novo.`,
@@ -26,8 +28,29 @@ const SENTENCES: Readonly<Record<string, string>> = {
   offline: $localize`:@@vacuum.fail.offline:A Tuya não respondeu. Confira a internet do celular e tente de novo.`,
 };
 
-export function failureText(code: string): string {
-  return SENTENCES[code] ?? OTHER;
+/** The same by a PC of the account. The PC is named only when the cause is there; the network of this phone never is. */
+const PC_SENTENCES: Readonly<Record<string, string>> = {
+  agent_offline: $localize`:@@vacuum.fail.pc.offline:O PC está desligado. Ligue o PC e tente de novo.`,
+  agent_outdated: $localize`:@@vacuum.fail.pc.outdated:Atualize o UniOver no PC.`,
+  agent_stalled: $localize`:@@vacuum.fail.pc.stalled:O PC está lento e não respondeu. Tente de novo em instantes.`,
+  agent_timeout: $localize`:@@vacuum.fail.pc.timeout:O PC não respondeu a tempo. Tente de novo.`,
+  agent_starting: $localize`:@@vacuum.fail.pc.starting:O UniOver está iniciando no PC. Tente de novo em instantes.`,
+  agent_stopping: $localize`:@@vacuum.fail.pc.stopping:O UniOver está fechando no PC. Tente de novo em instantes.`,
+  no_pc: $localize`:@@vacuum.fail.pc.none:Nenhum PC tem a chave deste robô. Entregue a chave pelo app do celular.`,
+  no_server: $localize`:@@vacuum.fail.pc.server:O servidor não respondeu. Confira a internet e tente de novo.`,
+  forbidden: $localize`:@@vacuum.fail.pc.forbidden:Sua conta não pode usar o Aspirador. Peça ao dono da conta para liberar.`,
+  unknown_robot: $localize`:@@vacuum.fail.pc.unknown:Este robô saiu do PC. Entregue a chave de novo pelo app do celular.`,
+  not_paired: $localize`:@@vacuum.fail.pc.key:A chave do robô mudou. Entregue de novo pelo app do celular.`,
+  not_known: $localize`:@@vacuum.fail.pc.model:Este modelo ainda não funciona pelo PC. Use o app no celular.`,
+  rate_limited: $localize`:@@vacuum.fail.pc.rate:Muitas tentativas seguidas. Espere um pouco e tente de novo.`,
+  unreachable: SENTENCES['unreachable'],
+  uncertain: SENTENCES['uncertain'],
+  busy: SENTENCES['busy'],
+  invalid: SENTENCES['unsupported'],
+};
+
+export function failureText(code: string, way: VacuumWay = 'phone'): string {
+  return (way === 'pc' ? PC_SENTENCES : SENTENCES)[code] ?? OTHER;
 }
 
 /** The same for a search, which has other reasons to wait. */
@@ -39,8 +62,25 @@ export function searchFailureText(code: string): string {
 
 /** The codes after which what the page shows of the robot is no longer true. */
 const LOST = ['unreachable', 'no_network', 'permission', 'not_paired', 'unknown_unit', 'not_known'];
+/** By a PC: nobody reaches the robot now, so what it does meanwhile is unknown. */
+const LOST_BY_PC = [
+  'agent_offline',
+  'agent_outdated',
+  'agent_stalled',
+  'agent_timeout',
+  'agent_starting',
+  'agent_stopping',
+  'no_pc',
+  'no_server',
+  'forbidden',
+  'unknown_robot',
+  'unreachable',
+  'not_paired',
+  'not_known',
+];
 
-export const isLost = (code: string) => LOST.includes(code);
+export const isLost = (code: string, way: VacuumWay = 'phone') =>
+  (way === 'pc' ? LOST_BY_PC : LOST).includes(code);
 
 /** What the page says in the place of the control, and the way out of it. */
 export interface VacuumBlank {
@@ -54,7 +94,26 @@ export interface VacuumBlank {
 const AGAIN = $localize`:@@vacuum.retry:Tentar de Novo`;
 export const SEARCH = $localize`:@@vacuum.search:Procurar Robô`;
 
-export function blankOf(code: string): VacuumBlank {
+/** By a PC there is nothing to look for from here: the way out is to read again. */
+function blankByPc(code: string): VacuumBlank {
+  const blank = { ...blankOf('failed'), text: failureText(code, 'pc') };
+  if (code === 'unreachable')
+    return {
+      ...blank,
+      title: blankOf(code).title,
+      text: $localize`:@@vacuum.blank.pc.offline-text:Veja se ele está ligado e no Wi-Fi da casa.`,
+    };
+  if (code === 'not_paired')
+    return {
+      ...blank,
+      title: blankOf(code).title,
+      text: $localize`:@@vacuum.blank.pc.key-text:Entregue a chave de novo pelo app do celular.`,
+    };
+  return blank;
+}
+
+export function blankOf(code: string, way: VacuumWay = 'phone'): VacuumBlank {
+  if (way === 'pc') return blankByPc(code);
   switch (code) {
     case 'unreachable':
       return {

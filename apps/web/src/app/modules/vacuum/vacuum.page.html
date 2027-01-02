@@ -16,7 +16,7 @@
       >
         <app-tv-icon name="arrow-back" />
       </a>
-      @if (shown()) {
+      @if (hasMenu()) {
         <button
           type="button"
           class="circle bare"
@@ -85,7 +85,7 @@
     <div class="empty ui-rise">
       <app-vacuum-icon />
       <h2>{{ blank.title }}</h2>
-      <p>{{ blank.text }}</p>
+      <p [attr.role]="unit()?.way === 'pc' ? 'alert' : null">{{ blank.text }}</p>
       <button type="button" class="ui-btn primary" (click)="leave(blank)">
         {{ blank.action }}
       </button>
@@ -161,22 +161,26 @@
         @if (more().length > 0) {
           <app-vacuum-rows [unit]="unit" [controls]="more()" [inSheet]="true" />
         }
-        <ul class="ui-group">
-          <li>
-            <button type="button" class="ui-row" (click)="sheet.close(); connecting.set(true)">
-              <span class="ui-row-title" i18n="@@vacuum.more.connect">Conectar Outro Robô</span>
-            </button>
-          </li>
-          <li>
-            <button
-              type="button"
-              class="ui-row forget"
-              (click)="sheet.close(); forgetting.set(unit)"
-            >
-              <span class="ui-row-title" i18n="@@vacuum.more.forget">Esquecer Este Robô</span>
-            </button>
-          </li>
-        </ul>
+        @if (store.byPhone) {
+          <ul class="ui-group">
+            <li>
+              <button type="button" class="ui-row" (click)="sheet.close(); connecting.set(true)">
+                <span class="ui-row-title" i18n="@@vacuum.more.connect">Conectar Outro Robô</span>
+              </button>
+            </li>
+            @if (unit.phone) {
+              <li>
+                <button
+                  type="button"
+                  class="ui-row forget"
+                  (click)="sheet.close(); forgetting.set(unit)"
+                >
+                  <span class="ui-row-title" i18n="@@vacuum.more.forget">Esquecer Este Robô</span>
+                </button>
+              </li>
+            }
+          </ul>
+        }
         @if (more().length > 0) {
           <p role="status">{{ progress() }}</p>
         }
