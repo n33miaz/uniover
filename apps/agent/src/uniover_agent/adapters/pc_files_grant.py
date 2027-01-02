@@ -169,21 +169,40 @@ class FilesGrantFile:
 
     # ---- what the tray tells --------------------------------------------------------------------
 
-    def note_approved(self, device: str, name: str) -> None:
+    def note_approved(
+        self, device: str, name: str, *, api_url: str | None, agent_id: str | None
+    ) -> None:
         """Another device approved by the grant; each one counts once."""
-        known = self.approved()
+        known = self.approved(api_url, agent_id)
         if any(one == device for one, _ in known):
             return
         listed = [*known, (device, name)][-MAX_APPROVED:]
-        body = {"devices": [{"id": one, "name": shown} for one, shown in listed]}
+        self._write_approved(listed, api_url, agent_id)
+
+    def forget_approved(self, *, api_url: str | None, agent_id: str | None) -> None:
+        self._write_approved([], api_url, agent_id)
+
+    def _write_approved(
+        self, listed: list[tuple[str, str]], api_url: str | None, agent_id: str | None
+    ) -> None:
+        body = {
+            "apiUrl": _plain(api_url or ""),
+            "agentId": agent_id or "",
+            "devices": [{"id": one, "name": shown} for one, shown in listed],
+        }
         replace_text(self._runtime / APPROVED_FILE, json.dumps(body, ensure_ascii=False))
 
-    def approved(self) -> list[tuple[str, str]]:
+    def approved(self, api_url: str | None, agent_id: str | None) -> list[tuple[str, str]]:
+        """The devices noted under this pairing; those of any other are never shown."""
         try:
             data = _loaded(self._runtime / APPROVED_FILE)
         except OSError, ValueError:
             return []
-        items = data.get("devices") if isinstance(data, dict) else None
+        if not api_url or not agent_id or not isinstance(data, dict):
+            return []
+        if (data.get("apiUrl"), data.get("agentId")) != (_plain(api_url), agent_id):
+            return []
+        items = data.get("devices")
         return [
             (item["id"], item["name"])
             for item in (items if isinstance(items, list) else ())

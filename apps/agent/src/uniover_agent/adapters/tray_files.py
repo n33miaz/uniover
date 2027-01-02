@@ -71,7 +71,7 @@ class FilesTray:
     def _tell_device(
         self, grant: FilesGrant, told: dict[str, Any], notify: Callable[[str], bool]
     ) -> None:
-        listed = self._file.approved()
+        listed = self._file.approved(grant.api_url, grant.agent_id)
         for device, name in listed:
             if device not in told["devices"]:
                 if notify(device_message(name)):

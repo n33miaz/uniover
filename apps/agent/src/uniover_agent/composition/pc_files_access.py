@@ -84,6 +84,7 @@ def reset_after_pairing(settings: Settings, api_url: str, agent_id: str) -> None
     )
     file.write("off" if off else "ask", "pairing", api_url=api_url, agent_id=agent_id)
     file.forget_devices()
+    file.forget_approved(api_url=api_url, agent_id=agent_id)
 
 
 def _accepted_at_installation(file: FilesGrantFile, settings: Settings) -> bool:
@@ -205,7 +206,9 @@ class FilesAccess:
 
     def approved(self, device: str, name: str) -> None:
         try:
-            self._file.note_approved(device, name)
+            self._file.note_approved(
+                device, name, api_url=self._settings.api_url, agent_id=self._settings.agent_id
+            )
         except OSError as error:
             _log.warning("aviso de aparelho novo nos arquivos perdido (%s)", type(error).__name__)
 
