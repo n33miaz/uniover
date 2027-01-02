@@ -405,27 +405,23 @@ test.describe('by a PC, in a browser', () => {
     await expect(page.getByRole('alert')).toContainText('O PC está desligado.');
     await expect(page.getByRole('dialog')).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Mais opções' })).toHaveCount(0);
-    // The button that opened the menu is gone: a browser goes on from its place, or from the top.
-    const focused = () => page.evaluate(() => document.activeElement?.textContent?.trim());
-    for (let tab = 0; tab < 4 && (await focused()) !== 'Tentar de Novo'; tab++)
-      await page.keyboard.press('Tab');
     await expect(key(page, 'Tentar de Novo')).toBeFocused();
     pc.refuse = null;
     await page.keyboard.press('Enter');
     await expect(page.locator('.state')).toHaveText('Carregando');
   });
 
-  for (const colorScheme of ['light', 'dark'] as const) {
-    test(`every state is readable, ${colorScheme}`, async ({ context, page }) => {
-      await page.emulateMedia({ colorScheme });
-      const pc = await mockVacuumApi(context);
-      await openByPc(page);
-      for (const [width, height] of [
-        [360, 640],
-        [768, 1024],
-        [1280, 800],
-      ]) {
+  for (const colorScheme of ['light', 'dark'] as const)
+    for (const [width, height] of [
+      [360, 640],
+      [768, 1024],
+      [1280, 800],
+    ] as const)
+      test(`every state is readable, ${width} ${colorScheme}`, async ({ context, page }) => {
+        await page.emulateMedia({ colorScheme });
         await page.setViewportSize({ width, height });
+        const pc = await mockVacuumApi(context);
+        await openByPc(page);
         for (const code of [null, 'agent_offline', 'no_pc', 'not_paired', 'forbidden']) {
           pc.refuse = code;
           await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
@@ -435,7 +431,5 @@ test.describe('by a PC, in a browser', () => {
           expect(await smallTargets(page)).toEqual([]);
           await expectNoA11yViolations(page);
         }
-      }
-    });
-  }
+      });
 });

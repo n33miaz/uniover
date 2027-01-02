@@ -3,6 +3,9 @@ import {
   ChangeDetectionStrategy,
   Component,
   DestroyRef,
+  ElementRef,
+  Injector,
+  afterNextRender,
   computed,
   effect,
   inject,
@@ -70,6 +73,7 @@ const READING_MS = 45_000;
 })
 export class VacuumPage {
   protected readonly store = inject(VacuumStore);
+  private readonly injector = inject(Injector);
   protected readonly loading = $localize`:@@vacuum.loading:Lendo o robô…`;
   protected readonly moreTitle = $localize`:@@vacuum.more.title:Mais`;
   protected readonly stateText = stateText;
@@ -101,6 +105,7 @@ export class VacuumPage {
   protected readonly switching = signal(false);
   protected readonly moreOpen = signal(false);
   private readonly moreSheet = viewChild<CardSheet>('sheet');
+  private readonly wayOut = viewChild<ElementRef<HTMLButtonElement>>('wayOut');
   /** The robot that the window asks about. */
   protected readonly forgetting = signal<VacuumUnit | null>(null);
 
@@ -190,6 +195,14 @@ export class VacuumPage {
     effect(() => {
       if (!this.hasMenu()) this.moreSheet()?.close();
     });
+  }
+
+  /** The button that opened the menu is gone when its rows are: the keyboard goes on from the way out. */
+  protected closeMore(): void {
+    this.moreOpen.set(false);
+    if (this.hasMenu()) return;
+    // Without an animation the menu closes before the way out is drawn.
+    afterNextRender(() => this.wayOut()?.nativeElement.focus(), { injector: this.injector });
   }
 
   protected leave({ way }: VacuumBlank): void {
