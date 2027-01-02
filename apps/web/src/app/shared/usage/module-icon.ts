@@ -8,6 +8,7 @@ const NOTEBOOK = 'M6 5h12a1.5 1.5 0 0 1 1.5 1.5v9h-15v-9A1.5 1.5 0 0 1 6 5z';
 const UNIT =
   'M5 4.5h14A2 2 0 0 1 21 6.5v4A2 2 0 0 1 19 12.5H5A2 2 0 0 1 3 10.5v-4A2 2 0 0 1 5 4.5z';
 const BAG = 'M5.6 9h12.8l-.9 10.2a1.4 1.4 0 0 1-1.4 1.3H7.9a1.4 1.4 0 0 1-1.4-1.3z';
+const ROBOT = 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z';
 
 /**
  * In the style of the ones of the Início: the same layers, weight and size. The PC is a notebook here, because in a small size
@@ -30,6 +31,14 @@ const DRAWINGS: Record<string, Layers> = {
       'line',
       `${UNIT} M6.5 9.5h11 M7.5 15.5c0 1.8-1.2 1.8-1.2 3.6 M12 15.5V20 M16.5 15.5c0 1.8 1.2 1.8 1.2 3.6`,
     ],
+  ],
+  'module:vacuum': [
+    ['fill', ROBOT],
+    [
+      'line',
+      `${ROBOT} M6.2 9.2a6.5 6.5 0 0 1 11.6 0 M12 10.2a2.6 2.6 0 1 0 0 5.2 2.6 2.6 0 0 0 0-5.2z`,
+    ],
+    ['solid', 'M12 18.2m-1 0a1 1 0 1 0 2 0a1 1 0 1 0-2 0'],
   ],
   'module:shopping': [
     ['fill', BAG],

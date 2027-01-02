@@ -105,6 +105,35 @@ describe('vacuum error helpers', () => {
     );
   });
 
+  describe('of a robot received from the family', () => {
+    it.each([
+      [
+        'no_pc',
+        'Nenhum PC tem a chave deste robô. O dono do robô precisa entregar a chave de novo.',
+      ],
+      ['unknown_robot', 'Este robô saiu do PC. O dono do robô precisa entregar a chave de novo.'],
+      ['not_paired', 'A chave do robô mudou. O dono do robô precisa entregar de novo.'],
+    ])('asks the holder for the key after %s', (code, text) => {
+      expect(failureText(code, 'pc', true)).toBe(text);
+    });
+
+    it.each([
+      [
+        'no_pc',
+        'Nenhum PC tem a chave deste robô. O dono do robô precisa entregar a chave de novo.',
+      ],
+      ['unknown_robot', 'Este robô saiu do PC. O dono do robô precisa entregar a chave de novo.'],
+      ['not_paired', 'O dono do robô precisa entregar a chave de novo.'],
+    ])('says in the empty state who gives the key after %s', (code, text) => {
+      expect(blankOf(code, 'pc', true).text).toBe(text);
+      expect(blankOf(code, 'pc', true).title).toBe(blankOf(code, 'pc').title);
+    });
+
+    it('keeps the other sentences', () => {
+      expect(failureText('agent_offline', 'pc', true)).toBe(failureText('agent_offline', 'pc'));
+    });
+  });
+
   describe('searchFailureText', () => {
     const searchBusy = 'Outra busca está terminando. Espere alguns segundos e procure de novo.';
 

@@ -50,8 +50,17 @@ const PC_SENTENCES: Readonly<Record<string, string>> = {
   invalid: SENTENCES['unsupported'],
 };
 
-export function failureText(code: string, way: VacuumWay = 'phone'): string {
-  return (way === 'pc' ? PC_SENTENCES : SENTENCES)[code] ?? OTHER;
+/** To who received the robot: only its holder gives the key to a PC. */
+const RECEIVED_SENTENCES: Readonly<Record<string, string>> = {
+  no_pc: $localize`:@@vacuum.fail.received.none:Nenhum PC tem a chave deste robô. O dono do robô precisa entregar a chave de novo.`,
+  unknown_robot: $localize`:@@vacuum.fail.received.unknown:Este robô saiu do PC. O dono do robô precisa entregar a chave de novo.`,
+  not_paired: $localize`:@@vacuum.fail.received.key:A chave do robô mudou. O dono do robô precisa entregar de novo.`,
+};
+
+/** `received`: a robot of the family, which is only reached by a PC. */
+export function failureText(code: string, way: VacuumWay = 'phone', received = false): string {
+  const own = (way === 'pc' ? PC_SENTENCES : SENTENCES)[code] ?? OTHER;
+  return (received && RECEIVED_SENTENCES[code]) || own;
 }
 
 /** The same for a search, which has other reasons to wait. */
@@ -97,8 +106,8 @@ const AGAIN = $localize`:@@vacuum.retry:Tentar de Novo`;
 export const SEARCH = $localize`:@@vacuum.search:Procurar Robô`;
 
 /** By a PC there is nothing to look for from here: the way out is to read again. */
-function blankByPc(code: string): VacuumBlank {
-  const blank = { ...blankOf('failed'), text: failureText(code, 'pc') };
+function blankByPc(code: string, received: boolean): VacuumBlank {
+  const blank = { ...blankOf('failed'), text: failureText(code, 'pc', received) };
   if (code === 'unreachable')
     return {
       ...blank,
@@ -109,13 +118,15 @@ function blankByPc(code: string): VacuumBlank {
     return {
       ...blank,
       title: blankOf(code).title,
-      text: $localize`:@@vacuum.blank.pc.key-text:Entregue a chave de novo pelo app do celular.`,
+      text: received
+        ? $localize`:@@vacuum.blank.received.key-text:O dono do robô precisa entregar a chave de novo.`
+        : $localize`:@@vacuum.blank.pc.key-text:Entregue a chave de novo pelo app do celular.`,
     };
   return blank;
 }
 
-export function blankOf(code: string, way: VacuumWay = 'phone'): VacuumBlank {
-  if (way === 'pc') return blankByPc(code);
+export function blankOf(code: string, way: VacuumWay = 'phone', received = false): VacuumBlank {
+  if (way === 'pc') return blankByPc(code, received);
   switch (code) {
     case 'unreachable':
       return {

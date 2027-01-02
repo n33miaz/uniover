@@ -367,7 +367,7 @@ export class VacuumStore {
           unit: id,
           control: next.control,
           code,
-          text: failureText(code, way),
+          text: failureText(code, way, isReceived(robot)),
         });
         if (!this.changeWay(id, way, code) && isLost(code, way)) this.lose(id, code, way);
         return;
