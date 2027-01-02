@@ -45,6 +45,11 @@
   gap: var(--space-4);
   height: auto;
 }
+@media (min-width: 900px) {
+  .climate.free {
+    max-width: 60rem;
+  }
+}
 p {
   margin: 0;
 }

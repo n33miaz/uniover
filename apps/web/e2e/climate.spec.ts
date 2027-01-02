@@ -450,7 +450,8 @@ for (const colorScheme of ['light', 'dark'] as const) {
     // Six steps, each at three sizes.
     test.slow();
     climate.connection = 'none';
-    await page.emulateMedia({ colorScheme });
+    // The drawings never stop by themselves: with reduced motion each one shows its end.
+    await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' });
     await page.goto('/ar');
     const title = (name: string) => page.getByRole('heading', { level: 2, name });
     await expect(title('Qual É a Marca?')).toBeVisible();

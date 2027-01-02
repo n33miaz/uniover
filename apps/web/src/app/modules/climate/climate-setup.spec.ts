@@ -22,6 +22,7 @@ describe('ClimateSetup', () => {
   const title = () => clean(el.querySelector('.step-title'));
   const alert = () => clean(el.querySelector('[role=alert]'));
   const field = () => el.querySelector<HTMLInputElement>('#climate-token')!;
+  const scene = () => el.querySelector<HTMLElement>('app-climate-setup-scene');
   const button = (name: string) =>
     [...el.querySelectorAll<HTMLButtonElement>('button')].find(
       (node) => (node.getAttribute('aria-label') ?? clean(node)) === name,
@@ -82,10 +83,12 @@ describe('ClimateSetup', () => {
     const count = () => clean(el.querySelector('[aria-live]'));
     expect([title(), count()]).toEqual(['Qual É a Marca?', 'Passo 1 de 6']);
     const seen: (string | null)[] = [];
+    const drawn = [scene()?.dataset['scene']];
     for (const name of ['LG', 'Continuar', 'Já Entrei', 'Continuar']) {
       await press(name);
       expect(document.activeElement).toBe(el.querySelector('.step-title'));
       seen.push(title());
+      drawn.push(scene()?.dataset['scene']);
     }
     expect(seen).toEqual([
       'Deixe o Ar no App da LG',
@@ -93,6 +96,7 @@ describe('ClimateSetup', () => {
       'Crie um Token',
       'Cole o Token',
     ]);
+    expect(drawn).toEqual(['brand', 'app', undefined, undefined, undefined]);
     expect(count()).toBe('Passo 5 de 6');
     for (const name of [...seen.reverse().slice(1), 'Qual É a Marca?']) {
       await press('Voltar');
@@ -208,6 +212,7 @@ describe('ClimateSetup', () => {
     await type('synthetic-token');
     await press('Conectar');
     expect([title(), alert()]).toEqual(['Deixe o Ar no App da LG', 'Aceite os termos.']);
+    expect(scene()?.matches('.missing')).toBe(true);
     await press('Continuar');
     expect([title(), field().value]).toEqual(['Cole o Token', 'synthetic-token']);
   });
