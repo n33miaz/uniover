@@ -8,10 +8,11 @@ the end of its time. Nothing here says the key, the id at the maker, the address
 import asyncio
 import json
 import logging
+import threading
 from collections.abc import Awaitable, Callable, Iterable, Iterator
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass, field, replace
-from typing import Any, Final, Protocol
+from typing import Any, Final, Protocol, runtime_checkable
 
 from uniover_agent.core.domain import Command, CommandResult, ResultStatus
 from uniover_agent.core.envelopes import EnvelopeFactory
@@ -64,11 +65,13 @@ _ANSWERS: Final = {
 class VacuumVault:
     """The keys in the vault of the system, which cannot list: the ids have an entry of their own.
 
-    Nothing here waits, so no other task runs between a check and a write.
+    Nothing here gives the loop away between a check and a write; the lock does the same for the
+    thread that cleans the vault in a handover.
     """
 
     def __init__(self, secrets: SecretStore, agent_id: str) -> None:
         self._secrets, self._agent_id = secrets, agent_id
+        self._writing = threading.Lock()
 
     def ids(self) -> list[str]:
         raw = self._secrets.get(LIST_NAME)
@@ -94,17 +97,21 @@ class VacuumVault:
     def keep(self, robot_id: str, robot: VacuumRobot) -> None:
         """The list first: a failure between the two leaves a line without a key, never a key
         without its line."""
-        ids = self.ids()
-        if robot_id not in ids:
-            self._secrets.set(LIST_NAME, json.dumps([*ids, robot_id]))
-        self._secrets.set(_name(robot_id), json.dumps({**asdict(robot), "agent": self._agent_id}))
+        with self._writing:
+            ids = self.ids()
+            if robot_id not in ids:
+                self._secrets.set(LIST_NAME, json.dumps([*ids, robot_id]))
+            entry = {**asdict(robot), "agent": self._agent_id}
+            self._secrets.set(_name(robot_id), json.dumps(entry))
 
-    def retain(self, robot_ids: Iterable[str]) -> None:
-        """Erases every other robot, and the entries that `get` does not give."""
-        allowed = set(robot_ids)
+    def retain(self, robot_ids: Iterable[str] | None) -> None:
+        """Erases every other robot, and what `get` does not give. `None`: only the latter."""
+        allowed = None if robot_ids is None else set(robot_ids)
         for robot_id in self.ids():
-            if robot_id not in allowed or self.get(robot_id) is None:
-                self._erase(robot_id)
+            with self._writing:
+                other = allowed is not None and robot_id not in allowed
+                if other or self.get(robot_id) is None:
+                    self._erase(robot_id)
 
     def secrets(self) -> list[str]:
         """What has to leave any text that goes out, also of an entry of another agent id."""
@@ -147,6 +154,19 @@ class VacuumEnvelopes(EnvelopeFactory):
         return self._build("vacuum.state.v1", body, correlation_id)
 
 
+@runtime_checkable
+class ReplyPaths(Protocol):
+    """A transport that can replace its link without a fall."""
+
+    def reply_path(self, command_id: str) -> Callable[[], bool]:
+        """Asked when the command arrives; says later if its link can still take the answer."""
+        ...
+
+
+def _any_link(_command_id: str) -> Callable[[], bool]:
+    return lambda: True
+
+
 class RobotKey(Protocol):
     """The pair of one delivery."""
 
@@ -163,6 +183,15 @@ class _Delivery:
     robot_id: str
     key: RobotKey = field(repr=False)
     created: float
+
+
+@dataclass(frozen=True, slots=True)
+class _Arrival:
+    """What a request found when it arrived, before it waited for its turn."""
+
+    connection: int
+    limit: float
+    answerable: Callable[[], bool]
 
 
 class _Busy(Exception):  # noqa: N818 - a fact about the robot
@@ -183,6 +212,7 @@ class VacuumKeys:
     ) -> None:
         self._vault, self._vacuum, self._window = vault, vacuum, window
         self._new_key, self._transport, self._envelopes = new_key, transport, envelopes
+        self._reply_path = transport.reply_path if isinstance(transport, ReplyPaths) else _any_link
         self._monotonic, self._robot_seconds = monotonic, robot_seconds
         self._open: _Delivery | None = None
         self._putting = False
@@ -210,16 +240,17 @@ class VacuumKeys:
         """It was not replaced: the answer of a `put` in course has no way back, so its key is not
         kept. The API would go on listing the robot, and no `vacuum.keep.v1` would erase it."""
         self._falls += 1
+        self.connection_lost()  # also for a `put` that still waits for its turn
 
     def _in_turn(
-        self, step: Callable[[Command, int, float], Awaitable[str]], while_putting: str = ""
+        self, step: Callable[[Command, _Arrival], Awaitable[str]], while_putting: str = ""
     ) -> Handler:
         async def turn(command: Command) -> str:
             if self._putting and while_putting:
                 return while_putting
-            connection, limit = self._connection, self._limit()
+            arrival = _Arrival(self._connection, self._limit(), self._reply_path(command.id))
             async with self._turn:
-                return await step(command, connection, limit)
+                return await step(command, arrival)
 
         return self._handler(turn)
 
@@ -255,6 +286,8 @@ class VacuumKeys:
 
     async def _reading(self, robot: VacuumRobot, limit: float) -> VacuumReading:
         """What the robot says until `limit`; what it says later is not used."""
+        if asyncio.get_running_loop().time() >= limit:  # the API no longer waits
+            raise VacuumRefused(Refusal.UNREACHABLE)
         timer = asyncio.timeout_at(limit)
         try:
             async with timer:
@@ -294,7 +327,8 @@ class VacuumKeys:
             return NO_SCREEN
         return FAILED if connection != self._connection else None
 
-    async def _begin(self, command: Command, connection: int, _limit: float) -> str:
+    async def _begin(self, command: Command, arrival: _Arrival) -> str:
+        connection = arrival.connection
         robot_id, transfer_id = _robot_id(command), command.body["transferId"].lower()
         if refusal := self._refusal(robot_id, connection):
             return refusal
@@ -314,7 +348,7 @@ class VacuumKeys:
             if not offered:
                 self._end(delivery)
 
-    async def _put(self, command: Command, _connection: int, limit: float) -> str:
+    async def _put(self, command: Command, arrival: _Arrival) -> str:
         robot_id, delivery = _robot_id(command), self._current()
         if delivery is None or delivery.transfer_id != command.body["transferId"].lower():
             return EXPIRED
@@ -325,15 +359,15 @@ class VacuumKeys:
                 return SEALED_INVALID
             with self._alone_with(robot_id):
                 robot = delivery.key.open(command.body["sealed"])
-                reading = await self._reading(robot, limit)
-                if falls != self._falls:
+                reading = await self._reading(robot, arrival.limit)
+                if falls != self._falls or not arrival.answerable():
                     return FAILED
                 self._vault.keep(robot_id, replace(robot, address=reading.address))
                 return OK
         finally:
             self._putting = False
 
-    async def _keep(self, command: Command, _connection: int, _limit: float) -> str:
+    async def _keep(self, command: Command, _arrival: _Arrival) -> str:
         self._vault.retain(robot_id.lower() for robot_id in command.body["robotIds"])
         return OK
 

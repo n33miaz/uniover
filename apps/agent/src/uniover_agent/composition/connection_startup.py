@@ -4,6 +4,7 @@ import asyncio
 import contextlib
 import logging
 from collections.abc import Awaitable, Callable
+from typing import Final
 
 from uniover_agent.adapters.absence_diary import AbsenceDiary
 from uniover_agent.adapters.connection_marker import ConnectionMarker
@@ -18,6 +19,8 @@ from uniover_agent.ports import Clock
 
 # O mesmo registro da composição da conexão: as linhas saem com o nome de sempre.
 _log = logging.getLogger("uniover_agent")
+
+VACUUM_TAKE_OVER_SECONDS: Final = 5.0
 
 
 class ConnectionStartup:
@@ -100,6 +103,16 @@ class ConnectionStartup:
         except Exception:
             _log.warning("não consegui reenviar o hello depois do preparo da TV", exc_info=True)
 
+    async def _take_over_vacuum_within(self) -> None:
+        """A limpeza do cofre do robô, fora do laço: um cofre lento não segura a posse."""
+        cleaning = asyncio.create_task(
+            asyncio.to_thread(self._take_over_vacuum), name="vacuum-take-over"
+        )
+        self._tasks.append(cleaning)
+        done, _ = await asyncio.wait({cleaning}, timeout=VACUUM_TAKE_OVER_SECONDS)
+        if not done:
+            _log.warning("o cofre do robô demora a responder; sigo sem esperar por ele")
+
     async def prepare_tv_within(self) -> None:
         assert self._tv is not None  # noqa: S101 - só é chamada com TV
         preparing = asyncio.create_task(self._prepare_tv(), name="tv-prepare")
@@ -161,7 +174,7 @@ class ConnectionStartup:
             pc.on_lane(pc.approvals.note_api)
         if pc is not None and pc.files_access is not None:
             pc.on_lane(pc.files_access.take_over)
-        self._take_over_vacuum()
+        await self._take_over_vacuum_within()
         # Dona logo depois da trava: o PC já atende. A arrumação da pasta e o preparo da TV (que
         # podem levar dezenas de segundos) não seguram mais a recusa `agent_starting`.
         self._owner.set()
