@@ -260,6 +260,13 @@ internal sealed partial class AgentGateway(
                 return true;
         }
 
+        // The id of an ended connection never comes back: a message tied to it has nothing to wait for.
+        if (message.RequiredSessionId is { } required && (connected is null || !connections.IsCurrent(connected, required)))
+        {
+            callerToken.ThrowIfCancellationRequested();
+            return false;
+        }
+
         // Quem age no PC ao vivo (mouse, teclado, energia) só espera uma volta MUITO curta e só se o agente acabou de cair
         // (a presença ainda está na graça): a troca de instância na publicação o faz reconectar em menos de um segundo, e o
         // comando que coincidiu com ela não deve falhar. Passado o prazo curto o que fosse enviado depois chegaria junto,
