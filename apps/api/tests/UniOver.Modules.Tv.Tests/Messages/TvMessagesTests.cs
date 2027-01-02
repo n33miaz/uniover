@@ -32,6 +32,7 @@ public class TvMessagesTests
 
         message.Type.Should().Be("tv.power.on.v1");
         message.Body.GetRawText().Should().Be("{}");
+        TvMessages.PowerOn("a1b2c3d4e5f60718").Body.GetRawText().Should().Be("""{"tvId":"a1b2c3d4e5f60718"}""");
     }
 
     [Fact]

@@ -2,6 +2,7 @@ using System.Text.RegularExpressions;
 using Microsoft.EntityFrameworkCore;
 using UniOver.Modules.Devices.Contracts.Agents;
 using UniOver.Modules.Tv.Domain;
+using UniOver.Modules.Tv.Features.Config;
 using UniOver.Modules.Tv.Features.Selection;
 using UniOver.Modules.Tv.Features.Tvs;
 using UniOver.Modules.Tv.Persistence;
@@ -12,7 +13,7 @@ namespace UniOver.Modules.Tv.Features.Nearby;
 /// The opaque id of the TV a person chose, on the saved TV (<see cref="ConfiguredTv.NearbyId"/>): written here, under the lock of the
 /// row, and read for the requests that make a TV ask something. It never goes to a log, the audit trail or an answer.
 /// </summary>
-internal sealed partial class NearbyTvIds(TvDbContext db, NearbyTvChoices choices, IAgentPresenceReader presence)
+internal sealed partial class NearbyTvIds(TvDbContext db, NearbyTvChoices choices, IAgentPresenceReader presence, TvLinkedAgents linked)
 {
     /// <summary><c>\z</c> and not <c>$</c>, which accepts a line break at the end.</summary>
     [GeneratedRegex(@"^[0-9a-f]{16}\z")]
@@ -51,9 +52,12 @@ internal sealed partial class NearbyTvIds(TvDbContext db, NearbyTvChoices choice
     }
 
     /// <summary>The id to send with a request for <paramref name="tv"/>, or null when the agent would not know it or none serves.</summary>
-    public async Task<string?> ForRequestAsync(TvTarget tv, CancellationToken cancellationToken)
+    /// <param name="tv">The TV of the request, which has a PC.</param>
+    /// <param name="capability">What the agent declares when it takes the id in this request.</param>
+    public async Task<string?> ForRequestAsync(
+        TvTarget tv, CancellationToken cancellationToken, string capability = TvCapabilities.TargetV1)
     {
-        if (!tv.IsPersisted || presence.Get(tv.AgentSlug)?.Capabilities.Contains(TvCapabilities.TargetV1, StringComparer.Ordinal) != true)
+        if (!tv.IsPersisted || !Declares(tv.AgentSlug, capability))
         {
             return null;
         }
@@ -62,6 +66,29 @@ internal sealed partial class NearbyTvIds(TvDbContext db, NearbyTvChoices choice
             .SingleOrDefaultAsync(cancellationToken);
         return id is not null && OpaqueId().IsMatch(id) ? id : null;
     }
+
+    /// <summary>
+    /// The PC that turns <paramref name="tv"/> on, and the id to send. A TV without a PC is turned on by the one that left it for another
+    /// TV, while that PC is still of the account that owns the TV and its agent takes the id. Null when no PC serves.
+    /// </summary>
+    public async Task<PowerOnPc?> ForPowerOnAsync(TvTarget tv, CancellationToken cancellationToken)
+    {
+        if (!tv.IsAppOnly)
+        {
+            return new PowerOnPc(tv.AgentSlug, await ForRequestAsync(tv, cancellationToken, TvCapabilities.PowerOnTargetV1));
+        }
+
+        var parked = await db.Tvs.Where(t => t.Id == tv.Id && t.AgentSlug == null)
+            .Select(t => new { t.ParkedOn, t.NearbyId, t.OwnerId }).SingleOrDefaultAsync(cancellationToken);
+        return parked is { ParkedOn: { } slug, NearbyId: { } id, OwnerId: { } ownerId }
+            && Declares(slug, TvCapabilities.PowerOnTargetV1) && OpaqueId().IsMatch(id)
+            && await linked.IsLinkedAsync(ownerId, slug, cancellationToken)
+                ? new PowerOnPc(slug, id)
+                : null;
+    }
+
+    private bool Declares(string slug, string capability) =>
+        presence.Get(slug)?.Capabilities.Contains(capability, StringComparer.Ordinal) == true;
 
     // Never through the tracked entity: an earlier read of the same request would hide what another one wrote.
     private async Task<OnPc?> LockAsync(string slug, CancellationToken cancellationToken) =>
@@ -74,3 +101,7 @@ internal sealed partial class NearbyTvIds(TvDbContext db, NearbyTvChoices choice
     /// <summary>The TV of the PC as it was on the locked row.</summary>
     private sealed record OnPc(Guid TvId, Guid UpdatedBy);
 }
+
+/// <param name="AgentSlug">Empty only when the installation has no TV.</param>
+/// <param name="TvId">Null: the agent turns on the TV it drives, which is the one asked.</param>
+internal sealed record PowerOnPc(string AgentSlug, string? TvId);
