@@ -96,9 +96,9 @@ export class TvHomeCard {
   private readonly powerSheet = viewChild(PowerSheet);
 
   private readonly turnsOn = computed(() => offersTurnOn(this.store, this.access));
-  /** A request to turn the TV on, or a new try, that has no answer yet. */
+  /** A request to turn the TV on, or a new try, that has no answer yet. Turning on does not wait for a reading. */
   protected readonly busy = computed(
-    () => this.store.expectedPower() === 'on' || this.tries.retrying(),
+    () => this.store.expectedPower() === 'on' || (this.tries.retrying() && !this.turnsOn()),
   );
 
   protected readonly view = computed<View>(() => {
