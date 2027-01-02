@@ -1,7 +1,9 @@
 import { NEVER } from 'rxjs';
+import { nativeError } from './transport/fake-tv-plugin';
 import {
   type FlowState,
   type Row,
+  type Way,
   SECOND,
   problem,
   agentError,
@@ -19,6 +21,17 @@ import {
   FRESH_PC,
   SAMSUNG,
 } from './tv-flow-harness';
+
+/** The TV of the phone answers the question with this code of the app. */
+const phoneTells = (how: string, error: string): Way => ({
+  how,
+  given: byPhone((plugin) => plugin.pairStart.mockResolvedValue({ method: 'allow' })),
+  reach: async (tv) => {
+    await tv.toAccept();
+    tv.world.plugin!.pairing({ id: 'f1', phase: 'failed', error });
+    await tv.settle();
+  },
+});
 
 /** The rows of `tv-flow-table.spec.ts` for adding a TV: the accept on the TV and its failures. */
 export const ACCEPT_ROWS: Readonly<
@@ -169,6 +182,27 @@ export const ACCEPT_ROWS: Readonly<
       {
         how: 'the TV does not answer the PC',
         given: answers({ 'POST /permission/request': agentError('tv_unreachable') }),
+        reach: (tv) => tv.toAccept(),
+      },
+    ],
+  },
+  'failure:refused': {
+    shows: 'A TV recusou este celular',
+    tap: 'Tentar de novo',
+    ways: [phoneTells('somebody refused on the TV', 'refused')],
+  },
+  'failure:blocked': {
+    shows: 'A TV recusou sem perguntar',
+    tap: 'Tentar de novo',
+    ways: [phoneTells('the TV refused with nothing on its screen', 'refused_at_once')],
+  },
+  'failure:tv-off': {
+    shows: 'A TV está desligada',
+    tap: 'Tentar de novo',
+    ways: [
+      {
+        how: 'the TV tells the phone that it is off',
+        given: byPhone((plugin) => plugin.pairStart.mockRejectedValue(nativeError('tv_off'))),
         reach: (tv) => tv.toAccept(),
       },
     ],

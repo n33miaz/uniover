@@ -11,7 +11,12 @@ const PHONE = { slug: PHONE_PC, name: 'Este celular', online: true };
 const PC = { slug: 'pc-casa', name: 'PC', online: true };
 
 describe('TvAddFlowState tells why a TV did not accept', () => {
-  const pairing = { start: vi.fn(), answer: vi.fn(), cancel: vi.fn(), follow: () => () => undefined };
+  const pairing = {
+    start: vi.fn(),
+    answer: vi.fn(),
+    cancel: vi.fn(),
+    follow: () => () => undefined,
+  };
   const record = vi.fn();
   let kit: AddFlowHarness;
 
