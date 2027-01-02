@@ -6,6 +6,8 @@ instalação falsa em pasta temporária). O espaço livre é simulado por um arq
 
 import os
 import time
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -27,6 +29,21 @@ pytestmark = pytest.mark.skipif(not POWERSHELL.is_file(), reason="precisa do Win
 @pytest.fixture
 def pc(tmp_path: Path) -> Pc:
     return Pc(tmp_path)
+
+
+@contextmanager
+def unreadable(path: Path) -> Iterator[None]:
+    """Another process holds the file, as an antivirus scan does: every read of it fails."""
+    import msvcrt  # noqa: PLC0415
+
+    with path.open("r+b") as held:
+        size = path.stat().st_size
+        msvcrt.locking(held.fileno(), msvcrt.LK_NBLCK, size)
+        try:
+            yield
+        finally:
+            held.seek(0)
+            msvcrt.locking(held.fileno(), msvcrt.LK_UNLCK, size)
 
 
 def venv_python(pc: Pc) -> Path:
@@ -68,6 +85,36 @@ def test_an_environment_kept_for_lack_of_space_updates_when_the_space_comes_back
     assert pc.starts() == 1
     assert "o agente terminou" not in pc.supervisor_log()
     assert python.is_file()
+
+
+def test_a_free_space_that_cannot_be_read_for_a_moment_is_still_a_full_disk(
+    pc: Pc, tmp_path: Path
+) -> None:
+    venv_python(pc)
+    free = tmp_path / "free-mb.txt"
+    free.write_text("100", encoding="ascii")
+    seen = tmp_path / "update-env.txt"
+    pc.uv(
+        ["ping -n 300 127.0.0.1 > nul", "exit /b 0"],
+        sync_lines=["echo sem espaco 1>&2", "exit /b 1"],
+        update_lines=['echo [%UV_NO_SYNC%]>>"%UNIOVER_TEST_UPDATES%"', "exit /b 0"],
+    )
+    with (
+        heartbeat(pc.alive),
+        pc.running(
+            UNIOVER_SUPERVISOR_TEST_FREE_MB_FILE=str(free),
+            UNIOVER_SUPERVISOR_KEPT_RETRY_SECONDS="1",
+            UNIOVER_TEST_UPDATES=str(seen),
+        ),
+    ):
+        assert wait_for(lambda: pc.starts() >= 1, 40), pc.supervisor_log()
+        with unreadable(free):
+            time.sleep(6)  # several checks, none of them able to read the free space
+        # The real disk of the machine has room: reading it instead would start the update here.
+        assert not seen.exists(), pc.supervisor_log()
+        assert "nao atualizo agora" not in pc.supervisor_log()
+        free.write_text("5000", encoding="ascii")
+        assert wait_for(seen.exists, 40), pc.supervisor_log()
 
 
 def test_an_environment_kept_because_the_sync_was_slow_still_waits_for_a_full_sync(
