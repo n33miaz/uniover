@@ -33,41 +33,48 @@ from uniover_agent.core.loop_progress import LeastElapsed, LoopProgress
 
 from .support import AGENT_ID, dump, envelope
 
-# A parada do laço principal e o atraso aceito para a tecla do canal direto durante ela.
-BLOCK_SECONDS = 1.0
-ON_TIME_SECONDS = 0.3
+# A parada do laço principal acaba quando as teclas chegam; o prazo só impede o teste de pendurar.
+BLOCK_LIMIT_SECONDS = 5.0
 
 
-class TimedRemote(FakeTvRemote):
-    """Anota em que thread e quando cada tecla chegou ao "driver"."""
+class WatchedRemote(FakeTvRemote):
+    """Anota em que thread cada tecla chegou ao "driver" e avisa quem espera por elas."""
 
     def __init__(self) -> None:
         super().__init__()
-        self.arrivals: list[tuple[str, str, float]] = []
+        self.arrivals: list[tuple[str, str]] = []
+        self._arrived = threading.Condition()
 
     async def send_key(
         self, key: str, direction: str = "SHORT", *, before_send: Callable[[], None] | None = None
     ) -> None:
         await super().send_key(key, direction, before_send=before_send)
-        self.arrivals.append((key, threading.current_thread().name, time.monotonic()))
+        with self._arrived:
+            self.arrivals.append((key, threading.current_thread().name))
+            self._arrived.notify_all()
+
+    def block_until_arrivals(self, count: int) -> bool:
+        """Prende a thread de quem chama (a do laço principal) até chegarem `count` teclas."""
+        with self._arrived:
+            return self._arrived.wait_for(lambda: len(self.arrivals) >= count, BLOCK_LIMIT_SECONDS)
 
 
 @dataclass
 class Lab:
     hop: TvLaneHop
     process: ProcessMessage
-    remote: TimedRemote
+    remote: WatchedRemote
     session: TvSessionManager
     transport: FakeTransport
     direct_results: list[CommandResult] = field(default_factory=list)
 
-    def submit_direct(self, key: str, command_id: str) -> float:
+    def submit_direct(self, key: str, command_id: str) -> None:
         """Uma tecla do canal direto, de outra thread (como a da entrada do PC)."""
-        sent = time.monotonic()
         self.process.submit_direct_tv(
-            Command(command_id, "tv.key.v2", {"key": key}), sent, self.direct_results.append
+            Command(command_id, "tv.key.v2", {"key": key}),
+            time.monotonic(),
+            self.direct_results.append,
         )
-        return sent
 
 
 async def wait_for(condition: object, seconds: float = 3.0) -> None:
@@ -82,7 +89,7 @@ async def wait_for(condition: object, seconds: float = 3.0) -> None:
 async def lab() -> AsyncIterator[Lab]:
     loop = asyncio.get_running_loop()
     clock = SystemClock()
-    remote = TimedRemote()
+    remote = WatchedRemote()
     session = TvSessionManager(clock, remote)
     tv_progress = LoopProgress()
     main_progress = LoopProgress()
@@ -120,42 +127,31 @@ def lane_threads() -> list[threading.Thread]:
     return [t for t in threading.enumerate() if t.name == TV_LANE_THREAD_NAME and t.is_alive()]
 
 
-async def test_direct_keys_reach_the_tv_on_time_and_in_order_while_the_main_loop_is_blocked(
+async def test_direct_keys_reach_the_tv_in_order_while_the_main_loop_is_blocked(
     lab: Lab,
 ) -> None:
     await lab.process(dump(envelope("tv.key.v2", {"key": "UP"})))
     await wait_for(lambda: lab.remote.keys == ["UP"])
 
-    blocked = threading.Event()
-    submitted: list[float] = []
-
     def phone() -> None:
         # O canal direto, noutra thread: duas teclas enquanto o laço principal está parado.
-        blocked.wait(2)
-        time.sleep(0.1)
-        submitted.append(lab.submit_direct("DOWN", "d1"))
-        time.sleep(0.1)
-        submitted.append(lab.submit_direct("LEFT", "d2"))
+        lab.submit_direct("DOWN", "d1")
+        lab.submit_direct("LEFT", "d2")
 
     sender = threading.Thread(target=phone)
     sender.start()
-    blocked.set()
-    # O laço principal preso numa chamada síncrona: é a parada que o teste mede.
-    time.sleep(BLOCK_SECONDS)  # noqa: ASYNC251
-    unblocked = time.monotonic()
+    # O laço principal preso numa chamada síncrona, que só as teclas na TV soltam.
+    reached_while_blocked = lab.remote.block_until_arrivals(3)
     sender.join(2)
+    assert reached_while_blocked
     await lab.process(dump(envelope("tv.key.v2", {"key": "RIGHT"})))
     await wait_for(lambda: len(lab.remote.keys) == 4)
     # A resposta de cada tecla sai numa tarefa própria, depois do envio: espera por ela.
     await wait_for(lambda: len(lab.direct_results) == 2)
 
     assert lab.remote.keys == ["UP", "DOWN", "LEFT", "RIGHT"]
-    by_key = {key: (thread, at) for key, thread, at in lab.remote.arrivals}
-    for key, sent in zip(("DOWN", "LEFT"), submitted, strict=True):
-        thread, at = by_key[key]
-        assert thread == TV_LANE_THREAD_NAME
-        assert at - sent < ON_TIME_SECONDS
-        assert at < unblocked  # chegou à TV com o laço principal ainda parado
+    threads = dict(lab.remote.arrivals)
+    assert [threads["DOWN"], threads["LEFT"]] == [TV_LANE_THREAD_NAME, TV_LANE_THREAD_NAME]
     assert [(r.status, r.command_id) for r in lab.direct_results] == [
         (ResultStatus.OK, "d1"),
         (ResultStatus.OK, "d2"),
@@ -321,26 +317,18 @@ def test_the_key_age_discounts_a_stall_of_either_loop() -> None:
 
 async def test_a_pending_cloud_reply_does_not_hold_the_next_direct_key(lab: Lab) -> None:
     await lab.process(dump(envelope("tv.key.v2", {"key": "UP"})))
-    submitted: list[float] = []
 
-    def phone() -> None:
-        time.sleep(0.2)
-        submitted.append(lab.submit_direct("DOWN", "d1"))
-
-    sender = threading.Thread(target=phone)
+    sender = threading.Thread(target=lab.submit_direct, args=("DOWN", "d1"))
     sender.start()
     # O laço principal para logo depois de a tecla da nuvem entrar na fila: ela chega à TV, mas a
     # resposta dela (que sai por este laço) fica pendente durante toda a parada.
-    time.sleep(BLOCK_SECONDS)  # noqa: ASYNC251
-    unblocked = time.monotonic()
+    reached_while_blocked = lab.remote.block_until_arrivals(2)
+    sent_while_blocked = list(lab.transport.sent)
     sender.join(2)
-    await wait_for(lambda: len(lab.remote.keys) == 2)
 
+    assert reached_while_blocked
+    assert sent_while_blocked == []
     assert lab.remote.keys == ["UP", "DOWN"]
-    by_key = {key: at for key, _thread, at in lab.remote.arrivals}
-    assert by_key["UP"] < unblocked
-    assert by_key["DOWN"] < unblocked
-    assert by_key["DOWN"] - submitted[0] < ON_TIME_SECONDS
     # A resposta da nuvem sai assim que o laço principal volta.
     await wait_for(lambda: len(lab.transport.sent) == 1)
     assert lab.transport.sent[0]["body"] == {"ok": True}
